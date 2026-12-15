@@ -48,7 +48,7 @@ import { DIFF_MAX_LINES } from './diff.js'
 import { CONTENT_SCOPES } from './content.js'
 import type { ContentScope } from './content.js'
 import { parseTreeDir, SEARCH_QUERY_MAX, TREE_SCOPES } from './tree.js'
-import type { TreeScope, TreeTarget } from './tree.js'
+import type { TreeScope, TreeTarget, TreeVersion } from './tree.js'
 import { STAGING_FILES_MAX, STAGING_FILES_SCOPES, STAGING_SCOPES, stagingUnsupported } from './staging.js'
 import type { StagedLineAddress, StagingFileRequest, StagingFilesScope, StagingScope } from './staging.js'
 import { stageHistoryError } from './index-transaction.js'
@@ -104,6 +104,7 @@ export interface VcsRouteHandlers {
   file: RouteHandler
   tree: RouteHandler
   treeSearch: RouteHandler
+  compare: RouteHandler
   log: RouteHandler
   commit: RouteHandler
   stash: RouteHandler
@@ -712,14 +713,41 @@ export function createHandlers(ctx: HandlersContext, {
     return json(answer)
   }
 
+  /** Read a version a tree route names: `scope` and `rev`, or another pair of names. */
+  function treeVersion(
+    query: URLSearchParams, repo: { capabilities: VcsCapabilities }, names = { scope: 'scope', rev: 'rev' },
+  ): TreeVersion {
+    const scope = query.get(names.scope)
+    if (scope === null || !TREE_SCOPES.has(scope)) throw badRequest(`${names.scope} is worktree, commit, or stash.`)
+    if (scope === 'stash' && !repo.capabilities.stashOps) throw badRequest('This repository has no stash detail.')
+    return { scope: scope as TreeScope, rev: query.get(names.rev) }
+  }
+
   /** Read the version a tree route names: its scope, directory, and revision. */
   function treeTarget(query: URLSearchParams, repo: { capabilities: VcsCapabilities }, path: unknown): TreeTarget {
-    const scope = query.get('scope')
-    if (scope === null || !TREE_SCOPES.has(scope)) throw badRequest('scope is worktree, commit, or stash.')
-    if (scope === 'stash' && !repo.capabilities.stashOps) throw badRequest('This repository has no stash detail.')
+    const version = treeVersion(query, repo)
     const dir = parseTreeDir(path, validateRelPath)
     if (dir === undefined) throw badRequest('path is empty for the root, or a repository-relative directory ending with /.')
-    return { scope: scope as TreeScope, path: dir === '' ? '' : `${dir}/`, rev: query.get('rev') }
+    return { ...version, path: dir === '' ? '' : `${dir}/` }
+  }
+
+  /** Handle `GET /api/vcs.compare`: one file between the `base` version and the `scope` version. */
+  async function compare(request: Request): Promise<Response> {
+    const query = new URL(request.url).searchParams
+    const repo = await requireBrowseTarget(query, request.signal)
+    if (repo.capabilities.browse !== true || typeof repo.backend.compare !== 'function') {
+      throw badRequest('This repository cannot compare its versions.')
+    }
+    const path = validateRelPath(query.get('path'))
+    if (path === undefined) throw badRequest('path must be a repository-relative file path.')
+    const base = treeVersion(query, repo, { scope: 'baseScope', rev: 'baseRev' })
+    const version = treeVersion(query, repo)
+    // One request reads one working tree; it is never compared with itself.
+    if (base.scope === 'worktree' && version.scope === 'worktree') {
+      throw badRequest('Compare a working tree with a commit or a stash.')
+    }
+    await repo.backend.require(request.signal)
+    return json(await repo.backend.compare(repo.root, path, base, version, request.signal))
   }
 
   /** Handle `GET /api/vcs.tree`. */
@@ -1480,7 +1508,7 @@ export function createHandlers(ctx: HandlersContext, {
 
   const raw: VcsRouteHandlers = {
     repositories, repositoryConfig, repositoryPreview, repositoryScan, saveRepositoryConfig,
-    overview, activity, watch, status, untracked, diff, file, tree, treeSearch, log, commit, stash, stashCheck, stashOp,
+    overview, activity, watch, status, untracked, diff, file, tree, treeSearch, compare, log, commit, stash, stashCheck, stashOp,
     turn, fetch, sync, branches, remotes, switchBranch, branchOp, tagOp, commitOp, worktreeOp,
     stage, stageHistory,
   }

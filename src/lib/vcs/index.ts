@@ -16,7 +16,7 @@ import type { Context } from '@deepseek-ai/cordis'
 
 import type { ActivityRepositoryAnswer, ActivityRequest } from '../activity.js'
 import type { ContentTarget, FileContent } from '../content.js'
-import type { TreeListing, TreeSearchAnswer, TreeTarget } from '../tree.js'
+import type { TreeListing, TreeSearchAnswer, TreeTarget, TreeVersion, VersionComparison } from '../tree.js'
 import type { DiffComparison } from '../diff.js'
 import type { FetchMode } from '../fetch.js'
 import type { SyncMode } from '../sync.js'
@@ -266,6 +266,8 @@ export interface VcsBackend {
   file?(root: string, target: ContentTarget, signal: AbortSignal): Promise<FileContent>
   /** One directory's direct children at one version. */
   tree?(root: string, target: TreeTarget, signal: AbortSignal): Promise<TreeListing>
+  /** One file's changes between two versions. */
+  compare?(root: string, path: string, base: TreeVersion, version: TreeVersion, signal: AbortSignal): Promise<VersionComparison>
   /** The paths of one version that match a query. */
   treeSearch?(root: string, target: TreeTarget, query: string, signal: AbortSignal): Promise<TreeSearchAnswer>
   /** One page of history. */

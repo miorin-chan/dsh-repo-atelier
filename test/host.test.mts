@@ -2236,6 +2236,96 @@ test('tree and tree-search refuse paths, scopes, revisions, and queries they can
   assert.equal((await f.search({ scope: 'commit', rev: f.sha, query: 'x'.repeat(200) })).status, 200)
 })
 
+test('compare carries one file across commits, a stash, and the working tree without writing', async t => {
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'vcs-compare-')))
+  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  initRepo(repo)
+  const put = (path, text) => writeFileSync(join(repo, path), text)
+  const text = lines => `${lines.join('\n')}\n`
+  const base = Array.from({ length: 10 }, (_, index) => `line ${index + 1}`)
+  const commit = message => {
+    git(repo, ['add', '-A'])
+    git(repo, ['commit', '-qm', message])
+    return git(repo, ['rev-parse', 'HEAD'])
+  }
+  put('a.txt', text(base))
+  put('same.txt', 'same\n')
+  put('bin.dat', 'one\0')
+  symlinkSync('a.txt', join(repo, 'link'))
+  const first = commit('first')
+  put('a.txt', text(['x1', 'x2', 'x3', ...base]))
+  put('bin.dat', 'two\0')
+  commit('second')
+  const changed = ['x1', 'x2', 'x3', ...base.slice(0, 4), 'line 5!', ...base.slice(5)]
+  put('a.txt', text(changed))
+  put('later.txt', 'later\n')
+  const third = commit('third')
+  // A stash of a changed tracked file and an untracked one, then a working tree that moved on.
+  put('a.txt', text(['stashed', ...changed]))
+  put('u.txt', 'one\ntwo\n')
+  git(repo, ['stash', 'push', '-u', '-q'])
+  const stash = git(repo, ['rev-parse', 'stash@{0}'])
+  put('a.txt', text([...changed, 'tail']))
+  put('u.txt', 'one\nTWO\n')
+
+  const sessionId = 'compare-versions'
+  const routes = createHandlers(createHost({ sessions: { get: id => id === sessionId ? { header: { cwd: repo } } : undefined } }))
+  const compare = params => call(routes.compare, route('/api/vcs.compare', { sessionId, repo, ...params }))
+  const state = () => [
+    git(repo, ['ls-files', '-s']), git(repo, ['for-each-ref']), git(repo, ['count-objects']), git(repo, ['status', '--porcelain']),
+  ]
+  const before = state()
+  const commits = (from, to, path = 'a.txt') => compare({ baseScope: 'commit', baseRev: from, scope: 'commit', rev: to, path })
+
+  // Two commits apart: one answer carries both changes, with no context lines.
+  const across = await commits(first, third)
+  assert.equal(across.status, 200)
+  assert.deepEqual(across.body, {
+    kind: 'text',
+    path: 'a.txt',
+    hunks: [
+      { oldStart: 0, oldLines: 0, newStart: 1, newLines: 3, lines: ['+x1', '+x2', '+x3'] },
+      { oldStart: 5, oldLines: 1, newStart: 8, newLines: 1, lines: ['-line 5', '+line 5!'] },
+    ],
+  })
+  assert.deepEqual((await commits(third, first)).body.hunks[0], { oldStart: 1, oldLines: 3, newStart: 0, newLines: 0, lines: ['-x1', '-x2', '-x3'] })
+  assert.deepEqual((await commits(first, third, 'same.txt')).body, { kind: 'text', path: 'same.txt', hunks: [] })
+
+  // The working tree on either side, read from disk.
+  const tail = { oldStart: 13, oldLines: 0, newStart: 14, newLines: 1, lines: ['+tail'] }
+  assert.deepEqual((await compare({ baseScope: 'commit', baseRev: third, scope: 'worktree', path: 'a.txt' })).body.hunks, [tail])
+  assert.deepEqual((await compare({ baseScope: 'worktree', scope: 'commit', rev: third, path: 'a.txt' })).body.hunks,
+    [{ oldStart: 14, oldLines: 1, newStart: 13, newLines: 0, lines: ['-tail'] }])
+
+  // A stash joins its tracked and untracked files.
+  assert.deepEqual((await compare({ baseScope: 'stash', baseRev: stash, scope: 'commit', rev: third, path: 'a.txt' })).body.hunks,
+    [{ oldStart: 1, oldLines: 1, newStart: 0, newLines: 0, lines: ['-stashed'] }])
+  assert.deepEqual((await compare({ baseScope: 'stash', baseRev: stash, scope: 'worktree', path: 'u.txt' })).body.hunks,
+    [{ oldStart: 2, oldLines: 1, newStart: 2, newLines: 1, lines: ['-two', '+TWO'] }])
+
+  // A line number has nowhere to go: a file on one side only, a link, or binary content.
+  assert.deepEqual((await commits(first, third, 'later.txt')).body, { kind: 'missing', path: 'later.txt' })
+  assert.deepEqual((await compare({ baseScope: 'commit', baseRev: third, scope: 'worktree', path: 'u.txt' })).body, { kind: 'missing', path: 'u.txt' })
+  assert.deepEqual((await commits(first, third, 'link')).body, { kind: 'missing', path: 'link' })
+  assert.deepEqual((await commits(first, third, 'bin.dat')).body, { kind: 'binary', path: 'bin.dat' })
+  assert.deepEqual(state(), before)
+
+  const rejected = [
+    [{ baseScope: 'worktree', scope: 'worktree', path: 'a.txt' }, 400],
+    [{ scope: 'commit', rev: third, path: 'a.txt' }, 400],
+    [{ baseScope: 'index', scope: 'commit', rev: third, path: 'a.txt' }, 400],
+    [{ baseScope: 'commit', baseRev: 'HEAD', scope: 'commit', rev: third, path: 'a.txt' }, 400],
+    [{ baseScope: 'commit', baseRev: first, scope: 'commit', rev: third, path: '../a.txt' }, 400],
+    [{ baseScope: 'commit', baseRev: first, scope: 'commit', rev: third }, 400],
+    [{ baseScope: 'commit', baseRev: 'f'.repeat(40), scope: 'commit', rev: third, path: 'a.txt' }, 404],
+    [{ baseScope: 'stash', baseRev: first, scope: 'commit', rev: third, path: 'a.txt' }, 404],
+  ]
+  for (const [params, expected] of rejected) {
+    assert.equal((await compare(params)).status, expected, JSON.stringify(params))
+  }
+  assert.deepEqual(state(), before)
+})
+
 test('tree joins a stash with the untracked files it saved', async t => {
   const f = stashFixture(t)
   f.prepare()
@@ -3043,6 +3133,21 @@ test('Jujutsu tree lists and searches one commit by id or @', { skip: !HAS_JJ },
   assert.equal((await tree({ rev: 'main', path: '' })).status, 400)
   assert.equal((await tree({ rev: '@', path: 'tracked.txt' })).status, 400)
   assert.equal((await search({ rev: '@', query: '' })).status, 400)
+
+  const compare = params => call(handlers.compare, route('/api/vcs.compare', { sessionId: 's-jj', repo: jjPath, path: 'tracked.txt', ...params }))
+  const across = { baseScope: 'commit', baseRev: fixture.jjParentSha, scope: 'commit', rev: '@' }
+  assert.deepEqual((await compare(across)).body, {
+    kind: 'text',
+    path: 'tracked.txt',
+    hunks: [{ oldStart: 2, oldLines: 0, newStart: 3, newLines: 1, lines: ['+three'] }],
+  })
+  assert.deepEqual((await compare({ ...across, path: 'image.bin' })).body, { kind: 'binary', path: 'image.bin' })
+  // An empty patch is the same file on both sides, or no file at all.
+  assert.deepEqual((await compare({ ...across, baseRev: '@' })).body, { kind: 'text', path: 'tracked.txt', hunks: [] })
+  assert.deepEqual((await compare({ ...across, path: 'added.txt' })).body, { kind: 'missing', path: 'added.txt' })
+  assert.deepEqual((await compare({ ...across, path: 'nope.txt' })).body, { kind: 'missing', path: 'nope.txt' })
+  assert.equal((await compare({ ...across, baseScope: 'worktree' })).status, 400)
+  assert.equal((await compare({ ...across, baseRev: 'main' })).status, 400)
   assert.equal(operation(), before, 'reading a tree records no operation')
 })
 
@@ -3277,6 +3382,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.file',
     '/api/vcs.tree',
     '/api/vcs.tree-search',
+    '/api/vcs.compare',
     '/api/vcs.log',
     '/api/vcs.commit',
     '/api/vcs.stash',

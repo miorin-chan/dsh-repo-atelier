@@ -1,7 +1,7 @@
 /**
  * The file view in the fake DOM: lazy listings, opening and closing with the
- * keyboard, change marks in the full text, dimmed paths a version lacks, and
- * jump to file.
+ * keyboard, change marks in the full text, dimmed paths a version lacks, jump
+ * to file, and a reading line carried in from another version.
  */
 
 import test from 'node:test'
@@ -12,7 +12,7 @@ import { GIT_CAPABILITIES } from '../lib/vcs/capabilities.js'
 import { loadClientModule, t, textOf, withHarness } from './.helpers/keyboard-harness.mts'
 
 const REV = 'c'.repeat(40)
-const PARENT = 'p'.repeat(40)
+const OTHER = 'b'.repeat(40)
 
 const LISTINGS = {
   '': {
@@ -40,7 +40,7 @@ const LISTINGS = {
 
 /** A fake API that records what the view asked for. */
 function fakeApi() {
-  const calls = { tree: [], file: [], diff: [], search: [] }
+  const calls = { tree: [], file: [], diff: [], search: [], compare: [] }
   const api = {
     async tree(_repo, target) {
       calls.tree.push(target.path)
@@ -54,6 +54,11 @@ function fakeApi() {
       calls.file.push(target.path)
       const text = target.path === 'src/a.js' ? 'one\ntwo\nthree\nfour\nfive\n' : 'x\n'
       return { kind: 'text', path: target.path, text, lines: text.split('\n').length - 1, oid: 'f'.repeat(40) }
+    },
+    async compare(repo, target) {
+      calls.compare.push({ repo, ...target })
+      // Two lines above the reading line were removed since the base version.
+      return { kind: 'text', path: target.path, hunks: [{ oldStart: 1, oldLines: 2, newStart: 0, newLines: 0, lines: ['-a', '-b'] }] }
     },
     async diff(_repo, target) {
       calls.diff.push(target.path)
@@ -71,16 +76,16 @@ function fakeApi() {
 async function mountFileView(harness, { browse = EMPTY_BROWSE, api } = {}) {
   const { FileView, clearListingCache } = await loadClientModule('src/client/detail/FileView.tsx', harness)
   clearListingCache()
-  const state = { browse, shown: [], left: 0 }
+  const state = { browse, shown: [], left: 0, anchors: [] }
   const control = { current: null }
   const render = () => harness.mount(harness.react.createElement(FileView, {
-    api, repo: '/repo', version: { scope: 'commit', rev: REV }, node: REV, parent: PARENT,
+    api, repo: '/repo', version: { scope: 'commit', rev: REV },
     changeSource: { cache: new Map(), revision: 0, worktreeRevision: undefined },
     changes: [{ path: 'src/a.js', status: 'M', added: 1, deleted: 2 }],
     diffTargets: entry => [{ scope: 'commit', path: entry.path, rev: REV }],
     browse: state.browse,
     onBrowse(next) { state.browse = next; render() },
-    onAnchor() {},
+    onAnchor(anchor) { state.anchors.push(anchor) },
     wrap: true, control,
     onLeave() { state.left += 1 },
     onShowChange(path, line) { state.shown.push([path, line]) },
@@ -152,6 +157,31 @@ test('FileView reads one directory at a time and marks the lines the node change
     harness.keyDown(row(harness, 'link'), 'Enter')
     assert.ok(!state.browse.files.includes('link'))
   })
+})
+
+test('FileView carries the reading line from another version through one comparison', async () => {
+  const here = { scope: 'commit', rev: REV, root: '/repo' }
+  const opened = anchor => ({ ...EMPTY_BROWSE, dirs: ['src/'], files: ['src/a.js'], cursor: 'src/a.js', anchor })
+  const base = { scope: 'commit', rev: OTHER, root: '/repo' }
+  await withHarness(async harness => {
+    const { api, calls } = fakeApi()
+    const { state } = await mountFileView(harness, { api, browse: opened({ path: 'src/a.js', line: 4, version: base }) })
+    await harness.settle()
+    // Commits any distance apart, or another branch: one comparison carries line 4 to line 2.
+    assert.deepEqual(calls.compare, [{ repo: '/repo', path: 'src/a.js', base, version: here }])
+    assert.deepEqual(state.anchors.at(-1), { path: 'src/a.js', line: 2, version: here })
+  })
+  // Rejected: a working tree read through another checkout, and an anchor of unknown
+  // version, compare nothing and keep the number.
+  for (const version of [{ scope: 'worktree', rev: null, root: '/elsewhere' }, null]) {
+    await withHarness(async harness => {
+      const { api, calls } = fakeApi()
+      const { state } = await mountFileView(harness, { api, browse: opened({ path: 'src/a.js', line: 4, version }) })
+      await harness.settle()
+      assert.deepEqual(calls.compare, [])
+      assert.deepEqual(state.anchors.at(-1), { path: 'src/a.js', line: 4, version: here })
+    })
+  }
 })
 
 test('FileView opens a folded chain as every directory it passes through', async () => {

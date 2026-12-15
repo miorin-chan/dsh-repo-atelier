@@ -84,7 +84,7 @@ test('sanitizeState keeps accepted values and drops unknown ones', () => {
 })
 
 test('sanitizeState keeps the detail view and the file view paths, and rejects the rest', () => {
-  const anchor = { path: 'src/a.js', line: 12, node: 'a'.repeat(40), parent: 'b'.repeat(40) }
+  const anchor = { path: 'src/a.js', line: 12, version: { scope: 'commit', rev: 'a'.repeat(40), root: '/repo' } }
   const kept = sanitizeState({
     detailView: 'files',
     browse: { dirs: ['src/'], files: ['src/a.js'], cursor: 'src/a.js', anchor },

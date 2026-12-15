@@ -30,6 +30,7 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 | `GET /api/vcs.file` | `sessionId`、`repo`、`worktree?`、`scope`（`worktree`、`index`、`commit`、`stash`、`stash-untracked`）、`path`、`rev?` | `FileContent`，见[全文读取](#全文读取)（仅 `capabilities.contentRead` 为真时可用） |
 | `GET /api/vcs.tree` | `sessionId`、`repo`、`worktree?`、`scope`（`worktree`、`commit`、`stash`）、`path`（空串为根，其余以 `/` 结尾）、`rev?` | `TreeListing`，见[目录读取与搜索](#目录读取与搜索)（仅 `capabilities.browse` 为真时可用） |
 | `GET /api/vcs.tree-search` | `sessionId`、`repo`、`worktree?`、`scope`、`rev?`、`query`（1–200 个字符，不能只有空白） | `TreeSearchAnswer`（同上） |
+| `GET /api/vcs.compare` | `sessionId`、`repo`、`worktree?`、`path`、`baseScope`、`baseRev?`、`scope`、`rev?`（两侧不能都是 `worktree`） | `VersionComparison`，见[两个版本之间的比较](#两个版本之间的比较)（同上） |
 | `GET /api/vcs.log` | `sessionId`、`repo`、`worktree?`（可重复）、`ref`、`limit`、`skip` | `commits[]`、`truncated`、`nextSkip`；传入工作树时另有 `worktreeHeads[]`（`path`、`head`）；Git 首页另有 `stashes[]` 与 `stashesTruncated` |
 | `GET /api/vcs.commit` | `sessionId`、`repo`、`worktree?`、`sha` | `commit`（`CommitDetail`，不含 patch；`refs` 含 `current`、分离 `head` 及 `remote`/`branch` 标注）、`truncated` |
 | `GET /api/vcs.stash` | `sessionId`、`repo`、`sha` | `{ stash: StashDetail, truncated }`（仅 `capabilities.stashOps` 为真时可用） |
@@ -564,6 +565,21 @@ Client 只在全文的 `oid` 以 `newOid` 开头时填空隙，
 - **搜索**：不区分大小写的子串，文件名命中排在路径命中之前，返回前 200 条；最多扫描 100,000 个路径，
   超出或输出被截断时 `truncated` 为真，`scanned` 报告扫描数。
 
+### 两个版本之间的比较
+
+文件视图换节点时要把阅读行带到新版本，`vcs.compare` 为此回答一个文件从 `base` 版本到 `scope` 版本的改动。
+两个版本的写法与 `vcs.tree` 相同，可以相隔任意多个提交或分属不同分支，所以一次请求就能换算，不按提交逐段累积。
+应答只有不带上下文的 hunk（`-U0`），足够换算行号；文件只在一侧、不是普通文件（链接、子模块、目录）时返回 `missing`，
+二进制与超过 2 MB 的内容分别返回 `binary` 与 `oversized`。 比较只读，不写 index、引用与对象库。
+
+- **Git**：每一侧先找到这个路径的普通文件：提交与贮藏用 `ls-tree -z -l`（贮藏先找 W，
+  再找 U），工作区经 `containPath` 解析父目录并用 `lstat` 确认最后一段是普通文件。 两侧都是对象时直接
+  `diff -U0 <旧对象> <新对象>`，对象 ID 相同时不运行命令；一侧是工作区时，用 `cat-file blob` 读出另一侧，
+  经标准输入交给 `diff --no-index -U0 -- - <文件>`（参数顺序随方向），工作区一侧用绝对路径，不会被读成 `-`。
+- **Jujutsu**：只接受 `commit` 与 `@` 或十六进制修订，`@` 的快照规则与全文读取相同。
+  `diff --git --context 0 --from <旧> --to <新>` 读出 hunk；输出为空时用 `file list` 查新的一侧，
+  区分“两侧相同”与“两侧都没有”。
+
 ## 核心数据形状
 
 ```ts
@@ -701,6 +717,10 @@ type TreeListing =
   | { kind: 'missing'; path: string }
 
 type TreeSearchAnswer = { matches: string[]; scanned: number; truncated: boolean }
+
+type VersionComparison =
+  | { kind: 'text'; path: string; hunks: DiffHunk[] }   // 不带上下文行
+  | { kind: 'binary' | 'oversized' | 'missing'; path: string }
 
 type TurnHead =
   | { kind: 'branch'; name: string }
@@ -858,7 +878,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 活动展开集 `activityExpanded` 与时间线滚动偏移 `activityScroll`。 发现结果少于两个仓库时回到单个仓库。
 切换仓库时，`perRepoRef` 在内存按仓库保留勾选、选中节点、历史范围、详情锚点与展开状态；
 `browse` 也按仓库保留，回到仓库时无论选中哪个节点都恢复。 `nodePatch` 换节点时不动 `browse`。
-文件视图的阅读锚点 `{ path, line, node, parent }` 随滚动写进 `browseAnchorRef`，和 `anchorRef` 一样只在保存时并入状态。
+文件视图的阅读锚点 `{ path, line, version }` 随滚动写进 `browseAnchorRef`，和 `anchorRef` 一样只在保存时并入状态；
+`version` 为读到它的版本与检出根目录 `{ scope, rev, root }`，不合规时置为 `null`，行号仍保留。
 `repositoryScrollRef` 单独保留各仓库时间线的滚动偏移；恢复时重读之前已加载的历史页，让偏移仍有对应的内容。
 页签身份与右侧栏布局由宿主的 `sidebarRight` 存储按会话保存，应用重启后恢复；面板自己的阅读状态（含时间线宽度）单独保存。
 
@@ -989,8 +1010,9 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
     有改动的文件展开并以 `revealLine` 滚到不晚于该行的最近一条已画出的行（等 diff 到达至多 4 s），
     未改动的文件落到改动视图里最近的目录行。
     由键盘切换时，新视图的光标行接过焦点。 hunk 行因此带上新一侧行号 `data-diff-new`。
-  - 跨节点的阅读行：`FileView` 挂载时，若锚点记录的节点与当前节点是一条第一父边的两端，
-    读子提交对该文件的 diff，由 `mapLine` 换算到另一侧；其余情况沿用行号，`scrollToLine` 夹紧到文件末尾。
+  - 跨节点的阅读行：`FileView` 挂载时，`compareBase` 判断锚点的版本能否与当前版本比较：版本相同、未知、
+    两侧都是工作区或工作区不在当前检出时不比较；否则以锚点的版本为 `base` 请求一次 `vcs.compare`，
+    由 `mapLine` 换算到当前版本。 比较不可用或失败时沿用行号，`scrollToLine` 夹紧到文件末尾。
   - 「在预览中打开」尚未实现：插件可用的 DSH 包里没有文档化的会话文件地址，见 `TODO.md`。
 - **提交菜单的新工作树**：`commitActions` 在 `worktree` 为真（Git、`worktreeCreate`）时追加 `checkout-worktree`，
   它的 `dialogKind` 为 `null`：`useRepoActions` 打开工作树新建表单并传入 `detach: <sha>`，

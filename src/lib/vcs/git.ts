@@ -44,8 +44,8 @@ import {
 } from '../diff.js'
 import { blobContent, CONTENT_MAX_BYTES, countLines, looksBinary } from '../content.js'
 import type { ContentTarget, FileContent } from '../content.js'
-import { gitTree, gitTreeSearch } from '../git-tree.js'
-import type { TreeListing, TreeSearchAnswer, TreeTarget } from '../tree.js'
+import { gitCompare, gitTree, gitTreeSearch } from '../git-tree.js'
+import type { TreeListing, TreeSearchAnswer, TreeTarget, TreeVersion, VersionComparison } from '../tree.js'
 import { GitRunner } from '../git.js'
 import { annotateRemoteRefs, LOG_FORMAT, LOG_PAGE_MAX, LOG_SKIP_MAX, parseLog, parseRefNames } from '../log.js'
 import { WORKING_TREE_NODE } from '../nodes.js'
@@ -791,6 +791,11 @@ export class GitBackend {
   /** One directory's direct children in a working tree, a commit, or a stash. */
   tree(root: string, target: TreeTarget, signal: AbortSignal): Promise<TreeListing> {
     return gitTree(this.ctx, this.git, root, target, signal)
+  }
+
+  /** One file's changes between two versions: working tree, commits, or stashes. */
+  compare(root: string, path: string, base: TreeVersion, version: TreeVersion, signal: AbortSignal): Promise<VersionComparison> {
+    return gitCompare(this.ctx, this.git, root, path, base, version, signal)
   }
 
   /** The paths of a working tree, a commit, or a stash that match a query. */

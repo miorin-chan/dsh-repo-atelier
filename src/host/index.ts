@@ -71,6 +71,7 @@ const ROUTES: readonly (readonly [string, RouteHandlers])[] = [
   ['/api/vcs.file', { GET: 'file' }],
   ['/api/vcs.tree', { GET: 'tree' }],
   ['/api/vcs.tree-search', { GET: 'treeSearch' }],
+  ['/api/vcs.compare', { GET: 'compare' }],
   ['/api/vcs.log', { GET: 'log' }],
   ['/api/vcs.commit', { GET: 'commit' }],
   ['/api/vcs.stash', { GET: 'stash', POST: 'stashOp' }],

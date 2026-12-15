@@ -10,6 +10,9 @@
  * version in memory, never on a command line.
  */
 
+import { DIFF_MAX_BYTES, parseUnifiedDiff } from './diff.js'
+import type { DiffHunk } from './diff.js'
+
 /** Where a tree is read from. A stash's tree joins its tracked and untracked parts. */
 export type TreeScope = 'worktree' | 'commit' | 'stash'
 
@@ -29,13 +32,40 @@ export const SEARCH_RESULT_MAX = 200
 /** Longest query a search accepts, in characters. */
 export const SEARCH_QUERY_MAX = 200
 
-/** One validated tree request. */
-export interface TreeTarget {
+/** One version of a repository: its working tree, a commit, or a stash. */
+export interface TreeVersion {
   scope: TreeScope
-  /** Repository-relative directory with a trailing slash, or the empty string for the root. */
-  path: string
   /** Commit or stash id, for a revision scope. */
   rev?: string | null
+}
+
+/** One validated tree request. */
+export interface TreeTarget extends TreeVersion {
+  /** Repository-relative directory with a trailing slash, or the empty string for the root. */
+  path: string
+}
+
+/**
+ * One file's changes between two versions, as `vcs.compare` answers it. The
+ * hunks carry no context: they only say which lines moved, so a reading
+ * position can follow the file from one version to the other.
+ */
+export type VersionComparison =
+  | { kind: 'text', path: string, hunks: DiffHunk[] }
+  | { kind: 'binary' | 'oversized' | 'missing', path: string }
+
+/**
+ * Read one file's diff output as a comparison. A side without the file is
+ * `missing`: a line number has nowhere to go.
+ */
+export function readComparison(
+  path: string, output: { stdout: string, lossy: boolean }, binary: (text: string) => boolean,
+): VersionComparison {
+  if (output.lossy || output.stdout.length > DIFF_MAX_BYTES) return { kind: 'oversized', path }
+  if (binary(output.stdout)) return { kind: 'binary', path }
+  const parsed = parseUnifiedDiff(output.stdout)
+  if (!parsed.before || !parsed.after) return { kind: 'missing', path }
+  return { kind: 'text', path, hunks: parsed.hunks }
 }
 
 /** One direct child of a listed directory. */

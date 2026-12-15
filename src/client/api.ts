@@ -14,7 +14,9 @@ import type { SyncMode } from './sync.js'
 import type { ActivityAnswer, ActivityRequest } from '../lib/activity.js'
 import type { CommitFile } from '../lib/commit.js'
 import type { ContentTarget, FileContent } from '../lib/content.js'
-import type { TreeEntry, TreeListing, TreeSearchAnswer, TreeTarget } from '../lib/tree.js'
+import type {
+  TreeEntry, TreeListing, TreeSearchAnswer, TreeTarget, TreeVersion, VersionComparison,
+} from '../lib/tree.js'
 import type { DiffHunk } from '../lib/diff.js'
 import type { FetchAnswer } from '../lib/fetch-schedule.js'
 import type { CommitNode as HistoryCommit, VcsRef } from '../lib/log.js'
@@ -254,7 +256,7 @@ export interface TextComparison {
 }
 
 export type { ContentTarget, FileContent }
-export type { TreeEntry, TreeListing, TreeSearchAnswer, TreeTarget }
+export type { TreeEntry, TreeListing, TreeSearchAnswer, TreeTarget, TreeVersion, VersionComparison }
 
 /** A comparison the Host declines to send in text form. */
 export interface BinaryComparison {
@@ -475,6 +477,8 @@ export interface Api {
   tree(repo: string, target: TreeTarget, signal?: AbortSignal): Promise<TreeListing>
   /** The paths of one version that match a query. */
   treeSearch(repo: string, target: Omit<TreeTarget, 'path'>, query: string, signal?: AbortSignal): Promise<TreeSearchAnswer>
+  /** One file's changes from the `base` version to `version`, enough to carry a line number across. */
+  compare(repo: string, target: { path: string, base: TreeVersion, version: TreeVersion }, signal?: AbortSignal): Promise<VersionComparison>
   /** One page of commits. */
   log(repo: string, page?: LogQuery, signal?: AbortSignal): Promise<LogAnswer>
   /** One page of local history from all discovered repositories. */
@@ -749,6 +753,17 @@ export function createApi(sessionId: string, options: ApiOptions = {}): Api {
         scope: target.scope,
         rev: target.scope === 'worktree' ? undefined : target.rev,
         query,
+      }, signal)
+    },
+
+    compare(repo, { path, base, version }, signal) {
+      return get('/api/vcs.compare', {
+        ...browseTarget(repo),
+        path,
+        baseScope: base.scope,
+        baseRev: base.scope === 'worktree' ? undefined : base.rev,
+        scope: version.scope,
+        rev: version.scope === 'worktree' ? undefined : version.rev,
       }, signal)
     },
 

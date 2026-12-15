@@ -31,8 +31,8 @@ import {
 import type { ActivityRepositoryAnswer, ActivityRequest } from '../activity.js'
 import { blobContent, CONTENT_MAX_BYTES, countLines, looksBinary } from '../content.js'
 import type { ContentTarget, FileContent } from '../content.js'
-import { listFromFiles, SEARCH_SCAN_MAX, searchPaths } from '../tree.js'
-import type { TreeListing, TreeSearchAnswer, TreeTarget } from '../tree.js'
+import { listFromFiles, readComparison, SEARCH_SCAN_MAX, searchPaths } from '../tree.js'
+import type { TreeListing, TreeSearchAnswer, TreeTarget, TreeVersion, VersionComparison } from '../tree.js'
 import type { JjCommit, JjEntry, JjRecord } from '../jujutsu.js'
 import {
   isJjBinaryDiff,
@@ -508,7 +508,7 @@ export class JujutsuBackend {
   }
 
   /** The commit a tree request reads, after the shared snapshot when it is `@`. */
-  async #treeRevision(root: string, target: TreeTarget, signal: AbortSignal): Promise<string> {
+  async #treeRevision(root: string, target: TreeVersion, signal: AbortSignal): Promise<string> {
     if (target.scope !== 'commit') throw badRequest('scope is commit for Jujutsu.')
     const rev = validateRevision(target.rev)
     if (rev === undefined) throw badRequest('rev must be @ or a hexadecimal commit id.')
@@ -547,6 +547,26 @@ export class JujutsuBackend {
     const listing = listFromFiles(dir, files)
     if (listing.kind === 'missing' && dir === '') return { kind: 'dir', path: '', entries: [], total: 0, truncated: listed.lossy }
     return listed.lossy && listing.kind === 'dir' ? { ...listing, truncated: true } : listing
+  }
+
+  /**
+   * One file's changes between two commits. An empty patch means the file is
+   * the same on both sides or on neither; listing the newer commit tells them apart.
+   */
+  async compare(root: string, path: string, base: TreeVersion, version: TreeVersion, signal: AbortSignal): Promise<VersionComparison> {
+    const from = await this.#treeRevision(root, base, signal)
+    const to = await this.#treeRevision(root, version, signal)
+    const output = await this.#read(
+      ['diff', '--git', '--context', '0', '--from', from, '--to', to, '--', jjFilePattern(path)],
+      { cwd: root, signal, maxBytes: DIFF_MAX_BYTES + 1 },
+    )
+    if (!output.lossy && output.exitCode !== 0) throw notFound('That comparison is not available.')
+    if (!output.lossy && output.stdout.trim() === '') {
+      const listed = await this.#read(['file', 'list', '-r', to, '--', jjFilePattern(path)], { cwd: root, signal })
+      if (listed.lossy || listed.exitCode !== 0) throw new VcsError('internal', 'The comparison could not be read.')
+      return listed.stdout.trim() === '' ? { kind: 'missing', path } : { kind: 'text', path, hunks: [] }
+    }
+    return readComparison(path, output, isJjBinaryDiff)
   }
 
   /** Search every path of a commit. */

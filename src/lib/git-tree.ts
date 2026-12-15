@@ -11,20 +11,24 @@
  * ignored entries drop out unless they hold tracked files.
  */
 
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 import type { Context } from '@deepseek-ai/cordis'
 
 import { containPath } from './contain.js'
+import { CONTENT_MAX_BYTES, looksBinary } from './content.js'
+import { DIFF_MAX_BYTES, isBinaryDiff } from './diff.js'
 import { outputTooLarge, VcsError } from './errors.js'
 import type { GitRunner } from './git.js'
 import { literalPathspec } from './paths.js'
 import { requireCommit } from './ref-utils.js'
 import { requireStash } from './stash.js'
 import {
-  finishListing, foldChains, SEARCH_SCAN_MAX, searchPaths, shownEntries,
+  finishListing, foldChains, readComparison, SEARCH_SCAN_MAX, searchPaths, shownEntries,
 } from './tree.js'
-import type { TreeEntry, TreeListing, TreeSearchAnswer, TreeTarget } from './tree.js'
+import type {
+  TreeEntry, TreeListing, TreeSearchAnswer, TreeTarget, TreeVersion, VersionComparison,
+} from './tree.js'
 
 const TREE_MODE = '040000'
 const GITLINK_MODE = '160000'
@@ -46,7 +50,7 @@ function isGitMetadata(path: string): boolean {
 }
 
 /** The trees a revision scope reads, the first winning on a shared path. */
-async function revisionTrees(git: GitRunner, root: string, target: TreeTarget, signal: AbortSignal): Promise<string[]> {
+async function revisionTrees(git: GitRunner, root: string, target: TreeVersion, signal: AbortSignal): Promise<string[]> {
   if (target.scope === 'commit') return [await requireCommit(git, root, target.rev, signal, 'rev')]
   const stash = await requireStash(git, root, target.rev, signal)
   return stash.untracked === null ? [stash.sha] : [stash.sha, stash.untracked]
@@ -254,4 +258,85 @@ export async function gitTreeSearch(git: GitRunner, root: string, target: TreeTa
   const { paths, cut } = await versionPaths(git, root, target, signal)
   const answer = searchPaths(paths, query)
   return cut ? { ...answer, truncated: true } : answer
+}
+
+/** Where one version keeps a regular file: a blob, or a file in the working tree. */
+type VersionFile =
+  | { kind: 'blob', oid: string, size?: number }
+  | { kind: 'disk', file: string, size?: number }
+
+/** Modes of a regular file, the only entries whose lines can be compared. */
+const REGULAR_MODES: ReadonlySet<string> = new Set(['100644', '100755'])
+
+/**
+ * Find one path's regular file in a version, or null when the version has no
+ * such file: it is absent, a link, a submodule, or a directory. A working
+ * tree is read as the editor sees it, without following a final link.
+ */
+async function versionFile(
+  ctx: Context, git: GitRunner, root: string, path: string, version: TreeVersion, signal: AbortSignal,
+): Promise<VersionFile | null> {
+  if (version.scope === 'worktree') {
+    if (isGitMetadata(path)) return null
+    const parent = dirname(path)
+    const directory = parent === '.' ? root
+      : await containPath(ctx, root, parent, signal).then(target => ctx.fs.processPath(target), () => undefined)
+    if (directory === undefined) return null
+    const file = join(directory, basename(path))
+    const info = await ctx.fs.lstat(file, undefined, signal)
+    return info?.type === 'file' ? { kind: 'disk', file, ...info.size === undefined ? {} : { size: info.size } } : null
+  }
+  for (const tree of await revisionTrees(git, root, version, signal)) {
+    const listed = await git.run(['ls-tree', '-z', '-l', tree, '--', literalPathspec(path)], { cwd: root, signal })
+    if (listed.lossy) throw outputTooLarge()
+    if (listed.exitCode !== 0) throw new VcsError('internal', 'The tree could not be read.')
+    for (const record of listed.stdout.split('\0')) {
+      const tab = record.indexOf('\t')
+      if (tab < 0 || record.slice(tab + 1) !== path) continue
+      const [mode, , oid, size] = record.slice(0, tab).split(/ +/u)
+      if (!REGULAR_MODES.has(mode)) return null
+      return { kind: 'blob', oid, ...size === undefined || size === '-' ? {} : { size: Number(size) } }
+    }
+  }
+  return null
+}
+
+/**
+ * Compare one file between two versions without touching the index. Two
+ * stored versions diff their blobs; against the working tree, Git compares
+ * the file on disk with the stored text on standard input, so nothing is
+ * written to the object store.
+ */
+export async function gitCompare(
+  ctx: Context, git: GitRunner, root: string, path: string, base: TreeVersion, version: TreeVersion, signal: AbortSignal,
+): Promise<VersionComparison> {
+  const [from, to] = await Promise.all([
+    versionFile(ctx, git, root, path, base, signal),
+    versionFile(ctx, git, root, path, version, signal),
+  ])
+  if (from === null || to === null) return { kind: 'missing', path }
+  if ((from.size ?? 0) > CONTENT_MAX_BYTES || (to.size ?? 0) > CONTENT_MAX_BYTES) return { kind: 'oversized', path }
+  const options = ['--no-ext-diff', '--no-textconv', '--no-color', '-U0']
+  if (from.kind === 'blob' && to.kind === 'blob') {
+    if (from.oid === to.oid) return { kind: 'text', path, hunks: [] }
+    const output = await git.run(['--no-pager', 'diff', ...options, from.oid, to.oid], { cwd: root, signal, maxBytes: DIFF_MAX_BYTES + 1 })
+    if (!output.lossy && output.exitCode !== 0) throw new VcsError('internal', 'The versions could not be compared.')
+    return readComparison(path, output, isBinaryDiff)
+  }
+  // The route never compares two working trees, so exactly one side is stored.
+  const stored = from.kind === 'blob' ? from : to.kind === 'blob' ? to : null
+  if (stored === null) return { kind: 'missing', path }
+  const blob = await git.run(['cat-file', 'blob', stored.oid], { cwd: root, signal, maxBytes: CONTENT_MAX_BYTES + 1 })
+  if (blob.lossy) return { kind: 'oversized', path }
+  if (blob.exitCode !== 0) throw new VcsError('internal', 'The file could not be read.')
+  if (looksBinary(blob.stdout)) return { kind: 'binary', path }
+  // An absolute path never reads as `-`, the name that stands for standard input.
+  const side = (file: VersionFile) => (file.kind === 'disk' ? file.file : '-')
+  const output = await git.run(
+    ['--no-pager', 'diff', '--no-index', ...options, '--', side(from), side(to)],
+    { cwd: root, signal, stdin: blob.stdout, maxBytes: DIFF_MAX_BYTES + 1 },
+  )
+  // `--no-index` exits 1 when the files differ.
+  if (!output.lossy && output.exitCode !== 0 && output.exitCode !== 1) throw new VcsError('internal', 'The versions could not be compared.')
+  return readComparison(path, output, isBinaryDiff)
 }

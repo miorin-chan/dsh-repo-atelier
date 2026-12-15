@@ -37,9 +37,8 @@ import {
 import { ChangeTree } from './ChangeTree.jsx'
 import { FileView } from './FileView.jsx'
 import type { FileViewControl } from './FileView.jsx'
-import type { FileVersion } from './FileText.jsx'
 import { parentDir, revealPath } from './browse.js'
-import type { BrowseAnchor, BrowseState } from './browse.js'
+import type { BrowseAnchor, BrowseState, FileVersion } from './browse.js'
 import type { FileEntry } from './tree.js'
 import { DisplayMenu } from './DisplayMenu.jsx'
 import type { BulkFoldMode, ChangeStage, ChangeTreeControl, DiffFetchResult, RowExpansion } from './ChangeTree.js'
@@ -564,7 +563,6 @@ export function DetailPane({
   const canBrowse = capabilities?.browse === true && onSetDetailView !== undefined && browse !== undefined && onBrowse !== undefined
   const view: DetailView = canBrowse ? detailView : 'changes'
   const browseNode = isWorktree ? node : (commit?.sha ?? node)
-  const browseParent = isWorktree || selectedStash !== null ? null : (commit?.parents?.[0] ?? summary?.parents?.[0] ?? null)
   const version = useMemo<FileVersion>(() => (isWorktree ? { scope: 'worktree', rev: null }
     : selectedStash !== null ? { scope: 'stash', rev: selectedStash } : { scope: 'commit', rev: browseNode }), [browseNode, isWorktree, selectedStash])
   const browseChanges = useMemo<readonly FileEntry[]>(
@@ -591,7 +589,7 @@ export function DetailPane({
       const path = deleted ? parentDir(reading.path) : reading.path
       if (path !== '') next = revealPath(browse, path, !path.endsWith('/'))
       if (!deleted && !path.endsWith('/') && reading.line !== null) {
-        next = { ...next, anchor: { path, line: reading.line, node: browseNode, parent: browseParent } }
+        next = { ...next, anchor: { path, line: reading.line, version: { ...version, root: repo } } }
       }
     }
     onBrowse(next)
@@ -951,8 +949,6 @@ export function DetailPane({
             api={api}
             repo={repo}
             version={version}
-            node={browseNode}
-            parent={browseParent}
             changeSource={changeSource}
             changes={browseChanges}
             diffTargets={browseTargets}

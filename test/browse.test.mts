@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  ancestorDirs, browseRows, changedDirCounts, changeMarks, EMPTY_BROWSE, mapLine, parentDir, revealPath, sanitizeBrowse,
+  ancestorDirs, browseRows, changedDirCounts, changeMarks, compareBase, EMPTY_BROWSE, mapLine, parentDir, revealPath, sanitizeBrowse,
 } from '../lib/client/detail/browse.js'
 
 const hunk = (oldStart: number, newStart: number, lines: string[]) => ({ oldStart, newStart, lines })
@@ -12,13 +12,22 @@ test('sanitizeBrowse keeps repository-relative paths and a positive anchor line'
     dirs: ['src/', 'src/', 'src/lib/', '../up/', '/abs/', 'no-slash', 7],
     files: ['src/a.ts', 'src/', 'a/../b', ''],
     cursor: 'src/lib/',
-    anchor: { path: 'src/a.ts', line: 12, node: 'abc', parent: 'def' },
+    anchor: { path: 'src/a.ts', line: 12, version: { scope: 'commit', rev: 'abc', root: '/repo' } },
   }), {
     dirs: ['src/', 'src/lib/'],
     files: ['src/a.ts'],
     cursor: 'src/lib/',
-    anchor: { path: 'src/a.ts', line: 12, node: 'abc', parent: 'def' },
+    anchor: { path: 'src/a.ts', line: 12, version: { scope: 'commit', rev: 'abc', root: '/repo' } },
   })
+  const version = value => sanitizeBrowse({ anchor: { path: 'a.ts', line: 3, version: value } }).anchor?.version
+  assert.deepEqual(version({ scope: 'worktree', rev: null, root: '/repo' }), { scope: 'worktree', rev: null, root: '/repo' })
+  assert.deepEqual(version({ scope: 'stash', rev: 'abc', root: '/repo', extra: 1 }), { scope: 'stash', rev: 'abc', root: '/repo' })
+  // Rejected versions keep the line but compare nothing: a working tree with a
+  // revision, a commit without one, no root, an unknown scope, or an old shape.
+  for (const value of [
+    { scope: 'worktree', rev: 'abc', root: '/repo' }, { scope: 'commit', rev: null, root: '/repo' },
+    { scope: 'commit', rev: 'abc' }, { scope: 'index', rev: 'abc', root: '/repo' }, 'abc', undefined,
+  ]) assert.equal(version(value), null, JSON.stringify(value))
   // Rejected: a line below one, a directory anchor, and a stored value of the wrong shape.
   assert.equal(sanitizeBrowse({ anchor: { path: 'a.ts', line: 0 } }).anchor, null)
   assert.equal(sanitizeBrowse({ anchor: { path: 'src/', line: 3 } }).anchor, null)
@@ -135,4 +144,29 @@ test('browseRows draws loaded directories, keeps missing paths where they sort, 
   // A root that failed to load draws one error row and asks for nothing.
   assert.deepEqual(browseRows({ listings: new Map([['', { status: 'error' }]]), dirs: new Set(), files: new Set(), kept: [], changes: new Map(), counts: new Map() }),
     { rows: [{ kind: 'error', key: 'tree-error|', path: '', depth: 0 }], needed: [] })
+})
+
+test('a reading line compares with the version it was read at, unless no checkout can read it', () => {
+  const commit = (rev, root = '/repo') => ({ scope: 'commit', rev, root })
+  const worktree = root => ({ scope: 'worktree', rev: null, root })
+  assert.deepEqual(compareBase(commit('a'), commit('b')), commit('a'))
+  assert.deepEqual(compareBase(worktree('/repo'), commit('b')), worktree('/repo'))
+  assert.deepEqual(compareBase(commit('a', '/other'), worktree('/repo')), commit('a', '/other'))
+  assert.deepEqual(compareBase({ scope: 'stash', rev: 's', root: '/repo' }, commit('s')), { scope: 'stash', rev: 's', root: '/repo' })
+  // Nothing to compare: the same version from any checkout, an unknown one,
+  // two working trees, or a working tree read through another checkout.
+  assert.equal(compareBase(commit('a', '/other'), commit('a')), null)
+  assert.equal(compareBase(worktree('/repo'), worktree('/repo')), null)
+  assert.equal(compareBase(null, commit('a')), null)
+  assert.equal(compareBase(worktree('/other'), worktree('/repo')), null)
+  assert.equal(compareBase(worktree('/other'), commit('a')), null)
+})
+
+test('a line moves through hunks without context, the way a comparison answers', () => {
+  const hunks = [
+    { oldStart: 0, newStart: 1, lines: ['+x1', '+x2', '+x3'] },
+    { oldStart: 5, newStart: 8, lines: ['-line 5', '+line 5!'] },
+  ]
+  assert.deepEqual([1, 4, 5, 6, 10].map(line => mapLine(hunks, line, true)), [4, 7, 8, 9, 13])
+  assert.deepEqual([1, 3, 4, 8, 13].map(line => mapLine(hunks, line, false)), [1, 1, 1, 5, 10])
 })

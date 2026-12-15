@@ -21,16 +21,54 @@ export const BROWSE_FILES_MAX = 100
 /** Lines one segment of a full text renders before "show more". */
 export const TEXT_SEGMENT = 5_000
 
+/** One version of the repository the file view reads. */
+export interface FileVersion {
+  scope: 'worktree' | 'commit' | 'stash'
+  /** The commit or stash; null for a working tree. */
+  rev: string | null
+}
+
+/** A version together with the checkout it was read from. */
+export interface BrowseVersion extends FileVersion {
+  /** The checkout's root: a working tree is only readable through its own. */
+  root: string
+}
+
 /**
  * A reading position: a path and a line, because the same pixel offset means
- * different content in different versions. The node it was read at, and that
- * node's first parent, let the next version map the line across one commit.
+ * different content in different versions. The version it was read at lets
+ * any other version carry the line across with one comparison of the file.
  */
 export interface BrowseAnchor {
   path: string
   line: number
-  node: string | null
-  parent: string | null
+  version: BrowseVersion | null
+}
+
+/** Whether two versions hold the same files: a commit or stash is the same from any checkout. */
+export function sameVersion(a: BrowseVersion, b: BrowseVersion): boolean {
+  return a.scope === b.scope && a.rev === b.rev && (a.scope !== 'worktree' || a.root === b.root)
+}
+
+/**
+ * The version to compare with when a reading line moves to `current`, or
+ * null when the line carries over as the same number: the same version, an
+ * unknown one, or a working tree the current checkout cannot read.
+ */
+export function compareBase(from: BrowseVersion | null, current: BrowseVersion): BrowseVersion | null {
+  if (from === null || sameVersion(from, current)) return null
+  if (from.scope === 'worktree' && (current.scope === 'worktree' || from.root !== current.root)) return null
+  return from
+}
+
+/** Rebuild a stored version, or null when it is not one this version reads. */
+function sanitizeVersion(value: unknown): BrowseVersion | null {
+  if (value === null || typeof value !== 'object') return null
+  const { scope, rev, root } = value as Record<string, unknown>
+  if (typeof root !== 'string' || root === '') return null
+  if (scope === 'worktree') return rev === null ? { scope, rev, root } : null
+  if (scope !== 'commit' && scope !== 'stash') return null
+  return typeof rev === 'string' && rev !== '' && rev.length <= 256 ? { scope, rev, root } : null
 }
 
 /** The file view's reading state for one repository. */
@@ -72,8 +110,7 @@ export function sanitizeBrowse(value: unknown): BrowseState {
     ? {
       path: raw.path,
       line: raw.line,
-      node: typeof raw.node === 'string' && raw.node !== '' ? raw.node : null,
-      parent: typeof raw.parent === 'string' && raw.parent !== '' ? raw.parent : null,
+      version: sanitizeVersion(raw.version),
     }
     : null
   return {

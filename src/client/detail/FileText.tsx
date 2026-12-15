@@ -21,12 +21,7 @@ import type { VcsTextDiff } from '../diff/FileDiff.js'
 import type { DiffFetchResult } from './ChangeTree.jsx'
 import { DIFF_CACHE_LIMIT, diffCacheKey, rememberLru } from './detail.js'
 import { changeMarks, TEXT_SEGMENT } from './browse.js'
-
-/** The version a file view reads. */
-export interface FileVersion {
-  scope: 'worktree' | 'commit' | 'stash'
-  rev: string | null
-}
+import type { FileVersion } from './browse.js'
 
 /** Texts of immutable versions kept for the page. */
 const TEXT_CACHE_MAX = 200

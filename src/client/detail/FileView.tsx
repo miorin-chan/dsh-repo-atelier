@@ -19,11 +19,14 @@ import { BACK, DOWN, FORWARD, UP, findAncestor, hasAttr, isEditableTarget, movem
 import { Input, SearchIcon } from '../primitives.js'
 import { Chevron, CheckIcon, CopyIcon, IconButton, LineStat } from '../ui.jsx'
 import {
-  BROWSE_DIRS_MAX, BROWSE_FILES_MAX, ancestorDirs, browseKey, browseRows, changedDirCounts, mapLine, parentDir, revealPath, withPaths,
+  BROWSE_DIRS_MAX, BROWSE_FILES_MAX, ancestorDirs, browseKey, browseRows, changedDirCounts, compareBase, mapLine, parentDir,
+  revealPath, sameVersion, withPaths,
 } from './browse.js'
-import type { BrowseAnchor, BrowseNavRow, BrowseRow, BrowseState, ListingState } from './browse.js'
-import { FileText, readFileChange } from './FileText.jsx'
-import type { ChangeSource, FileVersion } from './FileText.jsx'
+import type {
+  BrowseAnchor, BrowseNavRow, BrowseRow, BrowseState, BrowseVersion, FileVersion, ListingState,
+} from './browse.js'
+import { FileText } from './FileText.jsx'
+import type { ChangeSource } from './FileText.jsx'
 import type { FileEntry } from './tree.js'
 
 /** Listings of immutable versions kept for the page, by repository, version, and directory. */
@@ -66,9 +69,6 @@ export interface FileViewProps {
   api: Api
   repo: string
   version: FileVersion
-  /** The node shown and its first parent, so a reading line can follow one commit. */
-  node: string
-  parent: string | null
   /** The change view's answers and the revisions they were read at; a working tree reads again when they move. */
   changeSource: ChangeSource
   changes: readonly FileEntry[]
@@ -94,7 +94,7 @@ function listingKey(repo: string, version: FileVersion, path: string): string {
 
 /** Render the file view of one version. */
 export function FileView({
-  api, repo, version, node, parent, changeSource, changes, diffTargets, browse, onBrowse, onAnchor, wrap, before = null, control,
+  api, repo, version, changeSource, changes, diffTargets, browse, onBrowse, onAnchor, wrap, before = null, control,
   onLeave, onShowChange, t, locale,
 }: FileViewProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -115,6 +115,8 @@ export function FileView({
   const commitBrowse = useCallback((next: BrowseState) => {
     onBrowse(next.anchor === browseRef.current.anchor ? { ...next, anchor: anchorRef.current } : next)
   }, [onBrowse])
+  // The version read here, named with its checkout so a reading line can be compared from another.
+  const current = useMemo<BrowseVersion>(() => ({ scope: version.scope, rev: version.rev, root: repo }), [version.scope, version.rev, repo])
   const setAnchor = useCallback((anchor: BrowseAnchor) => {
     anchorRef.current = anchor
     onAnchor(anchor)
@@ -258,11 +260,11 @@ export function FileView({
       const number = Number(line?.getAttribute('data-file-line'))
       if (!Number.isSafeInteger(number) || number < 1) return
       const anchor = anchorRef.current
-      if (anchor?.path === path && anchor.line === number && anchor.node === node) return
-      setAnchor({ path, line: number, node, parent })
+      if (anchor?.path === path && anchor.line === number && anchor.version !== null && sameVersion(anchor.version, current)) return
+      setAnchor({ path, line: number, version: current })
       return
     }
-  }, [node, parent, setAnchor])
+  }, [current, setAnchor])
   const onScroll = () => {
     if (frame.current !== 0) return
     frame.current = requestAnimationFrame(() => {
@@ -272,29 +274,24 @@ export function FileView({
   }
   useEffect(() => () => { cancelAnimationFrame(frame.current) }, [])
 
-  // Carry the reading line from the node it was read at: across one commit
-  // through that commit's change to the file, otherwise as the same number.
+  // Carry the reading line from the version it was read at, through one
+  // comparison of the file between the two versions however far apart they
+  // are; without a comparison it stays the same number.
   useEffect(() => {
     const anchor = anchorRef.current
     if (anchor === null || !browseRef.current.files.includes(anchor.path)) {
       restored.current = true
       return undefined
     }
-    if (anchor.node === node || version.scope !== 'commit') {
-      setAnchorLine({ path: anchor.path, line: anchor.line })
-      return undefined
-    }
-    const forward = parent !== null && parent === anchor.node
-    const backward = anchor.parent !== null && anchor.parent === node
-    if (!forward && !backward) {
+    const base = compareBase(anchor.version, current)
+    if (base === null) {
       setAnchorLine({ path: anchor.path, line: anchor.line })
       return undefined
     }
     const controller = new AbortController()
-    const rev = forward ? node : anchor.node
-    readFileChange(api, repo, [{ scope: 'commit', path: anchor.path, rev }], controller.signal, changeSource).then(diff => {
+    api.compare(repo, { path: anchor.path, base, version: current }, controller.signal).then(answer => {
       if (controller.signal.aborted) return
-      setAnchorLine({ path: anchor.path, line: diff === null ? anchor.line : mapLine(diff.hunks, anchor.line, forward) })
+      setAnchorLine({ path: anchor.path, line: answer.kind === 'text' ? mapLine(answer.hunks, anchor.line, true) : anchor.line })
     }).catch(() => {
       if (!controller.signal.aborted) setAnchorLine({ path: anchor.path, line: anchor.line })
     })
@@ -318,9 +315,9 @@ export function FileView({
     if (pending === null || pending.path !== path || restored.current) return
     if (scrollToLine(path, pending.line)) {
       restored.current = true
-      setAnchor({ path, line: pending.line, node, parent })
+      setAnchor({ path, line: pending.line, version: current })
     }
-  }, [anchorLine, node, parent, scrollToLine, setAnchor])
+  }, [anchorLine, current, scrollToLine, setAnchor])
 
   useLayoutEffect(() => {
     if (anchorLine === null || restored.current) return
@@ -471,7 +468,9 @@ export function FileView({
       readingLine() {
         const anchor = anchorRef.current
         const cursor = browseRef.current.cursor
-        if (anchor !== null && anchor.node === node && (cursor === null || cursor === anchor.path)) return { path: anchor.path, line: anchor.line }
+        if (anchor?.version != null && sameVersion(anchor.version, current) && (cursor === null || cursor === anchor.path)) {
+          return { path: anchor.path, line: anchor.line }
+        }
         return cursor === null ? null : { path: cursor, line: null }
       },
     }
