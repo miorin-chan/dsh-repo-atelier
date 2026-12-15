@@ -17,13 +17,14 @@ interface Reading {
   collapsed: Record<string, boolean>
   folds: Record<string, boolean>
   context: Record<string, LineRange[]>
+  wholeFiles: Record<string, boolean>
   anchor: ReadingAnchor | null
 }
 
 export type ActivityReading = Map<string, Reading>
 
 type ActivityDetailProps = Pick<DetailPaneProps,
-  'api' | 'split' | 'wrap' | 'onToggleSplit' | 'onToggleWrap' | 'singleColumn' | 'onBack' | 'onLeaveNav'
+  'api' | 'split' | 'wrap' | 'onToggleSplit' | 'onToggleWrap' | 'wholeFile' | 'onToggleWholeFile' | 'singleColumn' | 'onBack' | 'onLeaveNav'
   | 'onSelectCommit' | 'isLoaded' | 'onSettled' | 'revision' | 'cache' | 'detailCache' | 'control' | 't' | 'locale'> & {
   row: ActivityStop
   repository: ActivityRepository
@@ -33,8 +34,8 @@ type ActivityDetailProps = Pick<DetailPaneProps,
 
 const EMPTY = Object.freeze({})
 
-export function ActivityDetail({ row, repository, memory, onReveal, ...props }: ActivityDetailProps) {
-  const [reading, setReading] = useState<Reading>(() => memory.get(row.key) ?? { collapsed: {}, folds: {}, context: {}, anchor: null })
+export function ActivityDetail({ row, repository, memory, onReveal, onToggleWholeFile, ...props }: ActivityDetailProps) {
+  const [reading, setReading] = useState<Reading>(() => memory.get(row.key) ?? { collapsed: {}, folds: {}, context: {}, wholeFiles: {}, anchor: null })
   const live = useRef(reading)
   const initialAnchor = useRef(reading.anchor)
   const remember = useCallback((patch: Partial<Reading>) => {
@@ -67,6 +68,12 @@ export function ActivityDetail({ row, repository, memory, onReveal, ...props }: 
       onSetFolds={folds => { remember({ folds }) }}
       context={reading.context}
       onSetContext={(key, ranges) => { remember({ context: withContext(live.current.context, key, ranges) }) }}
+      wholeFiles={reading.wholeFiles}
+      onSetFileWhole={(key, whole) => { remember({ wholeFiles: { ...live.current.wholeFiles, [key]: whole } }) }}
+      onToggleWholeFile={onToggleWholeFile === undefined ? undefined : whole => {
+        remember({ wholeFiles: {} })
+        onToggleWholeFile(whole)
+      }}
       initialAnchor={initialAnchor.current}
       onReading={onReading}
       backgroundDiffRevision={undefined}

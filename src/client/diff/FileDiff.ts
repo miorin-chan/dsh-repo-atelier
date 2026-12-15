@@ -28,7 +28,7 @@ import { findAncestor } from '../keys.js'
 import type { ElementLike } from '../keys.js'
 import { Button, languageForPath, useCodeHighlighter } from '../primitives.js'
 import type { CodeHighlighter, HighlightSpan } from '../primitives.js'
-import { CONTEXT_STEP, diffGaps, knownLineCount, layoutGaps, pieceActions } from './context.js'
+import { CONTEXT_STEP, diffGaps, knownLineCount, layoutGaps, pieceActions, wholeFileRanges } from './context.js'
 import type { Gap, GapPiece, LineRange } from './context.js'
 
 /** Which comparison one hunk or line came from. */
@@ -273,6 +273,10 @@ export interface DiffContext {
   onExpand: (range: LineRange, gaps: readonly Gap[]) => void
   /** Read the full text again after it failed. */
   onRetry?: (() => void) | undefined
+  /** Show every gap the line cap allows, smallest first. */
+  whole?: boolean | undefined
+  /** Set when the file asked for its whole text but the node's line budget kept it to its changes. */
+  limited?: 'stream' | undefined
 }
 
 /** The message of each reason a gap cannot expand. */
@@ -647,8 +651,13 @@ function TextDiff({
   const contextTotal = context?.total ?? knownLineCount(hunks)
   const gaps = useMemo(() => (hasContext ? diffGaps(hunks, contextTotal) : []), [contextTotal, hasContext, hunks])
   const hunkLines = useMemo(() => hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0), [hunks])
-  const ranges = context === undefined || context.blocked !== undefined ? NO_RANGES : context.ranges
-  const layout = useMemo(() => layoutGaps(gaps, ranges, MAX_RENDERED_LINES - hunkLines), [gaps, hunkLines, ranges])
+  const expanded = context === undefined || context.blocked !== undefined ? NO_RANGES : context.ranges
+  const contextBudget = MAX_RENDERED_LINES - hunkLines
+  // A whole-file reading leaves a run hidden only when the line cap holds it back.
+  const whole = context?.whole === true && context.blocked === undefined
+  const ranges = useMemo(() => (whole ? wholeFileRanges(gaps, expanded, contextBudget).ranges : expanded),
+    [contextBudget, expanded, gaps, whole])
+  const layout = useMemo(() => layoutGaps(gaps, ranges, contextBudget), [contextBudget, gaps, ranges])
   const contextLines = context?.lines ?? null
   // Unchanged lines are the same on both sides, so one highlight serves both columns.
   const contextSpans = useMemo(() => {
@@ -665,7 +674,7 @@ function TextDiff({
   }, [contextLines, highlight, layout])
   const shownContext = layout.pieces.flat()
     .reduce((sum, piece) => (piece.kind === 'shown' ? sum + piece.end - piece.start + 1 : sum), 0)
-  const contextFull = hunkLines + shownContext >= MAX_RENDERED_LINES
+  const contextFull = whole || hunkLines + shownContext >= MAX_RENDERED_LINES
   const rootRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const onHorizontalScroll = useHorizontalScrollFlag()
@@ -1257,7 +1266,7 @@ function TextDiff({
       const text = contextLines?.[line - 1] ?? ''
       const spans = contextSpans?.get(line)
       const loading = contextLines === null ? 'true' : undefined
-      const shared = { key: line, 'data-diff-line': 'context', 'data-diff-context': '', 'aria-busy': loading }
+      const shared = { key: line, 'data-diff-line': 'context', 'data-diff-context': '', 'data-diff-new': line, 'aria-busy': loading }
       if (side === 'left' || side === 'right') {
         rows.push(h('div', { ...shared, className: 'vcs-diff-side-line vcs-diff-context', 'data-diff-side': side },
           contextNumber(side === 'left' ? old : line), h(DiffText, { text, spans })))
@@ -1326,6 +1335,8 @@ function TextDiff({
         className: 'vcs-diff-gap',
         'data-diff-gap': '',
         'data-diff-stop': '',
+        'data-gap-start': piece.start,
+        'data-gap-end': piece.end,
         tabIndex: -1,
       },
       h('span', { className: 'vcs-diff-gap-label' },
@@ -1349,6 +1360,9 @@ function TextDiff({
   if (truncated) {
     children.push(h('p', { key: 'truncated', className: 'vcs-diff-note', 'data-diff-truncated': '' },
       formatPlural(t, 'diff.truncated', MAX_RENDERED_LINES, locale)))
+  }
+  if (hasContext && context?.limited === 'stream') {
+    children.push(h('p', { key: 'whole-limit', className: 'vcs-diff-note', 'data-diff-whole-limit': '' }, t('context.wholeStream')))
   }
   if (split && !wrap) {
     children.push(h(SplitColumns, {

@@ -115,12 +115,42 @@ export function normalizeRanges(ranges: readonly LineRange[]): LineRange[] {
  * the current gaps so ranges left from an older comparison do not pile up.
  */
 export function expandRange(ranges: readonly LineRange[], gaps: readonly Gap[], range: LineRange): LineRange[] {
-  const inGaps = ranges.flatMap(([start, end]) => gaps.flatMap(gap => {
+  return normalizeRanges([...clipRanges(ranges, gaps), range]).slice(-CONTEXT_RANGES_MAX)
+}
+
+/** The parts of some ranges that fall in the given gaps. */
+function clipRanges(ranges: readonly LineRange[], gaps: readonly Gap[]): LineRange[] {
+  return normalizeRanges(ranges.flatMap(([start, end]) => gaps.flatMap(gap => {
     const from = Math.max(start, gap.start)
     const to = Math.min(end, gap.end)
     return from <= to ? [[from, to] as const] : []
-  }))
-  return normalizeRanges([...inGaps, range]).slice(-CONTEXT_RANGES_MAX)
+  })))
+}
+
+/** Lines some disjoint ranges cover. */
+export function rangeLines(ranges: readonly LineRange[]): number {
+  return ranges.reduce((sum, [start, end]) => sum + end - start + 1, 0)
+}
+
+/**
+ * The ranges a whole-file reading shows: what the reader expanded, then each
+ * remaining hidden run whole, smallest first, while `budget` lasts. A run
+ * that does not fit stays hidden, and `capped` says so.
+ */
+export function wholeFileRanges(
+  gaps: readonly Gap[],
+  ranges: readonly LineRange[],
+  budget: number,
+): { ranges: LineRange[], capped: boolean } {
+  const kept = clipRanges(ranges, gaps)
+  const hidden = layoutGaps(gaps, kept, Number.POSITIVE_INFINITY).pieces.flat()
+    .filter(piece => piece.kind === 'hidden')
+    .sort((a, b) => (a.end - a.start) - (b.end - b.start) || a.start - b.start)
+  const { added, left } = hidden.reduce(({ added, left }, piece) => {
+    const size = piece.end - piece.start + 1
+    return size <= left ? { added: [...added, [piece.start, piece.end] as const], left: left - size } : { added, left }
+  }, { added: [] as LineRange[], left: budget - rangeLines(kept) })
+  return { ranges: normalizeRanges([...kept, ...added]), capped: left < 0 || added.length < hidden.length }
 }
 
 /**

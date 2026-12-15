@@ -24,7 +24,7 @@ import type {
   ContextBlock, DiffContext, DiffSide, HunkHandler, InteractionChange, RegisterHunks, RegisterSelectionClear, StageLines, StageMeta,
   StageSource, VcsFileDiff, VcsTextDiff,
 } from '../diff/FileDiff.js'
-import { diffGaps, expandRange, knownLineCount, lastHunkLine, sameContent, textLines } from '../diff/context.js'
+import { diffGaps, expandRange, knownLineCount, lastHunkLine, rangeLines, sameContent, textLines, wholeFileRanges } from '../diff/context.js'
 import type { Gap, LineRange } from '../diff/context.js'
 import { mergeDiffs } from '../diff/merge.js'
 import { formatPlural, lineCounts, splitPath, statusKey } from '../format.js'
@@ -33,10 +33,10 @@ import {
   isNavigationStop, isOverlayOrMenuTarget, movement, rowStep, unmodified, UP,
 } from '../keys.js'
 import type { ElementLike } from '../keys.js'
-import { Chevron, LineStat, UntrackedStat } from '../ui.jsx'
+import { Chevron, IconButton, LineStat, UntrackedStat, WholeFileIcon } from '../ui.jsx'
 import { Bar, barWidth } from '../skeleton.jsx'
 import {
-  MAX_PARALLEL, changedLines, diffTargets, estimateHeight, isFolded, rememberLru, rowAt,
+  MAX_PARALLEL, changedLines, diffTargets, estimateHeight, isFolded, rememberLru, rowAt, wholeStreamLimits,
 } from './detail.js'
 import type { FoldReason } from './detail.js'
 import { adoptComparison, keepsActiveFiles } from './comparison.js'
@@ -188,6 +188,17 @@ export interface ChangeTreeControl {
   restoreFocus(): boolean
   handleKeyDown(event: ReactKeyboardEvent<HTMLElement>): boolean
   bulkFold(mode: BulkFoldMode): void
+  /** Run a change that adds or removes context, keeping the diff line under the reading position in place. */
+  preserveLine(callback: () => void): void
+}
+
+/** The diff line under the reading position, held across a change of the context around it. */
+interface LineAnchor {
+  key: string
+  element: HTMLElement
+  /** The new-side line an expanded line or a gap row starts at, to find it again if its element goes. */
+  line: number | undefined
+  screenTop: number
 }
 
 /** A failed request's readable fields: the DOM abort name and the Host code. */
@@ -291,6 +302,12 @@ interface FileBodyProps {
   /** The unchanged lines this file expanded. */
   contextRanges: readonly LineRange[] | undefined
   onSetContext: ((fileKey: string, ranges: LineRange[]) => void) | undefined
+  /** Whether this file shows every gap its line cap allows. */
+  whole: boolean
+  /** Whether the file asked to be read whole but the node's line budget kept it to its changes. */
+  wholeLimited: boolean
+  /** Report the context lines a whole-file reading adds, or null when this file cannot be read whole. */
+  onReportWhole: ((fileKey: string, lines: number | null) => void) | undefined
   t: Translate
   locale: string | undefined
 }
@@ -326,7 +343,7 @@ function contentBlock(result: ContentFetchResult, diff: VcsTextDiff & { newOid: 
 const FileBody = memo(function FileBody({
   fileKey, group, entry, repo, rev, near, folded, foldReason, request, revision, backgroundDiffRevision,
   split, wrap, onStage, stageDisabled, onRegisterHunks, onRegisterSelectionClear, onInteractionChange, interacting,
-  requestContent, contextRanges = NO_CONTEXT, onSetContext, t, locale,
+  requestContent, contextRanges = NO_CONTEXT, onSetContext, whole, wholeLimited, onReportWhole, t, locale,
 }: FileBodyProps) {
   const [shown, setShown] = useState<DiffAnswer | null>(null)
   const [content, setContent] = useState<ContentAnswer | null>(null)
@@ -491,23 +508,42 @@ const FileBody = memo(function FileBody({
     setContentAttempt(value => value + 1)
   }, [attempt, matched, mismatch, reread])
 
+  const fullLines = useMemo(() => {
+    if (currentContent === null || block !== undefined) return null
+    const { result } = currentContent
+    return result.status === 'ready' && result.content.kind === 'text' ? textLines(result.content.text) : null
+  }, [block, currentContent])
+
   const diffContext = useMemo((): DiffContext | undefined => {
     if (!canFillGaps(fillable) || !hasGaps || !readable || onSetContext === undefined) return undefined
     const onExpand = (range: LineRange, gaps: readonly Gap[]) => {
       onSetContext(fileKey, expandRange(contextRanges, gaps, range))
     }
-    if (conflicted) return { lines: null, total: undefined, ranges: contextRanges, blocked: 'conflict', onExpand }
-    if (currentContent === null || rereading) return { lines: null, total: undefined, ranges: contextRanges, onExpand }
-    const blocked = contentBlock(currentContent.result, fillable)
-    if (blocked !== undefined || currentContent.result.status !== 'ready' || currentContent.result.content.kind !== 'text') {
+    const shared = { ranges: contextRanges, onExpand, whole, limited: wholeLimited ? 'stream' as const : undefined }
+    if (conflicted) return { ...shared, lines: null, total: undefined, blocked: 'conflict' }
+    if (currentContent === null || rereading) return { ...shared, lines: null, total: undefined }
+    if (fullLines === null) {
       return {
-        lines: null, total: undefined, ranges: contextRanges, blocked: blocked ?? 'error', onExpand,
+        ...shared, lines: null, total: undefined, blocked: contentBlock(currentContent.result, fillable) ?? 'error',
         onRetry: () => { setContentAttempt(value => value + 1) },
       }
     }
-    const lines = textLines(currentContent.result.content.text)
-    return { lines, total: lines.length, ranges: contextRanges, onExpand }
-  }, [conflicted, contextRanges, currentContent, fileKey, fillable, hasGaps, onSetContext, readable, rereading])
+    return { ...shared, lines: fullLines, total: fullLines.length }
+  }, [conflicted, contextRanges, currentContent, fileKey, fillable, fullLines, hasGaps, onSetContext, readable, rereading,
+    whole, wholeLimited])
+
+  // What a whole-file reading of this file would add, which the node's line
+  // budget counts. Middle gaps are known from the hunks alone; the gap after
+  // the last hunk counts once the full text gives the line count.
+  const wholeLines = useMemo(() => {
+    if (diffContext === undefined || diffContext.blocked !== undefined || !canFillGaps(fillable)) return null
+    const hunkLines = fillable.hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0)
+    if (hunkLines >= MAX_RENDERED_LINES) return null
+    const gaps = diffGaps(fillable.hunks, fullLines?.length ?? known)
+    return rangeLines(wholeFileRanges(gaps, contextRanges, MAX_RENDERED_LINES - hunkLines).ranges)
+  }, [contextRanges, diffContext, fillable, fullLines, known])
+  useEffect(() => { onReportWhole?.(fileKey, folded ? null : wholeLines) }, [fileKey, folded, onReportWhole, wholeLines])
+  useEffect(() => () => { onReportWhole?.(fileKey, null) }, [fileKey, onReportWhole])
 
   // Separate staged and unstaged comparisons share one row and its expanded
   // ranges, but number their new sides differently; their gaps say so.
@@ -588,6 +624,11 @@ export interface ChangeTreeProps {
   onSetContext?: (key: string, ranges: LineRange[]) => void
   /** Whether the repository reads full texts, which fill the gaps between hunks. */
   canReadContent?: boolean
+  /** Whether files show their whole text by default. */
+  wholeFile?: boolean
+  /** Files whose explicit choice overrides {@link wholeFile}, by row key. */
+  wholeFiles?: Record<string, boolean>
+  onSetFileWhole?: (key: string, whole: boolean) => void
   split: boolean
   wrap: boolean
   revision: number
@@ -611,7 +652,7 @@ export interface ChangeTreeProps {
 /** Render the change tree of one node. */
 export function ChangeTree({
   api, repo, rev, rows: nextRows, rowExpansion, budget, folds, context, onSetContext, canReadContent = false,
-  split, wrap, revision, backgroundDiffRevision, cache, initialAnchor, onReading, onToggleRow, onBulkFold, onLeave, control, before = null, onStage,
+  wholeFile = false, wholeFiles, onSetFileWhole, split, wrap, revision, backgroundDiffRevision, cache, initialAnchor, onReading, onToggleRow, onBulkFold, onLeave, control, before = null, onStage,
   partiallyStaged, stageDisabled, onInteractionChange, t, locale,
 }: ChangeTreeProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -655,6 +696,7 @@ export function ChangeTree({
   })
   const frameRef = useRef(0)
   const pendingPreserve = useRef<{ key: string; screenTop: number } | null>(null)
+  const pendingLine = useRef<LineAnchor | null>(null)
   const pendingAlign = useRef<{ key: string; alignment: number } | null>(null)
   const refreshAnchor = useRef<RefreshedAnchor | null>(null)
   const pendingHunkFocusRef = useRef<{ key: string; hunk: number } | null>(null)
@@ -687,6 +729,23 @@ export function ChangeTree({
 
   /** Whether one file row is folded under the current rules. */
   const isRowFolded = useCallback((row: { key: string }) => isFolded(row.key, folds), [folds])
+
+  // Context lines each open file adds when read whole; absent for files that cannot be.
+  const [wholeExtra, setWholeExtra] = useState<Record<string, number>>({})
+  const reportWhole = useCallback((key: string, lines: number | null) => {
+    setWholeExtra(previous => {
+      if ((previous[key] ?? null) === lines) return previous
+      const { [key]: _, ...rest } = previous
+      return lines === null ? rest : { ...rest, [key]: lines }
+    })
+  }, [])
+  const wholeOf = useCallback((key: string) => wholeFiles?.[key] ?? wholeFile, [wholeFile, wholeFiles])
+  const wholeLimited = useMemo(() => wholeStreamLimits(
+    rows.filter((row): row is FileRow => row.kind === 'file'),
+    key => !isFolded(key, folds),
+    wholeOf,
+    wholeExtra,
+  ), [folds, rows, wholeExtra, wholeOf])
 
   // Folding reasons describe why some files stay closed while diffs are being
   // read; in the collapsed default they would only repeat the file list.
@@ -1613,6 +1672,64 @@ export function ChangeTree({
     callback()
   }, [flowTop, navRows])
 
+  /**
+   * Save the diff line under the reading position, run one change, and put
+   * the line back where it was once the change renders. Context that appears
+   * or disappears above the line would otherwise move it by thousands of
+   * pixels. Hunk lines keep their elements; an expanded line or a gap row is
+   * found again by its new-side line number.
+   */
+  const preserveLine = useCallback((callback: () => void) => {
+    pendingLine.current = null
+    const root = scrollRef.current
+    if (root !== null && typeof root.getBoundingClientRect === 'function') {
+      const box = root.getBoundingClientRect()
+      const reading = box.top + (grouped ? ROW_HEIGHT : 0) + ROW_HEIGHT
+      const onScreen = (rect: DOMRect) => rect.bottom > reading && rect.top < box.bottom && rect.height > 0
+      // Hunk lines keep their elements and their place in the change, so the
+      // first one on screen holds the view; without one, the first expanded
+      // line or gap row on screen does.
+      const visible = [...bodyEls.current]
+        .map(([fileKey, element]) => [fileKey, element, element.getBoundingClientRect()] as const)
+        .filter(([, , rect]) => onScreen(rect))
+        .sort((a, b) => a[2].top - b[2].top)
+        .map(([fileKey, element]) => [fileKey, [...element.querySelectorAll<HTMLElement>(
+          '[data-diff-line], [data-diff-gap], [data-diff-hunk-header]',
+        )].filter(candidate => onScreen(candidate.getBoundingClientRect()))] as const)
+      const survives = (candidate: HTMLElement) => !hasAttr(candidate, 'data-diff-context') && !hasAttr(candidate, 'data-diff-gap')
+      const held = visible.flatMap(([fileKey, elements]) => elements.filter(survives).map(element => [fileKey, element] as const))[0]
+        ?? visible.flatMap(([fileKey, elements]) => elements.map(element => [fileKey, element] as const))[0]
+      const [key, element] = held ?? []
+      if (key !== undefined && element !== undefined) {
+        const line = Number(element.getAttribute('data-diff-new') ?? element.getAttribute('data-gap-start'))
+        pendingLine.current = {
+          key,
+          element,
+          line: Number.isInteger(line) && line > 0 ? line : undefined,
+          screenTop: element.getBoundingClientRect().top - box.top,
+        }
+      }
+    }
+    callback()
+  }, [grouped])
+
+  useLayoutEffect(() => {
+    const anchor = pendingLine.current
+    if (anchor === null) return
+    pendingLine.current = null
+    const root = scrollRef.current
+    const body = bodyEls.current.get(anchor.key)
+    if (root === null || body === undefined) return
+    const target = anchor.element.isConnected ? anchor.element
+      : anchor.line === undefined ? undefined
+        : body.querySelector<HTMLElement>(`[data-diff-new="${anchor.line}"]`)
+          ?? [...body.querySelectorAll<HTMLElement>('[data-diff-gap]')].find(gap => (
+            Number(gap.getAttribute('data-gap-start')) <= anchor.line! && anchor.line! <= Number(gap.getAttribute('data-gap-end'))))
+    if (target === undefined || target === null) return
+    root.scrollTop += target.getBoundingClientRect().top - root.getBoundingClientRect().top - anchor.screenTop
+    report()
+  }, [report, wholeFile, wholeFiles])
+
   useLayoutEffect(() => {
     const pending = pendingPreserve.current
     if (pending === null) return
@@ -1665,9 +1782,10 @@ export function ChangeTree({
       bulkFold(mode: BulkFoldMode) {
         preserve(() => { onBulkFold(mode) })
       },
+      preserveLine,
     }
     return () => { control.current = null }
-  }, [control, focusStop, navRows.length, onBulkFold, preserve, report, restoreFocus, runKeyDown])
+  }, [control, focusStop, navRows.length, onBulkFold, preserve, preserveLine, report, restoreFocus, runKeyDown])
 
   /** The click handler every row shares: move the cursor, focus it, and flip the row. */
   const activateRow = (row: NavRow, expanded: boolean) => {
@@ -1931,6 +2049,18 @@ export function ChangeTree({
               </span>
               {fileStat(row.entry)}
             </button>
+            {expanded && onSetFileWhole !== undefined && wholeExtra[row.key] !== undefined ? (
+              <IconButton
+                className="vcs-card-tool"
+                label={t('diff.wholeAria')}
+                pressed={wholeOf(row.key)}
+                title={t(wholeOf(row.key) ? 'diff.fileWholeOff' : 'diff.fileWholeOn')}
+                description={wholeLimited.has(row.key) ? t('context.wholeStream') : undefined}
+                onClick={() => { preserveLine(() => { onSetFileWhole(row.key, !wholeOf(row.key)) }) }}
+              >
+                <WholeFileIcon whole={wholeOf(row.key) && !wholeLimited.has(row.key)} />
+              </IconButton>
+            ) : null}
             {staging?.merged && staging.mixed && staging.stagedWrite !== undefined ? (
               <FileStageMenu path={row.entry.path} disabled={stageDisabled} t={t} onUnstage={() => {
                 focusRowElement(row.key)
@@ -1963,6 +2093,9 @@ export function ChangeTree({
             requestContent={canReadContent ? requestContent : undefined}
             contextRanges={context?.[row.key]}
             onSetContext={onSetContext === undefined ? undefined : setFileContext}
+            whole={wholeOf(row.key) && !wholeLimited.has(row.key)}
+            wholeLimited={wholeLimited.has(row.key)}
+            onReportWhole={onSetFileWhole === undefined ? undefined : reportWhole}
             t={t}
             locale={locale}
           />

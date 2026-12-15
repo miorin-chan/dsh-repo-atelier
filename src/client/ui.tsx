@@ -579,6 +579,28 @@ export function CompareSplitIcon({ split }: { split?: boolean }) {
   )
 }
 
+/** A page of text lines for the whole file, or two changed lines with the unchanged run between them hidden. */
+export function WholeFileIcon({ whole }: { whole?: boolean }) {
+  return (
+    <Icon stroke="currentColor" strokeWidth="1.1" strokeLinecap="round">
+      <rect x="2.5" y="1.5" width="11" height="13" rx="1.5" />
+      <path d={whole ? 'M5 4.5h6M5 7h6M5 9.5h6M5 12h4' : 'M5 4.5h6M5 11.5h6M5.5 8h.01M8 8h.01M10.5 8h.01'} />
+    </Icon>
+  )
+}
+
+/** Three sliders: the display options gathered in one menu. */
+export function DisplayOptionsIcon() {
+  return (
+    <Icon stroke="currentColor" strokeWidth="1.1" strokeLinecap="round">
+      <path d="M2 4h12M2 8h12M2 12h12" />
+      <circle cx="5" cy="4" r="1.5" fill="currentColor" />
+      <circle cx="11" cy="8" r="1.5" fill="currentColor" />
+      <circle cx="7" cy="12" r="1.5" fill="currentColor" />
+    </Icon>
+  )
+}
+
 /** A list shown in one block or in two blocks by index state. */
 export function StagingLayoutIcon({ merged }: { merged?: boolean }) {
   return (

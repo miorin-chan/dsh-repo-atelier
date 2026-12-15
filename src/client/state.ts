@@ -91,12 +91,16 @@ export interface PanelState {
   folds: Record<string, boolean>
   /** Unchanged new-side line ranges expanded in each file's comparison, by row key. */
   context: Record<string, LineRange[]>
+  /** Files whose own whole-file choice overrides {@link wholeFile}, by row key. */
+  wholeFiles: Record<string, boolean>
   /** The reading position in the change tree. */
   anchor: ReadingAnchor | null
   /** Whether the diff renders split rather than unified. */
   split: boolean
   /** Whether diff lines wrap. */
   wrap: boolean
+  /** Whether open files show their whole text rather than only their changes. */
+  wholeFile: boolean
   /** Whether staged and unstaged rows merge into one tree. */
   mergeStaging: boolean
   /** Whether the timeline sits beside the changes. */
@@ -148,9 +152,11 @@ export function defaultState(): PanelState {
     collapsed: {},
     folds: {},
     context: {},
+    wholeFiles: {},
     anchor: null,
     split: false,
     wrap: true,
+    wholeFile: false,
     mergeStaging: true,
     twoColumns: true,
     sidebarWidth: 320,
@@ -260,8 +266,10 @@ export function sanitizeState(raw: unknown): PanelState {
   state.collapsed = trueKeys(stored.collapsed)
   state.folds = booleanKeys(stored.folds)
   state.context = contextRanges(stored.context)
+  state.wholeFiles = booleanKeys(stored.wholeFiles)
   state.anchor = anchorOrNull(stored.anchor)
   state.split = stored.split === true
+  state.wholeFile = stored.wholeFile === true
   // Line wrap, merged staging, and two columns are the defaults; only an explicit `false` turns them off.
   state.wrap = stored.wrap !== false
   state.mergeStaging = stored.mergeStaging !== false
@@ -324,20 +332,20 @@ export function preferredNode(
 /**
  * The state patch that moves the selection to another node.
  *
- * Reading position, fold choices, and expanded context describe one node's diff stream, and
+ * Reading position, fold choices, expanded context, and whole-file choices describe one node's diff stream, and
  * commit-group folders belong to one commit, so they reset with the node.
  * Working-tree folders persist across nodes.
  */
 export function nodePatch(state: PanelState, node: string, chosen: boolean): Partial<PanelState> {
   if (state.node === node) return chosen === state.nodeChosen ? {} : { nodeChosen: chosen }
   if ((worktreePath(state.node) ?? state.repo) !== (worktreePath(node) ?? state.repo)) {
-    return { node, nodeChosen: chosen, anchor: null, folds: {}, context: {}, collapsed: {}, dirs: {} }
+    return { node, nodeChosen: chosen, anchor: null, folds: {}, context: {}, wholeFiles: {}, collapsed: {}, dirs: {} }
   }
   const collapsed: Record<string, boolean> = {}
   for (const key of Object.keys(state.collapsed ?? {})) {
     if (!REVISION_DIR_PREFIX.test(key)) collapsed[key] = true
   }
-  return { node, nodeChosen: chosen, anchor: null, folds: {}, context: {}, collapsed }
+  return { node, nodeChosen: chosen, anchor: null, folds: {}, context: {}, wholeFiles: {}, collapsed }
 }
 
 /** The storage key for one Session. */

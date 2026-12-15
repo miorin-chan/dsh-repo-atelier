@@ -738,6 +738,137 @@ test('ChangeTree explains why separate staged and unstaged comparisons of one ro
   })
 })
 
+test('ChangeTree reads files whole by default or by their own choice, within the node budget', async () => {
+  await withHarness(async harness => {
+    const { ChangeTree } = await loadClientModule('src/client/detail/ChangeTree.tsx', harness)
+    // b.js states enough changed lines that reading both files whole would pass the node budget.
+    const groups = [{
+      id: 'unstaged',
+      header: true,
+      entries: [{ path: 'a.js', status: 'M', added: 1, deleted: 1 }, { path: 'b.js', status: 'M', added: 10_000, deleted: 9_900 }],
+    }]
+    const rows = buildNodeRows(groups)
+    const budget = budgetFolds(streamSections(groups, {}, null))
+    const oid = 'd'.repeat(40)
+    const text = Array.from({ length: 60 }, (_, at) => (at === 29 ? 'new' : `l${at + 1}`)).join('\n') + '\n'
+    const hunk = { oldStart: 27, oldLines: 7, newStart: 27, newLines: 7, lines: [' l27', ' l28', ' l29', '-old', '+new', ' l31', ' l32', ' l33'] }
+    const api = {
+      async diff(_repo, target) {
+        return { kind: 'text', path: target.path, before: true, after: true, newOid: oid, hunks: [hunk] }
+      },
+      async file(_repo, target) { return { kind: 'text', path: target.path, text, lines: 60, oid } },
+    }
+    const choices = []
+    const render = (wholeFile, wholeFiles) => harness.mount(harness.react.createElement(ChangeTree, {
+      api, repo: '/whole', rev: null, rows, budget, folds: { 'unstaged|a.js': false, 'unstaged|b.js': false },
+      context: {}, canReadContent: true, onSetContext() {},
+      wholeFile, wholeFiles, onSetFileWhole(key, whole) { choices.push([key, whole]) },
+      split: false, wrap: true, revision: 0, cache: new Map(), initialAnchor: null,
+      onReading() {}, onToggleRow() {}, onBulkFold() {}, onLeave() {}, control: { current: null }, t, locale: 'en-US',
+    }))
+    const file = key => harness.document.body.querySelectorAll('.vcs-tree-file').find(section => section.attributes.get('data-file-key') === key)
+    const count = (key, selector) => file(key).querySelectorAll(selector).length
+    const button = key => file(key).querySelector('.vcs-card-tool')
+
+    render(false, {})
+    harness.intersections.at(-1).trigger(() => true)
+    await harness.settle()
+    await harness.settle()
+    assert.equal(count('unstaged|a.js', '[data-diff-gap]'), 2, 'files show only their changes by default')
+    assert.equal(button('unstaged|a.js').attributes.get('aria-pressed'), 'false')
+    assert.equal(button('unstaged|a.js').attributes.get('title'), 'diff.fileWholeOn')
+    harness.mouseClick(button('unstaged|a.js'))
+    assert.deepEqual(choices, [['unstaged|a.js', true]])
+
+    // The default reads every file whole; b.js passes the node budget, so its hunks render alone.
+    render(true, {})
+    await harness.settle()
+    assert.equal(count('unstaged|a.js', '[data-diff-gap]'), 0)
+    assert.equal(count('unstaged|a.js', '[data-diff-context]'), 53)
+    assert.equal(count('unstaged|b.js', '[data-diff-gap]'), 2)
+    assert.equal(count('unstaged|b.js', '[data-diff-whole-limit]'), 1)
+    assert.equal(button('unstaged|b.js').attributes.get('aria-pressed'), 'true', 'the button keeps the file’s choice')
+    assert.equal(button('unstaged|b.js').attributes.get('aria-description'), 'context.wholeStream')
+
+    // A file's own choice overrides the default, and frees the budget for the file below it.
+    render(true, { 'unstaged|a.js': false })
+    await harness.settle()
+    assert.equal(count('unstaged|a.js', '[data-diff-gap]'), 2)
+    assert.equal(button('unstaged|a.js').attributes.get('title'), 'diff.fileWholeOn')
+    assert.equal(count('unstaged|b.js', '[data-diff-gap]'), 0)
+    assert.equal(count('unstaged|b.js', '[data-diff-whole-limit]'), 0)
+
+    // Rejected: a tree without the setter offers no per-file choice.
+    harness.unmount()
+    harness.mount(harness.react.createElement(ChangeTree, {
+      api, repo: '/whole', rev: null, rows, budget, folds: { 'unstaged|a.js': false },
+      context: {}, canReadContent: true, onSetContext() {}, wholeFile: true,
+      split: false, wrap: true, revision: 0, cache: new Map(), initialAnchor: null,
+      onReading() {}, onToggleRow() {}, onBulkFold() {}, onLeave() {}, control: { current: null }, t, locale: 'en-US',
+    }))
+    harness.intersections.at(-1).trigger(() => true)
+    await harness.settle()
+    assert.equal(harness.document.body.querySelectorAll('.vcs-card-tool').length, 0)
+  })
+})
+
+test('ChangeTree keeps the line being read in place when a file turns whole', async () => {
+  await withHarness(async harness => {
+    const { ChangeTree } = await loadClientModule('src/client/detail/ChangeTree.tsx', harness)
+    const groups = [{ id: 'unstaged', header: false, entries: [{ path: 'a.js', status: 'M', added: 1, deleted: 1 }] }]
+    const rows = buildNodeRows(groups)
+    const budget = budgetFolds(streamSections(groups, {}, null))
+    const oid = 'e'.repeat(40)
+    const text = Array.from({ length: 60 }, (_, at) => (at === 29 ? 'new' : `l${at + 1}`)).join('\n') + '\n'
+    const hunk = { oldStart: 27, oldLines: 7, newStart: 27, newLines: 7, lines: [' l27', ' l28', ' l29', '-old', '+new', ' l31', ' l32', ' l33'] }
+    const api = {
+      async diff(_repo, target) { return { kind: 'text', path: target.path, before: true, after: true, newOid: oid, hunks: [hunk] } },
+      async file(_repo, target) { return { kind: 'text', path: target.path, text, lines: 60, oid } },
+    }
+    let wholeFiles = {}
+    const render = () => harness.mount(harness.react.createElement(ChangeTree, {
+      api, repo: '/anchor', rev: null, rows, budget, folds: { 'unstaged|a.js': false },
+      context: {}, canReadContent: true, onSetContext() {},
+      wholeFile: false, wholeFiles, onSetFileWhole(key, whole) { wholeFiles = { ...wholeFiles, [key]: whole } },
+      split: false, wrap: true, revision: 0, cache: new Map(), initialAnchor: null,
+      onReading() {}, onToggleRow() {}, onBulkFold() {}, onLeave() {}, control: { current: null }, t, locale: 'en-US',
+    }))
+    render()
+    harness.intersections.at(-1).trigger(() => true)
+    await harness.settle()
+    await harness.settle()
+
+    // Lay out a viewport with the added line 300 px below its top; 26
+    // unchanged lines of 22 px appear above it once the file reads whole.
+    const tree = harness.document.body.querySelector('.vcs-tree')
+    tree.scrollTop = 1000
+    tree.getBoundingClientRect = () => ({ top: 0, bottom: 500, height: 500, left: 0, width: 1000 })
+    const body = harness.document.body.querySelector('.vcs-tree-file-body')
+    body.getBoundingClientRect = () => ({ top: -100, bottom: 2000, height: 2100, left: 0, width: 1000 })
+    const added = body.querySelector('[data-diff-line="add"]')
+    let grown = 0
+    added.getBoundingClientRect = () => {
+      const top = 300 + grown - (tree.scrollTop - 1000)
+      return { top, bottom: top + 22, height: 22, left: 0, width: 1000 }
+    }
+    harness.mouseClick(body.parentElement.querySelector('.vcs-card-tool'))
+    assert.deepEqual(wholeFiles, { 'unstaged|a.js': true })
+    grown = 26 * 22
+    render()
+    await harness.settle()
+    assert.equal(body.querySelectorAll('[data-diff-context]').length, 53)
+    assert.ok(body.querySelector('[data-diff-line="add"]') === added, 'the added line keeps its element')
+    assert.equal(tree.scrollTop, 1000 + 26 * 22, 'the tree scrolls by what appeared above the line')
+    assert.equal(added.getBoundingClientRect().top, 300)
+
+    // Rejected: a change that leaves the whole-file choices alone moves nothing.
+    tree.scrollTop = 1200
+    render()
+    await harness.settle()
+    assert.equal(tree.scrollTop, 1200)
+  })
+})
+
 test('ChangeTree focuses a closed next file at the end of a diff', async () => {
   await withHarness(async harness => {
     const { ChangeTree } = await loadClientModule('src/client/detail/ChangeTree.tsx', harness)
@@ -4830,19 +4961,58 @@ test('VcsView keeps keyboard navigation flowing across button clicks and Tab act
     assert.equal(splitIcon().attributes.get('data-unified'), undefined)
     assert.notEqual(harness.document.activeElement?.attributes?.get('data-diff-hunk-header'), undefined)
 
+    // The whole-file switch shows the current reading and names the next one.
+    const whole = body.querySelector('.vcs-diff-whole')
+    assert.equal(whole.attributes.get('aria-label'), 'diff.wholeAria')
+    assert.equal(whole.attributes.get('aria-pressed'), 'false')
+    assert.equal(whole.attributes.get('title'), 'diff.wholeOn')
+    harness.mouseClick(whole)
+    await harness.settle()
+    assert.equal(body.querySelector('.vcs-diff-whole').attributes.get('aria-pressed'), 'true')
+    assert.equal(body.querySelector('.vcs-diff-whole').attributes.get('title'), 'diff.wholeOff')
+    assert.notEqual(harness.document.activeElement?.attributes?.get('data-diff-hunk-header'), undefined)
+    harness.mouseClick(body.querySelector('.vcs-diff-whole'))
+    await harness.settle()
+
+    // Too narrow for side-by-side diffs, the display options move into one
+    // menu; the split option keeps its preference and says what holds it back.
     const details = body.querySelector('.vcs-detail')
     details.clientWidth = 500
     for (const observer of harness.resizes) observer.callback()
     await harness.settle()
-    assert.equal(split.attributes.get('aria-pressed'), 'true')
-    assert.equal(split.attributes.get('title'), 'diff.splitNarrowOff diff.splitNarrow')
-    assert.equal(splitIcon().attributes.get('data-unified'), '')
-    harness.mouseClick(split)
+    assert.equal(body.querySelector('.vcs-diff-split'), null)
+    assert.equal(body.querySelector('[aria-label="diff.wrapAria"]'), null)
+    assert.notEqual(body.querySelector('[aria-label="tree.collapseAll"]'), null, 'collapse all stays in the toolbar')
+    const display = body.querySelector('[aria-label="detail.display"]')
+    assert.equal(display.attributes.get('aria-haspopup'), 'menu')
+    harness.mouseClick(display)
     await harness.settle()
-    assert.equal(split.attributes.get('title'), 'diff.splitNarrowOn diff.splitNarrow')
-    assert.equal(splitIcon().attributes.get('data-unified'), '')
+    const option = (id: string) => body.querySelector(`[data-display-option="${id}"]`)
+    assert.deepEqual(body.querySelectorAll('[role="menuitemcheckbox"]').map(item => item.attributes.get('data-display-option')),
+      ['whole', 'split', 'wrap'], 'a commit has no staging layout to offer')
+    assert.ok(harness.document.activeElement === option('whole'), 'the menu opens on its first option')
+    assert.equal(option('split').attributes.get('aria-checked'), 'true')
+    assert.equal(option('split').attributes.get('aria-description'), 'diff.splitNarrowOff diff.splitNarrow')
+    harness.mouseClick(option('split'))
+    await harness.settle()
+    assert.equal(option('split').attributes.get('aria-checked'), 'false', 'the menu stays open after a toggle')
+    assert.equal(option('split').attributes.get('aria-description'), 'diff.splitNarrowOn diff.splitNarrow')
+    harness.mouseClick(option('wrap'))
+    await harness.settle()
+    assert.equal(option('wrap').attributes.get('aria-checked'), 'true')
+    harness.keyDown(harness.document.activeElement, 'Escape')
+    await harness.settle()
+    assert.equal(body.querySelector('[role="menu"]'), null)
+    assert.ok(harness.document.activeElement === display, 'Escape returns focus to the menu button')
     details.clientWidth = 1000
     for (const observer of harness.resizes) observer.callback()
+    await harness.settle()
+    assert.equal(body.querySelector('[aria-label="detail.display"]'), null)
+    assert.equal(body.querySelector('.vcs-diff-split').attributes.get('aria-pressed'), 'false')
+    assert.equal(body.querySelector('.vcs-diff-split').attributes.get('title'), 'diff.split')
+    const wrapAgain = body.querySelector('[aria-label="diff.wrapAria"]')
+    assert.equal(wrapAgain.attributes.get('aria-pressed'), 'true')
+    harness.mouseClick(wrapAgain)
     await harness.settle()
 
     // Collapse All while on a hunk falls back synchronously to the owning file row.

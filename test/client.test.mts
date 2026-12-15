@@ -17,7 +17,7 @@ import {
   buildNodeRows, buildRows, dirKey, isRowKey, rowBodyId, sectionKey, summarizeEntries,
 } from '../lib/client/detail/tree.js'
 import {
-  FOLD_LINES, SPLIT_MIN_WIDTH, STREAM_BUDGET, allFileFolds, budgetFolds, changedLines, revisionGroups,
+  FOLD_LINES, SPLIT_MIN_WIDTH, STREAM_BUDGET, allFileFolds, budgetFolds, changedLines, revisionGroups, wholeStreamLimits,
   commitSummary, comparisonBase, diffTarget, estimateHeight, expandedFileFolds, hasUnfoldedFile, isFolded,
   diffTargets, mergedWorktreeGroups, rowAt, streamSections, worktreeGroups,
 } from '../lib/client/detail/detail.js'
@@ -172,6 +172,19 @@ test('sanitizeState keeps expanded context only as merged line ranges of current
   assert.equal(sanitizeState({ context: { 'commit|a.js': ranges } }).context['commit|a.js'].length, CONTEXT_RANGES_MAX)
 })
 
+test('sanitizeState keeps the whole-file default only when stored as true, and file choices of current rows', () => {
+  assert.equal(sanitizeState({}).wholeFile, false, 'whole files start off')
+  assert.equal(sanitizeState({ wholeFile: true }).wholeFile, true)
+  assert.equal(sanitizeState({ wholeFile: 'true' }).wholeFile, false)
+  assert.equal(sanitizeState({ wholeFile: 1 }).wholeFile, false)
+
+  const kept = sanitizeState({ wholeFiles: { 'commit|a.js': true, 'merged|b.js': false } })
+  assert.deepEqual(kept.wholeFiles, { 'commit|a.js': true, 'merged|b.js': false }, 'an explicit false overrides a whole-file default')
+  const rejected = sanitizeState({ wholeFiles: { 'untracked|old.js': true, 'commit|c.js': 'yes', 'commit|d.js': null } })
+  assert.deepEqual(rejected.wholeFiles, {}, 'old row keys and non-boolean choices are dropped')
+  assert.deepEqual(sanitizeState({ wholeFiles: ['commit|a.js'] }).wholeFiles, {})
+})
+
 test('preferredNode follows the working tree until the user chooses', () => {
   const dirty = { total: 3, branch: { oid: 'a'.repeat(40) } }
   const clean = { total: 0, branch: { oid: 'b'.repeat(40) } }
@@ -198,6 +211,8 @@ test('nodePatch resets reading state and commit folders only when the node chang
     nodeChosen: false,
     folds: { 'staged|a.js': true },
     context: { 'staged|a.js': [[1, 20]] },
+    wholeFiles: { 'staged|a.js': true },
+    wholeFile: true,
     anchor: { key: 'staged|a.js', offset: 10 },
     collapsed: { 'staged|src': true, 'commit|lib': true },
   }
@@ -208,8 +223,9 @@ test('nodePatch resets reading state and commit folders only when the node chang
     anchor: null,
     folds: {},
     context: {},
+    wholeFiles: {},
     collapsed: { 'staged|src': true },
-  })
+  }, 'the toolbar default stays; each file’s own whole-file choice resets with the node')
   assert.deepEqual(nodePatch(state, WORKTREE, true), { nodeChosen: true }, 'choosing the shown node keeps its reading state')
   assert.deepEqual(nodePatch(state, WORKTREE, false), {})
 })
@@ -1392,6 +1408,22 @@ test('diffTarget takes its scope from the file, not from its group', () => {
     { scope: 'untracked', path: 'n.txt' },
     'an untracked file compares its whole content against the index',
   )
+})
+
+test('wholeStreamLimits keeps whole files to their changes once the open files pass the node budget', () => {
+  const section = (key: string, added: number) => ({ key, entry: { path: `${key}.js`, status: 'M', added, deleted: 0 } })
+  const sections = [section('a', 100), section('b', 100), section('c', 100), section('d', 100), section('e', 100)]
+  const extra = { a: 10_000, b: STREAM_BUDGET - 10_300, c: 50, d: 0, e: 5 }
+  const all = () => true
+  assert.equal(STREAM_BUDGET, 20_000)
+  // a and b fit (10,100 then 19,900 lines); c would pass the budget, so its hunks render alone.
+  // d adds no context and e is past the budget.
+  assert.deepEqual([...wholeStreamLimits(sections, all, all, extra)], ['c', 'e'])
+  assert.deepEqual([...wholeStreamLimits(sections, key => key !== 'a', all, extra)], [], 'a folded file renders nothing')
+  assert.deepEqual([...wholeStreamLimits(sections, all, key => key !== 'b', extra)], [], 'a file read for its changes adds no context')
+  assert.deepEqual([...wholeStreamLimits(sections, all, all, { c: 30_000 })], ['c'], 'a file whose context is not known yet counts its changes only')
+  assert.deepEqual([...wholeStreamLimits([section('big', STREAM_BUDGET)], all, all, { big: 1 })], ['big'],
+    'changed lines alone can use up the budget')
 })
 
 test('budgetFolds reports the files that stay folded when every file is expanded', () => {

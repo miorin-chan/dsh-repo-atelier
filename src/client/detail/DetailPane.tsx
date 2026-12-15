@@ -22,7 +22,7 @@ import { messageBody } from '../history/commits.js'
 import { worktreeSummary } from '../history/timeline-model.js'
 import {
   BackIcon, BranchIcon, Button, CheckIcon, CompareSplitIcon, CopyIcon, FoldIcon, IconButton,
-  LineStat, NowrapIcon, RefBadge, StagingLayoutIcon, StashIcon, UntrackedStat, WorkingCopyBadge, WrapIcon,
+  LineStat, NowrapIcon, RefBadge, StagingLayoutIcon, StashIcon, UntrackedStat, WholeFileIcon, WorkingCopyBadge, WrapIcon,
 } from '../ui.jsx'
 import type { RefActivation, RefView } from '../ui.jsx'
 import { MetaSkeleton, TreeSkeleton } from '../skeleton.jsx'
@@ -33,6 +33,7 @@ import {
   expandedFileFolds, hasUnfoldedFile, mergedWorktreeGroups, rememberLru, revisionGroups, streamSections, worktreeGroups,
 } from './detail.js'
 import { ChangeTree } from './ChangeTree.jsx'
+import { DisplayMenu } from './DisplayMenu.jsx'
 import type { BulkFoldMode, ChangeStage, ChangeTreeControl, DiffFetchResult, RowExpansion } from './ChangeTree.js'
 import type { ReadingAnchor } from '../state.js'
 import type { LineRange } from '../diff/context.js'
@@ -326,6 +327,13 @@ export interface DetailPaneProps {
   /** Unchanged lines each file expanded, by row key. */
   context: Record<string, LineRange[]>
   onSetContext: (key: string, ranges: LineRange[]) => void
+  /** Whether open files show their whole text by default. */
+  wholeFile?: boolean
+  /** Change that default; absent where the panel offers no whole-file reading. */
+  onToggleWholeFile?: ((wholeFile: boolean) => void) | undefined
+  /** Files whose own choice overrides {@link wholeFile}, by row key. */
+  wholeFiles?: Record<string, boolean>
+  onSetFileWhole?: (key: string, whole: boolean) => void
   split: boolean
   wrap: boolean
   onToggleSplit: (split: boolean) => void
@@ -371,7 +379,7 @@ export function DetailPane({
   api, repo, node, summary, stashEntry, status, statusState, statusError,
   dirChildren, loadingDirs, dirs, collapsed, onToggleDir,
   folds, onToggleFold, onSetFolds, context, onSetContext, split, wrap, onToggleSplit, onToggleWrap,
-  mergeStaging = true, onToggleStageLayout,
+  wholeFile = false, onToggleWholeFile, wholeFiles, onSetFileWhole, mergeStaging = true, onToggleStageLayout,
   singleColumn, onBack, onLeaveNav, onSelectCommit, isLoaded, onMissing, onSettled,
   revision, backgroundDiffRevision, cache, detailCache, initialAnchor, onReading, control, capabilities, onRefActions,
   onStashActions, onSaveStash, onStage, stageDisabled, t, locale,
@@ -472,10 +480,11 @@ export function DetailPane({
   )
   const splitFits = width === 0 || width >= SPLIT_MIN_WIDTH
   const showSplit = split && splitFits
-  const splitAction = t(splitFits
-    ? (split ? 'diff.unified' : 'diff.split')
-    : (split ? 'diff.splitNarrowOff' : 'diff.splitNarrowOn'))
-  const constrainedSplitTitle = splitFits ? undefined : `${splitAction} ${t('diff.splitNarrow')}`
+  const canWhole = capabilities?.contentRead === true && onToggleWholeFile !== undefined
+  // The width that turns comparisons into one column also gathers the display
+  // options into one menu, where the split option says what holds it back.
+  const compactTools = !splitFits
+  const constrainedSplit = `${t(split ? 'diff.splitNarrowOff' : 'diff.splitNarrowOn')} ${t('diff.splitNarrow')}`
 
   /** Collapse or expand one row: file folds, group and directory expansion. */
   const toggleRow = useCallback((row: NavRow, nextExpanded: boolean) => {
@@ -495,6 +504,13 @@ export function DetailPane({
     const mode = someUnfolded ? 'collapse' : 'expand'
     if (treeControl.current !== null) treeControl.current.bulkFold(mode)
     else bulkFold(mode)
+  }
+
+  /** Change the whole-file default, keeping the line being read in place. */
+  const toggleWholeFile = () => {
+    const toggle = () => { onToggleWholeFile?.(!wholeFile) }
+    if (treeControl.current !== null) treeControl.current.preserveLine(toggle)
+    else toggle()
   }
 
   const toggleStageLayout = () => {
@@ -694,7 +710,7 @@ export function DetailPane({
           </span>
         ) : null}
         <span className="vcs-diff-tools">
-          {canMergeStaging && onToggleStageLayout !== undefined ? (
+          {canMergeStaging && onToggleStageLayout !== undefined && !compactTools ? (
             <IconButton
               label={t('changes.mergeStaging')}
               title={t(merged ? 'changes.showSeparateStaging' : 'changes.showMergedStaging')}
@@ -713,25 +729,57 @@ export function DetailPane({
           >
             <FoldIcon expanded={someUnfolded} />
           </IconButton>
-          <IconButton
-            label={t('diff.splitAria')}
-            pressed={split}
-            title={constrainedSplitTitle ?? splitAction}
-            description={constrainedSplitTitle}
-            onClick={() => { onToggleSplit(!split) }}
-            className="vcs-diff-tool vcs-diff-split"
-          >
-            <CompareSplitIcon split={showSplit} />
-          </IconButton>
-          <IconButton
-            label={t('diff.wrapAria')}
-            pressed={wrap}
-            title={wrap ? t('diff.unwrap') : t('diff.wrap')}
-            onClick={() => { onToggleWrap(!wrap) }}
-            className="vcs-diff-tool"
-          >
-            {wrap ? <WrapIcon /> : <NowrapIcon />}
-          </IconButton>
+          {compactTools ? (
+            <DisplayMenu
+              t={t}
+              options={[
+                ...canMergeStaging && onToggleStageLayout !== undefined
+                  ? [{ id: 'staging', label: t('changes.mergeStaging'), checked: merged, onToggle: toggleStageLayout }]
+                  : [],
+                ...canWhole
+                  ? [{ id: 'whole', label: t('diff.wholeAria'), checked: wholeFile, onToggle: toggleWholeFile }]
+                  : [],
+                {
+                  id: 'split', label: t('diff.splitAria'), checked: split,
+                  description: constrainedSplit,
+                  onToggle: () => { onToggleSplit(!split) },
+                },
+                { id: 'wrap', label: t('diff.wrapAria'), checked: wrap, onToggle: () => { onToggleWrap(!wrap) } },
+              ]}
+            />
+          ) : (
+            <>
+              {canWhole ? (
+                <IconButton
+                  label={t('diff.wholeAria')}
+                  pressed={wholeFile}
+                  title={t(wholeFile ? 'diff.wholeOff' : 'diff.wholeOn')}
+                  onClick={toggleWholeFile}
+                  className="vcs-diff-tool vcs-diff-whole"
+                >
+                  <WholeFileIcon whole={wholeFile} />
+                </IconButton>
+              ) : null}
+              <IconButton
+                label={t('diff.splitAria')}
+                pressed={split}
+                title={t(split ? 'diff.unified' : 'diff.split')}
+                onClick={() => { onToggleSplit(!split) }}
+                className="vcs-diff-tool vcs-diff-split"
+              >
+                <CompareSplitIcon split={showSplit} />
+              </IconButton>
+              <IconButton
+                label={t('diff.wrapAria')}
+                pressed={wrap}
+                title={wrap ? t('diff.unwrap') : t('diff.wrap')}
+                onClick={() => { onToggleWrap(!wrap) }}
+                className="vcs-diff-tool"
+              >
+                {wrap ? <WrapIcon /> : <NowrapIcon />}
+              </IconButton>
+            </>
+          )}
         </span>
       </div>
       {stageHistory !== undefined && (summaryCounts?.untracked ?? 0) > 0 ? (
@@ -749,6 +797,9 @@ export function DetailPane({
         context={context}
         onSetContext={onSetContext}
         canReadContent={capabilities?.contentRead === true}
+        wholeFile={canWhole && wholeFile}
+        wholeFiles={wholeFiles}
+        onSetFileWhole={canWhole ? onSetFileWhole : undefined}
         split={showSplit}
         wrap={wrap}
         revision={revision}

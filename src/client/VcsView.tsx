@@ -166,7 +166,7 @@ interface Revisions {
 }
 
 /** The selection and detail reading position remembered during a repository switch. */
-type PerRepoSelection = Pick<PanelState, 'node' | 'nodeChosen' | 'worktrees' | 'dirs' | 'collapsed' | 'ref' | 'anchor' | 'folds' | 'context'> & {
+type PerRepoSelection = Pick<PanelState, 'node' | 'nodeChosen' | 'worktrees' | 'dirs' | 'collapsed' | 'ref' | 'anchor' | 'folds' | 'context' | 'wholeFiles'> & {
   historyLength: number
 }
 
@@ -674,7 +674,7 @@ export function VcsView({
     resetDirectories()
     diffCacheRef.current.clear()
     detailCacheRef.current.clear()
-    update({ node: null, nodeChosen: false, anchor: null, folds: {}, context: {}, collapsed: {}, dirs: {} })
+    update({ node: null, nodeChosen: false, anchor: null, folds: {}, context: {}, wholeFiles: {}, collapsed: {}, dirs: {} })
   }, [resetDirectories, update])
 
   const clearBranches = useCallback(() => {
@@ -804,6 +804,7 @@ export function VcsView({
         anchor: anchorRef.current,
         folds: current.folds,
         context: current.context,
+        wholeFiles: current.wholeFiles,
         historyLength: resume?.repo === current.repo && resume.ref === current.ref ? resume.length : loadedHistoryLength.current,
       })
     }
@@ -829,6 +830,7 @@ export function VcsView({
       collapsed: reading?.collapsed ?? {},
       folds: reading?.folds ?? {},
       context: reading?.context ?? {},
+      wholeFiles: reading?.wholeFiles ?? {},
       anchor: anchorRef.current,
       ref,
     })
@@ -1777,6 +1779,16 @@ export function VcsView({
     update({ context: withContext(stateRef.current.context, key, ranges) })
   }, [update])
 
+  /** Choose whole text or only changes for one file, over the toolbar default. */
+  const setFileWhole = useCallback((key: string, whole: boolean) => {
+    update({ wholeFiles: { ...stateRef.current.wholeFiles, [key]: whole } })
+  }, [update])
+
+  /** Change the default for every file; the toolbar choice replaces each file's own. */
+  const toggleWholeFile = useCallback((wholeFile: boolean) => {
+    update({ wholeFile, wholeFiles: {} })
+  }, [update])
+
   /** Focus and select one timeline node, switching to detail in single-column mode. */
   const activateTimelineNode = useCallback((node: string) => {
     panelOwnsFocusRef.current = true
@@ -2540,6 +2552,7 @@ export function VcsView({
                         key={selectedActivity.key} row={selectedActivity} repository={activityRepo} memory={activityReading.current}
                         onReveal={revealActivity} api={api} split={state.split} wrap={state.wrap}
                         onToggleSplit={split => { update({ split }) }} onToggleWrap={wrap => { update({ wrap }) }}
+                        wholeFile={state.wholeFile} onToggleWholeFile={toggleWholeFile}
                         singleColumn={singleColumn} onBack={leaveDetail} onLeaveNav={leaveDetail}
                         onSelectCommit={selectActivityParent} isLoaded={isActivityCommitLoaded} onSettled={onDetailSettled}
                         revision={activity.revision} cache={activityDiffCache.current} detailCache={activityDetailCache.current}
@@ -2577,6 +2590,10 @@ export function VcsView({
                     onSetFolds={folds => { update({ folds }) }}
                     context={state.context}
                     onSetContext={setContext}
+                    wholeFile={state.wholeFile}
+                    onToggleWholeFile={toggleWholeFile}
+                    wholeFiles={state.wholeFiles}
+                    onSetFileWhole={setFileWhole}
                     split={state.split}
                     wrap={state.wrap}
                     onToggleSplit={split => { update({ split }) }}

@@ -546,6 +546,51 @@ test('FileDiff draws gap rows in both columns with controls on the left only', (
   assert.deepEqual(sides, ['left', 'left', 'right', 'right'])
 })
 
+test('FileDiff reads a whole file from its first line to its last, with placeholders until the text arrives', () => {
+  const before = contextDiff({ whole: true })
+  assert.equal(gapRows(before).length, 0, 'the gap the hunks prove is drawn as lines at once')
+  const placeholders = contextRows(before)
+  assert.equal(placeholders.length, 26)
+  assert.equal(placeholders.every(row => row.props['aria-busy'] === 'true'), true)
+
+  const after = contextDiff({ whole: true, lines: FULL_TEXT, total: 60 })
+  assert.equal(gapRows(after).length, 0)
+  const lines = contextRows(after)
+  assert.equal(lines.length, 53)
+  assert.equal(textOf(lines[0]), '11 l1')
+  assert.equal(textOf(lines.at(-1)), '6060 l60')
+  assert.notEqual(findByAttribute(after, 'data-diff-hunk-header'), undefined, 'the hunk header stays in place')
+
+  // Rejected: a file that cannot be filled says why, read whole or not.
+  const blocked = gapRows(contextDiff({ whole: true, blocked: 'binary' }))
+  assert.equal(blocked.length, 1)
+  assert.equal(textOf(blocked[0]).includes('context.binary'), true)
+  assert.equal(contextRows(contextDiff({ whole: true, blocked: 'conflict', ranges: [[1, 5]] })).length, 0)
+})
+
+test('FileDiff keeps the runs a whole file cannot fit under the line cap behind gap rows that say so', () => {
+  // A 6,000-line file changed near its end: the run after the hunk fits, the run before it does not.
+  const total = 6000
+  const hunk = { oldStart: 5990, oldLines: 7, newStart: 5990, newLines: 7, lines: [' a', ' b', ' c', '-old', '+new', ' d', ' e', ' f'] }
+  const text = Array.from({ length: total }, (_, at) => `l${at + 1}`)
+  const tree = contextDiff({ whole: true, lines: text, total }, {
+    state: textDiff({ path: 'notes.txt', hunks: [hunk], newOid: 'a'.repeat(40) }),
+  })
+  const rows = gapRows(tree)
+  assert.equal(rows.length, 1)
+  assert.match(textOf(rows[0]), /context\.gapStart\.other:5,?989/u)
+  assert.equal(findByAttribute(rows[0], 'data-gap-blocked').props['data-gap-blocked'], 'capped')
+  assert.deepEqual(gapActions(rows[0]), [], 'a whole-file reading offers no steps past the cap')
+  assert.equal(contextRows(tree).length, 4)
+})
+
+test('FileDiff says when the node budget keeps a whole-file reading to its changes', () => {
+  const limited = contextDiff({ limited: 'stream', lines: FULL_TEXT, total: 60 })
+  assert.equal(textOf(findByAttribute(limited, 'data-diff-whole-limit')), 'context.wholeStream')
+  assert.deepEqual(gapActions(gapRows(limited)[0]), ['up', 'all'], 'the file keeps its own gap controls')
+  assert.equal(findByAttribute(contextDiff({ lines: FULL_TEXT, total: 60 }), 'data-diff-whole-limit'), undefined)
+})
+
 test('FileDiff has no gaps without a context or when the comparison is cut at the line cap', () => {
   assert.equal(gapRows(renderFileDiff({ state: textDiff({ hunks: [MIDDLE_HUNK] }), split: false, wrap: true, retry() {}, t: tFor([]) })).length, 0)
   const long = { ...MIDDLE_HUNK, lines: [...MIDDLE_HUNK.lines, ...Array.from({ length: MAX_RENDERED_LINES }, () => ' x')] }

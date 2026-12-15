@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   CONTEXT_FILES_MAX, CONTEXT_STEP, diffGaps, expandRange, knownLineCount, lastHunkLine, layoutGaps, normalizeRanges,
-  pieceActions, sameContent, textLines, withContext,
+  pieceActions, rangeLines, sameContent, textLines, wholeFileRanges, withContext,
 } from '../lib/client/diff/context.js'
 import {
   cachedContent, canFillGaps, clearContentCache, contentKey, contentTarget, isFileContent, rememberContent,
@@ -112,6 +112,24 @@ test('textLines numbers lines as a comparison does and sameContent matches abbre
   assert.equal(sameContent('7be73ce3c1', oid), false)
   assert.equal(sameContent(undefined, oid), false)
   assert.equal(sameContent(oid, undefined), false)
+})
+
+test('wholeFileRanges shows every run the budget allows, smallest first, after what the reader expanded', () => {
+  const gaps = diffGaps([MIDDLE], 60)
+  assert.deepEqual(wholeFileRanges(gaps, [], 1000), { ranges: [[1, 26], [34, 60]], capped: false })
+  assert.equal(rangeLines(wholeFileRanges(gaps, [], 1000).ranges), 53)
+
+  // A budget for one run takes the smaller one; the other stays hidden.
+  assert.deepEqual(wholeFileRanges(gaps, [], 30), { ranges: [[1, 26]], capped: true })
+  // Expanded lines come first and count against the budget, leaving room for the rest of their gap only.
+  assert.deepEqual(wholeFileRanges(gaps, [[50, 60]], 30), { ranges: [[34, 60]], capped: true })
+  assert.deepEqual(wholeFileRanges(gaps, [[100, 120], [20, 30]], 1000).ranges, [[1, 26], [34, 60]],
+    'ranges outside the current gaps fall away')
+
+  // Rejected: no budget shows nothing new, and expanded lines past it are left for layoutGaps to cap.
+  assert.deepEqual(wholeFileRanges(gaps, [], 0), { ranges: [], capped: true })
+  assert.deepEqual(wholeFileRanges(gaps, [[1, 26]], 10), { ranges: [[1, 26]], capped: true })
+  assert.deepEqual(wholeFileRanges([], [[1, 5]], 100), { ranges: [], capped: false }, 'a file without gaps has nothing to show')
 })
 
 test('withContext keeps the most recent files and drops a file without ranges', () => {

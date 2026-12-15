@@ -216,6 +216,34 @@ export function budgetFolds(sections: readonly Section[]): Map<string, FoldReaso
 }
 
 /**
+ * Which whole-file readings the node's line budget turns back to their changes.
+ *
+ * Every open file renders its changed lines, and a file read whole also
+ * renders the context lines it reported (`extra`, known once its comparison
+ * arrives). Files take the {@link STREAM_BUDGET} in reading order, so a file
+ * that loads later cannot take lines from one above it; a file whose context
+ * would pass the budget keeps only its changes.
+ */
+export function wholeStreamLimits(
+  sections: readonly { key: string, entry: FileEntry }[],
+  open: (key: string) => boolean,
+  whole: (key: string) => boolean,
+  extra: Readonly<Record<string, number>>,
+): Set<string> {
+  const limited = new Set<string>()
+  sections.reduce((rendered, { key, entry }) => {
+    if (!open(key)) return rendered
+    const changed = rendered + changedLines(entry)
+    const lines = extra[key]
+    if (!whole(key) || lines === undefined || lines === 0) return changed
+    if (changed + lines <= STREAM_BUDGET) return changed + lines
+    limited.add(key)
+    return changed
+  }, 0)
+  return limited
+}
+
+/**
  * Whether one file is folded. A file opens only when the user asked for it:
  * the tree is a file list until then.
  */

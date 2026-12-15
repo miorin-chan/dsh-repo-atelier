@@ -1688,6 +1688,43 @@ select.vcs-dialog-input {
   transform: rotate(90deg);
 }
 
+/* The narrow toolbar's display options open below their button; the toolbar
+   lets the menu out while it is open. */
+.vcs-display-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.vcs-detail-toolbar:has(.vcs-display-popup) {
+  overflow: visible;
+}
+
+.vcs-display-popup {
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 0;
+  top: calc(100% + 4px);
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 180px;
+  max-width: min(300px, calc(100cqi - 20px));
+  padding: 4px;
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-prominent);
+  font: var(--dsw-font-xs-13);
+}
+
+.vcs-display-popup .vcs-menu-item {
+  height: auto;
+  min-height: 28px;
+  padding-block: 4px;
+}
+
+.vcs-display-popup .vcs-menu-item-name {
+  white-space: normal;
+}
+
 /* Node header (inside the stream, scrolls away) --------------------------- */
 
 .vcs-node-header {
@@ -2089,6 +2126,22 @@ select.vcs-dialog-input {
   position: relative;
   flex: none;
   margin-inline-end: calc(var(--vcs-pill-end) + 4px);
+}
+
+/* A card's own whole-file choice sits at the end of its head, before the staging menu. */
+.vcs-card-tool {
+  position: relative;
+  flex: none;
+  margin-inline-end: calc(var(--vcs-pill-end) + 4px);
+}
+
+.vcs-card-tool:has(+ .vcs-file-stage-menu) {
+  margin-inline-end: 2px;
+}
+
+.vcs-card-tool .vcs-icon {
+  width: 15px;
+  height: 15px;
 }
 
 .vcs-tree-file-head-wrap:has(.vcs-file-stage-popup) {

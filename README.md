@@ -72,6 +72,8 @@ The DeepSeek Harness interface is shown in Chinese.
 - **Inline change tree.** Browse changed files as a collapsible list, or expand any file to read its diff
   in place with sticky headers, unified or split view, and line wrapping (on by default).
   Gap rows between hunks reveal unchanged lines 20 at a time or all at once, and each node keeps what you expanded.
+  **Whole file** in the toolbar, or the button on a file's header, reads files in full with changes marked in place;
+  in a narrow pane the display switches gather in a **Display** menu.
 - **Git & Jujutsu native.** Shows staged and unstaged groups (untracked items marked `U`,
   new additions `A`) and ahead/behind in Git.
   The visible panel follows local Git changes and updates status and history independently.

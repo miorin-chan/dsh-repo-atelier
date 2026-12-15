@@ -691,6 +691,7 @@ type TurnSummary = {
 | “全部展开”的 diff 预算 | 单文件 1,000 行；单节点累计 20,000 行 | Client `budgetFolds`、`expandedFileFolds` |
 | 全文读取 / 二进制探测 | 2 MB / 前 8,000 字符 | Host `lib/content.js` |
 | 空隙一步展开 / 展开的上下文 | 20 行 / 计入单文件 5,000 行渲染上限 | Client `diff/context.ts`、`FileDiff` |
+| 整文件的上下文 | 计入单文件 5,000 行；打开的文件连同改动行按阅读顺序合计 20,000 行 | Client `wholeFileRanges`、`wholeStreamLimits` |
 | 全文缓存 / 记住的展开区间 | 200 份、合计 1,600 万字符 / 每文件 64 段、每节点 200 个文件 | Client `detail/content.ts` / `diff/context.ts`、`state.ts` |
 | diff 请求并发 / 视口预载距离 / 结果缓存 | 4 个并发 / 800 px / 最近 300 条 | Client 请求队列与缓存 |
 | 历史分页 / 最多加载提交数 | 300 条/页，最多 10,000 条 | Host `log` |
@@ -798,7 +799,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 
 会话状态保存在 `sessionStorage` 的 `vcs:<sessionId>`，包含 `repo`、`worktrees`、`node`、
 `nodeChosen`、`ref`（默认 `all`）、`dirs`、`collapsed`、`folds`、`context`（行键到新一侧行号区间）、
-`anchor`（`{ key, offset }`）、`split`、`wrap`、`mergeStaging`、`twoColumns`（`wrap`、`mergeStaging`、
+`wholeFiles`（行键到文件自己的整文件选择）、`anchor`（`{ key, offset }`）、`split`、
+`wrap`、`wholeFile`（默认 `false`）、`mergeStaging`、`twoColumns`（`wrap`、`mergeStaging`、
 `twoColumns` 均默认 `true`，只有显式 `false` 才关闭）、`sidebarWidth`、`timelineScroll`，
 以及全景与平铺的 `overview`、`overviewWidth`（320–600，默认 400）、`tiled`、`overviewBeforeTile`、
 `tileOrder`（默认 `attention`，保留已保存的 `directory`）与展开的窄条 `tileExpanded`。
@@ -886,7 +888,16 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   行内容的左内边距、光标底 `::before` 的 `inset-inline`、
   卡片头框 `.vcs-card-head::before` 与 `.vcs-card-body` 的左右边距都取这组变量，
   因此展开不改动行本身的几何，卡片头框只在行下方绘制，不参与布局；
-  变更树窄于 640 px（`SPLIT_MIN_WIDTH`）时将 `FileDiff` 的 `split` 置为 `false` 单栏渲染。
+  变更树窄于 640 px（`SPLIT_MIN_WIDTH`）时将 `FileDiff` 的 `split` 置为 `false` 单栏渲染，
+  同一宽度下 `DetailPane` 把暂存分组、整文件、左右对比与自动换行换成 `DisplayMenu` 的复选项（`menuitemcheckbox`），
+  菜单不随变更树滚动关闭。
+  整文件由工具栏默认值 `wholeFile` 与卡片头按钮写入的 `wholeFiles[key]` 决定，工具栏切换清空各文件的选择。
+  `FileBody` 把整文件会补上的上下文行数报给 `ChangeTree`（`wholeFileRanges` 先保留读者展开的区间，
+  再按从小到大补整段空隙，不超过单文件上限），`wholeStreamLimits` 按阅读顺序累计打开文件的改动行与这些行数，
+  超过 20,000 行的文件只显示 hunk 并带 `context.wholeStream` 说明；这一预算对所有打开的文件生效，
+  「全部展开」只是让它最常被用到的情形。
+  切换整文件前，`preserveLine` 记下屏幕上第一条 hunk 行（没有时取第一条展开行或空隙行），
+  渲染后按同一元素或新一侧行号（`data-diff-new`、`data-gap-start` / `data-gap-end`）把它放回原来的屏幕位置。
   展开文件由 `IntersectionObserver` 入队请求，离开视口时经 `AbortController` 取消。
   `.vcs-diff-surface` 启用 `container-type: inline-size`，
   非折行 hunk 标题以 `position: sticky; left: 0; width: 100cqi`（左右对比 `50cqi`）贴齐可视卡宽，
