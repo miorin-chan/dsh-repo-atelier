@@ -528,7 +528,8 @@ Client 提交方向与当前记录 `id`，Host 在共享写锁内核对记录，
   最后一段用 `lstat` 读取且不跟随链接，所以链接指向仓库外的文件也只报 `symlink`。 内容经 `readBytes` 限量读取，
   对象 ID 由 `hash-object --path=<path> --stdin` 计算，与 diff 文件头的工作区一侧一致。
   clean 过滤器改写内容时，返回的文本仍是磁盘上的文本，对象 ID 是过滤后的 ID，两者不能用来互相校验。
-- **Jujutsu**：只接受 `commit` 与 `@` 或十六进制修订，读 `@` 前先做工作副本快照。
+- **Jujutsu**：只接受 `commit` 与 `@` 或十六进制修订；读 `@` 沿用 Host 最近一次快照，
+  还没有快照时先做一次，并发读取共用。
   `file list -T` 取出精确条目的类型、对象 ID 与冲突标记，`file show` 读出内容；
   有冲突的文件返回 `conflict: true` 且不带对象 ID。 Jujutsu 不报文件大小，也不读链接目标。
 
@@ -557,8 +558,8 @@ Client 只在全文的 `oid` 以 `newOid` 开头时填空隙，
   32 个并发；`.git` 不列出，含 `.git` 的子目录列为子模块。 `check-ignore -z --stdin` 去掉被忽略的条目，
   被忽略的目录里有已跟踪文件（`ls-files --cached`）时保留。 搜索用 `ls-files --cached --others --exclude-standard`
   减去 `ls-files --deleted`，所以磁盘上已不存在的已跟踪路径不在结果里。
-- **Jujutsu**：只接受 `commit` 与 `@` 或十六进制修订，`@` 先做工作副本快照，
-  与同时进行的 `@` 读取共用一次。 `file list -r <rev> -T` 带 `root:"<dir>"` 前缀列出目录下的全部文件（模板含路径、
+- **Jujutsu**：只接受 `commit` 与 `@` 或十六进制修订，
+  读 `@` 的快照规则与全文读取相同。 `file list -r <rev> -T` 带 `root:"<dir>"` 前缀列出目录下的全部文件（模板含路径、
   类型、可执行、对象 ID 与冲突），再由 `listFromFiles` 折成子项与目录链；搜索用 `json(self.path())` 模板列出全部路径。
 - **搜索**：不区分大小写的子串，文件名命中排在路径命中之前，返回前 200 条；最多扫描 100,000 个路径，
   超出或输出被截断时 `truncated` 为真，`scanned` 报告扫描数。
