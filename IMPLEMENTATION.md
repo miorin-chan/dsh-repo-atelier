@@ -556,7 +556,7 @@ Client 只在全文的 `oid` 以 `newOid` 开头时填空隙，
 - **Git 工作区**：根目录经 `ctx.fs.resolve`、其余目录经 `containPath` 解析，子项用 `lstat` 读取且不跟随链接，
   32 个并发；`.git` 不列出，含 `.git` 的子目录列为子模块。 `check-ignore -z --stdin` 去掉被忽略的条目，
   被忽略的目录里有已跟踪文件（`ls-files --cached`）时保留。 搜索用 `ls-files --cached --others --exclude-standard`
-  减去 `ls-files --deleted`，所以已删除但未暂存删除的文件与未检出的子模块不在结果里。
+  减去 `ls-files --deleted`，所以磁盘上已不存在的已跟踪路径不在结果里。
 - **Jujutsu**：只接受 `commit` 与 `@` 或十六进制修订，`@` 先做工作副本快照，
   与同时进行的 `@` 读取共用一次。 `file list -r <rev> -T` 带 `root:"<dir>"` 前缀列出目录下的全部文件（模板含路径、
   类型、可执行、对象 ID 与冲突），再由 `listFromFiles` 折成子项与目录链；搜索用 `json(self.path())` 模板列出全部路径。
@@ -967,7 +967,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   键盘匹配排除 `AltGraph`，保证需要 AltGr 输入 `[` / `]` 的键盘布局可用。
 - **文件视图**：`capabilities.browse` 为真时，`DetailPane` 在工具栏放「改动 / 文件」的 `SegmentedControl`，
   `detailView` 为 `files` 时以 `FileView` 代替 `ChangeTree`，两者共用 `.vcs-tree` 的行、卡片与吸顶头样式。
-  文件视图的工具栏只有「全部收起」（没有打开的文件时 `aria-disabled`）与自动换行。
+  文件视图在开关右侧只放「全部收起」（没有打开的文件时 `aria-disabled`）与自动换行，
+  工作区的贮藏、撤销与重做留在开关左侧。
   版本由节点决定：工作区节点读 `worktree`，贮藏读 `stash`，其余读 `commit` 与完整提交 ID；
   改动标记来自节点的改动列表，工作区用合并后的条目与 `diffTargets('merged')`。
   - `browseRows`（`detail/browse.ts`）把已读的目录、打开的目录与文件、光标路径和改动列表合成一张行表，
