@@ -83,6 +83,25 @@ test('sanitizeState keeps accepted values and drops unknown ones', () => {
   assert.equal(sanitizeState({ ref: '@' }).ref, '@')
 })
 
+test('sanitizeState keeps the detail view and the file view paths, and rejects the rest', () => {
+  const anchor = { path: 'src/a.js', line: 12, node: 'a'.repeat(40), parent: 'b'.repeat(40) }
+  const kept = sanitizeState({
+    detailView: 'files',
+    browse: { dirs: ['src/'], files: ['src/a.js'], cursor: 'src/a.js', anchor },
+  })
+  assert.equal(kept.detailView, 'files')
+  assert.deepEqual(kept.browse, { dirs: ['src/'], files: ['src/a.js'], cursor: 'src/a.js', anchor })
+  assert.equal(sanitizeState({}).detailView, 'changes', 'a new Session reads changes')
+
+  // Rejected: other views, and paths that climb, are absolute, or confuse files with directories.
+  for (const detailView of ['tree', 'FILES', 1, null]) assert.equal(sanitizeState({ detailView }).detailView, 'changes')
+  const rejected = sanitizeState({
+    browse: { dirs: ['src', '../up/', '/abs/'], files: ['src/', 'a/../b.js'], cursor: '', anchor: { ...anchor, line: 0 } },
+  })
+  assert.deepEqual(rejected.browse, { dirs: [], files: [], cursor: null, anchor: null })
+  assert.deepEqual(sanitizeState({ browse: 'src' }).browse, { dirs: [], files: [], cursor: null, anchor: null })
+})
+
 test('sanitizeState ignores old repository filters and groups without changing the current selection', () => {
   const retained = { repo: '/repo', worktrees: ['/repo/worktree'], ref: 'HEAD', timelineScroll: 88 }
   for (const removed of [
@@ -1018,6 +1037,12 @@ test('commitActions follows the commit position and current branch', () => {
     ['add-tag', 'create-branch', 'checkout', 'cherry-pick', 'revert', 'merge', 'rebase', 'reset'],
     'a merge commit cannot be dropped',
   )
+  assert.deepEqual(
+    commitActions({ commit, currentBranch: null, head: 'c'.repeat(40), worktree: true }),
+    ['add-tag', 'create-branch', 'checkout', 'checkout-worktree'],
+    'a repository that can add worktrees offers this commit in a new one',
+  )
+  assert.equal(isDestructiveCommitAction('checkout-worktree'), false)
   assert.equal(isDestructiveCommitAction('drop'), true)
   assert.equal(isDestructiveCommitAction('reset'), true)
   assert.equal(isDestructiveCommitAction('revert'), false)

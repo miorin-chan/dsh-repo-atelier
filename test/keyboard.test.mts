@@ -3987,10 +3987,10 @@ test('worktree dialog sends only the chosen backend fields and distinguishes Juj
     const submit = () => q('.vcs-dialog').props.onSubmit({ preventDefault() {} })
     const writes = []
     const tree = { path: '/example/linked', name: 'custom-name', head: null, branch: null }
-    const mount = async (kind, commitBased) => {
+    const mount = async (kind, commitBased, detach) => {
       harness.mount(harness.react.createElement(WorktreeDialog, {
-        key: `${kind}-${commitBased}`,
-        request: { domain: 'worktree', kind, repo: '/example/repo', commitBased, tree },
+        key: `${kind}-${commitBased}-${detach}`,
+        request: { domain: 'worktree', kind, repo: '/example/repo', commitBased, tree, detach },
         busy: false, blocked: false, error: null, branches: [], branchesStatus: 'idle',
         branchesError: null, branchesTruncated: false, loadBranches() {}, onCancel() {},
         onConfirm: request => { writes.push(JSON.parse(JSON.stringify(request ?? {}))) }, t,
@@ -4027,6 +4027,16 @@ test('worktree dialog sends only the chosen backend fields and distinguishes Juj
       { action: 'create', path: '../linked' },
       { action: 'create', path: '../linked', name: tree.name, revision: '@-' },
     ])
+
+    // From the commit menu the form opens on that commit with a detached HEAD.
+    const sha = 'd'.repeat(40)
+    await mount('create', false, sha)
+    assert.equal(field('mode').props.value, 'detach')
+    assert.equal(field('revision').props.value, sha)
+    change('path', '../at-commit')
+    await harness.settle()
+    submit()
+    assert.deepEqual(writes.at(-1), { action: 'create', path: '../at-commit', mode: 'detach', revision: sha })
     await mount('forget', true)
     assert.match(textOf(q('.vcs-dialog')), /custom-name\/example\/linked.*worktree\.forgetText/u)
     assert.equal(q('.vcs-button-danger'), null)

@@ -28,6 +28,8 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 | `GET /api/vcs.untracked` | `sessionId`、`repo`、`worktree?`、`path`（`/` 结尾） | `path`、`entries[]`（`name`、`path`、`type`）、`truncated`（仅 `capabilities.untracked` 为真时可用） |
 | `GET /api/vcs.diff` | `sessionId`、`repo`、`worktree?`、`scope`、`path`、`oldPath?`、`rev?` | `VcsFileDiff` |
 | `GET /api/vcs.file` | `sessionId`、`repo`、`worktree?`、`scope`（`worktree`、`index`、`commit`、`stash`、`stash-untracked`）、`path`、`rev?` | `FileContent`，见[全文读取](#全文读取)（仅 `capabilities.contentRead` 为真时可用） |
+| `GET /api/vcs.tree` | `sessionId`、`repo`、`worktree?`、`scope`（`worktree`、`commit`、`stash`）、`path`（空串为根，其余以 `/` 结尾）、`rev?` | `TreeListing`，见[目录读取与搜索](#目录读取与搜索)（仅 `capabilities.browse` 为真时可用） |
+| `GET /api/vcs.tree-search` | `sessionId`、`repo`、`worktree?`、`scope`、`rev?`、`query`（1–200 个字符，不能只有空白） | `TreeSearchAnswer`（同上） |
 | `GET /api/vcs.log` | `sessionId`、`repo`、`worktree?`（可重复）、`ref`、`limit`、`skip` | `commits[]`、`truncated`、`nextSkip`；传入工作树时另有 `worktreeHeads[]`（`path`、`head`）；Git 首页另有 `stashes[]` 与 `stashesTruncated` |
 | `GET /api/vcs.commit` | `sessionId`、`repo`、`worktree?`、`sha` | `commit`（`CommitDetail`，不含 patch；`refs` 含 `current`、分离 `head` 及 `remote`/`branch` 标注）、`truncated` |
 | `GET /api/vcs.stash` | `sessionId`、`repo`、`sha` | `{ stash: StashDetail, truncated }`（仅 `capabilities.stashOps` 为真时可用） |
@@ -235,6 +237,7 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 | `staging` / `untracked` / `aheadBehind` / `sync` / `branchSwitch` / `branchOps` / `tagOps` / `commitOps` / `stashOps` / `stageOps` | `true` | `false` |
 | `changeId` / `snapshots` | `false` | `true` |
 | `contentRead` | `true` | `true` |
+| `browse` | `true` | `true` |
 | `worktreeCreate` / `worktreeRemove` / `worktreeForget` | 创建及移除 | 创建、解除关联及按已安装版本开放移除 |
 | `ranges`（`defaultRange`） | **`all`**、`HEAD` | **`all`**、`@` |
 
@@ -535,6 +538,31 @@ Client 只在全文的 `oid` 以 `newOid` 开头时填空隙，
 不一致时 `FileBody` 绕过缓存重读一次 diff 并重读全文，仍不一致时空隙行报告文件已变化。
 全文缓存只保存不会在原键下改变的结果：对象 ID 与 diff 一致的文本，或提交与贮藏里的二进制、超大结果。
 
+### 目录读取与搜索
+
+文件视图一次只读一个目录：`vcs.tree` 返回某个版本里一个目录的直接子项，`vcs.tree-search` 在这一版本的全部路径里找子串。
+`scope` 的含义与[全文读取](#全文读取)相同，`stash` 把贮藏的 W 与 U 两个提交合成一棵树，同名路径以 W 为准。
+目录参数为空串或以 `/` 结尾的相对路径，`validateRelPath` 拒绝逃逸与 `.git` 段；
+不存在的目录返回 `{ kind: 'missing' }` 而不是错误，让 Client 把记住的路径画成「此版本中不存在」。 两条路由都只读：
+不写 index、引用与工作区，Jujutsu 不新增操作（Host 测试在读取前后比对操作日志头）。
+
+- **子项与目录链**：子项先目录后文件、按名字的码元顺序排列，一个目录最多列出 1,000 项，`total` 报告实际数目。
+  只含一个子目录的目录逐层向下折叠，至多 16 层；`foldChains` 每轮为当层所有候选目录读一次子项，
+  读不到（例如单轮输出超过 1 MB）就停在当层，列表照常返回。 折叠后的条目名写成 `docs/guide`，路径为最深一层。
+- **Git 提交与贮藏**：`requireCommit` / `requireStash` 解析修订，
+  `ls-tree -z -l <tree> [-- :(literal)<dir>…]` 一次读出多个目录的子项并按父目录分组；
+  模式 `040000`、`160000`、`120000`、`100755` 分别对应目录、子模块（带提交 ID）、
+  符号链接与可执行文件。 搜索对每棵树运行 `ls-tree -r -z --name-only`。
+- **Git 工作区**：根目录经 `ctx.fs.resolve`、其余目录经 `containPath` 解析，子项用 `lstat` 读取且不跟随链接，
+  32 个并发；`.git` 不列出，含 `.git` 的子目录列为子模块。 `check-ignore -z --stdin` 去掉被忽略的条目，
+  被忽略的目录里有已跟踪文件（`ls-files --cached`）时保留。 搜索用 `ls-files --cached --others --exclude-standard`
+  减去 `ls-files --deleted`，所以已删除但未暂存删除的文件与未检出的子模块不在结果里。
+- **Jujutsu**：只接受 `commit` 与 `@` 或十六进制修订，`@` 先做工作副本快照，
+  与同时进行的 `@` 读取共用一次。 `file list -r <rev> -T` 带 `root:"<dir>"` 前缀列出目录下的全部文件（模板含路径、
+  类型、可执行、对象 ID 与冲突），再由 `listFromFiles` 折成子项与目录链；搜索用 `json(self.path())` 模板列出全部路径。
+- **搜索**：不区分大小写的子串，文件名命中排在路径命中之前，返回前 200 条；最多扫描 100,000 个路径，
+  超出或输出被截断时 `truncated` 为真，`scanned` 报告扫描数。
+
 ## 核心数据形状
 
 ```ts
@@ -657,6 +685,22 @@ type FileContent =
   | { kind: 'submodule'; path: string; commit: string | null }
   | { kind: 'missing'; path: string }
 
+type TreeEntry = {
+  name: string              // 目录链为 'docs/guide'
+  path: string              // 目录以 '/' 结尾
+  type: 'dir' | 'file' | 'symlink' | 'submodule'
+  executable?: true
+  conflict?: true           // Jujutsu 的冲突条目
+  size?: number             // Git 历史版本才有
+  commit?: string           // 子模块记录的提交
+}
+
+type TreeListing =
+  | { kind: 'dir'; path: string; entries: TreeEntry[]; total: number; truncated: boolean }
+  | { kind: 'missing'; path: string }
+
+type TreeSearchAnswer = { matches: string[]; scanned: number; truncated: boolean }
+
 type TurnHead =
   | { kind: 'branch'; name: string }
   | { kind: 'detached' }
@@ -694,6 +738,10 @@ type TurnSummary = {
 | 整文件的上下文 | 计入单文件 5,000 行；打开的文件连同改动行按阅读顺序合计 20,000 行 | Client `wholeFileRanges`、`wholeStreamLimits` |
 | 全文缓存 / 记住的展开区间 | 200 份、合计 1,600 万字符 / 每文件 64 段、每节点 200 个文件 | Client `detail/content.ts` / `diff/context.ts`、`state.ts` |
 | diff 请求并发 / 视口预载距离 / 结果缓存 | 4 个并发 / 800 px / 最近 300 条 | Client 请求队列与缓存 |
+| 目录子项 / 目录链折叠 / 单轮折叠输出 | 1,000 项 / 16 层 / 1 MB | Host `lib/tree.js`、`lib/git-tree.js` |
+| 路径搜索：扫描 / 结果 / 查询长度 | 100,000 个路径 / 200 条 / 200 个字符 | Host `lib/tree.js` |
+| 文件视图：记住的目录 / 文件；全文分段 | 500 / 100 个路径；每段 5,000 行 | Client `detail/browse.ts`、`FileText` |
+| 文件视图：目录读取并发 / 目录与全文缓存 | 4 个 / 各 200 份（只存提交与贮藏） | Client `FileView`、`FileText` |
 | 历史分页 / 最多加载提交数 | 300 条/页，最多 10,000 条 | Host `log` |
 | 全部仓库分页 / 累计条目 / 并发读取 / 记住的展开活动 | 默认 200、可请求 1–300 条，已读的同秒条目一起返回 / 10,000 条 / 4 个仓库 / 200 个 | Host `activity`、Client `useActivity` / `state.ts` |
 | 全部仓库的页边界 | Jujutsu 先取拓扑上的前 N 条，Host 再按时间排序；时间与拓扑不一致时是近似页。 Git 的 `--date-order` 同样将子提交排在父提交前，回拨时钟可能影响取样。 单个仓库同一秒超过 N 个提交时，游标会跳过未读到的同秒提交。 | Host Git / Jujutsu 后端与 `mergeActivity` |
@@ -799,14 +847,17 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 
 会话状态保存在 `sessionStorage` 的 `vcs:<sessionId>`，包含 `repo`、`worktrees`、`node`、
 `nodeChosen`、`ref`（默认 `all`）、`dirs`、`collapsed`、`folds`、`context`（行键到新一侧行号区间）、
-`wholeFiles`（行键到文件自己的整文件选择）、`anchor`（`{ key, offset }`）、`split`、
+`wholeFiles`（行键到文件自己的整文件选择）、`anchor`（`{ key, offset }`）、`detailView`（`changes` 或 `files`，
+默认 `changes`）、`browse`（文件视图的 `dirs`、`files`、`cursor` 与 `anchor`）、`split`、
 `wrap`、`wholeFile`（默认 `false`）、`mergeStaging`、`twoColumns`（`wrap`、`mergeStaging`、
 `twoColumns` 均默认 `true`，只有显式 `false` 才关闭）、`sidebarWidth`、`timelineScroll`，
 以及全景与平铺的 `overview`、`overviewWidth`（320–600，默认 400）、`tiled`、`overviewBeforeTile`、
 `tileOrder`（默认 `attention`，保留已保存的 `directory`）与展开的窄条 `tileExpanded`。
 全部仓库另保存 `timelineScope`、选中行 `activitySelected`、该行条目身份 `activityEntry`、
 活动展开集 `activityExpanded` 与时间线滚动偏移 `activityScroll`。 发现结果少于两个仓库时回到单个仓库。
-切换仓库时，`perRepoRef` 在内存按仓库保留勾选、选中节点、历史范围、详情锚点与展开状态。
+切换仓库时，`perRepoRef` 在内存按仓库保留勾选、选中节点、历史范围、详情锚点与展开状态；
+`browse` 也按仓库保留，回到仓库时无论选中哪个节点都恢复。 `nodePatch` 换节点时不动 `browse`。
+文件视图的阅读锚点 `{ path, line, node, parent }` 随滚动写进 `browseAnchorRef`，和 `anchorRef` 一样只在保存时并入状态。
 `repositoryScrollRef` 单独保留各仓库时间线的滚动偏移；恢复时重读之前已加载的历史页，让偏移仍有对应的内容。
 页签身份与右侧栏布局由宿主的 `sidebarRight` 存储按会话保存，应用重启后恢复；面板自己的阅读状态（含时间线宽度）单独保存。
 
@@ -914,6 +965,34 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   滚动或点击 hunk 与无选区 diff 正文时同步光标、焦点与吸顶阅读位置；横向滚动保持 `overflow-x: auto` 零跳动，
   通过默认透明滑块与 `:hover` / `data-h-scrolling` 仅在悬停或横滚时显露滚动条。
   键盘匹配排除 `AltGraph`，保证需要 AltGr 输入 `[` / `]` 的键盘布局可用。
+- **文件视图**：`capabilities.browse` 为真时，`DetailPane` 在工具栏放「改动 / 文件」的 `SegmentedControl`，
+  `detailView` 为 `files` 时以 `FileView` 代替 `ChangeTree`，两者共用 `.vcs-tree` 的行、卡片与吸顶头样式。
+  文件视图的工具栏只有「全部收起」（没有打开的文件时 `aria-disabled`）与自动换行。
+  版本由节点决定：工作区节点读 `worktree`，贮藏读 `stash`，其余读 `commit` 与完整提交 ID；
+  改动标记来自节点的改动列表，工作区用合并后的条目与 `diffTargets('merged')`。
+  - `browseRows`（`detail/browse.ts`）把已读的目录、打开的目录与文件、光标路径和改动列表合成一张行表，
+    同时给出还缺的目录；缺的目录由 `FileView` 排进最多 4 个并发的读取，进行中的读取记在 ref 里，
+    换版本或工作区变化时全部中止，提交与贮藏的目录应答按仓库、版本与目录缓存。
+    打开的文件或光标路径不在这一版本时画成 `data-browse-missing` 的暗行，不发读取。
+  - `FileText` 读全文（贮藏先读 `stash`，没有再读 `stash-untracked`），每段 5,000 行，
+    `changeMarks` 由节点对该文件的 diff 给出改写的行与删除的位置；新增与未跟踪文件不读 diff，
+    整篇标为新增。 diff 经 `readFileChange` 读写与 `ChangeTree` 同一份缓存，键由 `diffCacheKey` 统一给出，
+    工作区还带后台修订号，所以保存后两边都会重读。
+  - `↑`/`↓`、`j`/`k`、`Home`/`End` 移动，`→`/`←` 打开与收起，`Enter`/`Space` 切换；`←` 在顶层目录上回到时间线。
+    键作用于事件来自的行，否则作用于光标。 `/` 聚焦「跳到文件」，`Esc` 先清空、再回到光标行；
+    选中结果时 `revealPath` 打开祖先目录与文件并把焦点放到它的行上，行还没读到时等到它出现再聚焦。
+  - 切换视图：`f` 由详情根节点与 `control.handleKeyDown` 处理，输入框里不生效。 改动到文件时，
+    `ChangeTree.readingLine()` 先看阅读位置是否落在打开的文件里（取那里的 `data-diff-new` 或空隙起点），
+    否则取光标行；这一步删除的文件落到它的父目录。 文件到改动时，
+    有改动的文件展开并以 `revealLine` 滚到不晚于该行的最近一条已画出的行（等 diff 到达至多 4 s），
+    未改动的文件落到改动视图里最近的目录行。
+    由键盘切换时，新视图的光标行接过焦点。 hunk 行因此带上新一侧行号 `data-diff-new`。
+  - 跨节点的阅读行：`FileView` 挂载时，若锚点记录的节点与当前节点是一条第一父边的两端，
+    读子提交对该文件的 diff，由 `mapLine` 换算到另一侧；其余情况沿用行号，`scrollToLine` 夹紧到文件末尾。
+  - 「在预览中打开」尚未实现：插件可用的 DSH 包里没有文档化的会话文件地址，见 `TODO.md`。
+- **提交菜单的新工作树**：`commitActions` 在 `worktree` 为真（Git、`worktreeCreate`）时追加 `checkout-worktree`，
+  它的 `dialogKind` 为 `null`：`useRepoActions` 打开工作树新建表单并传入 `detach: <sha>`，
+  `WorktreeDialog` 以分离 `HEAD` 与该提交为初值，确认与写入走原有的 `vcs.worktree` 路径。
 - **右侧栏布局**：`VcsView` 按自身宽度与 `twoColumns` 偏好决定栏数：
   `singleColumn = narrow || !twoColumns`，`narrow` 为根节点宽度 `< 760px`（`NARROW_WIDTH`）；
   不为对话输入框预留底部空间。 单栏时 `singleView`（`'timeline'` / `'detail'`）决定显示哪一栏，

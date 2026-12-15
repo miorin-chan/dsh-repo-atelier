@@ -36,7 +36,7 @@ import type { ElementLike } from '../keys.js'
 import { Chevron, IconButton, LineStat, UntrackedStat, WholeFileIcon } from '../ui.jsx'
 import { Bar, barWidth } from '../skeleton.jsx'
 import {
-  MAX_PARALLEL, changedLines, diffTargets, estimateHeight, isFolded, rememberLru, rowAt, wholeStreamLimits,
+  DIFF_CACHE_LIMIT, MAX_PARALLEL, changedLines, diffCacheKey, diffTargets, estimateHeight, isFolded, rememberLru, rowAt, wholeStreamLimits,
 } from './detail.js'
 import type { FoldReason } from './detail.js'
 import { adoptComparison, keepsActiveFiles } from './comparison.js'
@@ -56,9 +56,6 @@ import type { ReadingAnchor } from '../state.js'
 
 /** Distance beyond the viewport at which a file starts loading. */
 const PRELOAD_MARGIN = '800px 0px'
-
-/** Comparisons kept across nodes and refreshes of the same revision. */
-const CACHE_LIMIT = 300
 
 /** Height of one tree row and of one expanded file header, in CSS pixels. */
 const ROW_HEIGHT = 28
@@ -190,7 +187,15 @@ export interface ChangeTreeControl {
   bulkFold(mode: BulkFoldMode): void
   /** Run a change that adds or removes context, keeping the diff line under the reading position in place. */
   preserveLine(callback: () => void): void
+  /**
+   * The path being read and the new-side line at the reading position, for
+   * the file view to open at; a directory's path ends in `/`.
+   */
+  readingLine(): { path: string, line: number | null } | null
 }
+
+/** How long a requested line is looked for while its file's comparison loads. */
+const REVEAL_WAIT_MS = 4000
 
 /** The diff line under the reading position, held across a change of the context around it. */
 interface LineAnchor {
@@ -635,6 +640,8 @@ export interface ChangeTreeProps {
   backgroundDiffRevision: number | undefined
   cache: Map<string, DiffFetchResult>
   initialAnchor: ReadingAnchor | null
+  /** A new-side line of one open file to scroll to once its comparison draws. */
+  revealLine?: { key: string, line: number } | null
   onReading: (anchor: ReadingAnchor | null) => void
   onToggleRow: (row: NavRow, expanded: boolean) => void
   onBulkFold: (mode: BulkFoldMode) => void
@@ -652,7 +659,7 @@ export interface ChangeTreeProps {
 /** Render the change tree of one node. */
 export function ChangeTree({
   api, repo, rev, rows: nextRows, rowExpansion, budget, folds, context, onSetContext, canReadContent = false,
-  wholeFile = false, wholeFiles, onSetFileWhole, split, wrap, revision, backgroundDiffRevision, cache, initialAnchor, onReading, onToggleRow, onBulkFold, onLeave, control, before = null, onStage,
+  wholeFile = false, wholeFiles, onSetFileWhole, split, wrap, revision, backgroundDiffRevision, cache, initialAnchor, revealLine = null, onReading, onToggleRow, onBulkFold, onLeave, control, before = null, onStage,
   partiallyStaged, stageDisabled, onInteractionChange, t, locale,
 }: ChangeTreeProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -793,7 +800,7 @@ export function ChangeTree({
   /** Ask for one comparison through the cache and the queue; returns a canceller. */
   const request = useCallback<DiffFetch>((target, answerRevision, worktreeRevision, onAnswer, fresh = false) => {
     const requestCache = cacheRef.current
-    const key = JSON.stringify([repo, targetKey(target), answerRevision, worktreeRevision])
+    const key = diffCacheKey(repo, target, answerRevision, worktreeRevision)
     const cached = fresh ? undefined : requestCache.get(key)
     if (cached !== undefined) {
       onAnswer(cached)
@@ -811,7 +818,7 @@ export function ChangeTree({
           return
         }
         const result: DiffFetchResult = { status: 'ready', diff }
-        rememberLru(requestCache, key, result, CACHE_LIMIT)
+        rememberLru(requestCache, key, result, DIFF_CACHE_LIMIT)
         onAnswer(result)
       }, (error: RequestFailure) => {
         if (error?.name === 'AbortError' || controller.signal.aborted) return
@@ -1713,6 +1720,29 @@ export function ChangeTree({
     callback()
   }, [grouped])
 
+  // Scroll a requested line under the sticky heads once its file has drawn:
+  // the line itself, or the nearest drawn line above it.
+  const revealRef = useRef(revealLine === null ? null : { ...revealLine, until: Date.now() + REVEAL_WAIT_MS })
+  useLayoutEffect(() => {
+    const pending = revealRef.current
+    if (pending === null) return
+    const root = scrollRef.current
+    const body = bodyEls.current.get(pending.key)
+    if (Date.now() > pending.until) {
+      revealRef.current = null
+      return
+    }
+    if (root === null || body === undefined) return
+    const lines = [...body.querySelectorAll<HTMLElement>('[data-diff-new], [data-diff-gap]')]
+    if (lines.length === 0) return
+    revealRef.current = null
+    const start = (element: HTMLElement) => Number(element.getAttribute('data-diff-new') ?? element.getAttribute('data-gap-start'))
+    const target = lines.filter(element => start(element) <= pending.line).at(-1) ?? lines[0]
+    const reading = root.getBoundingClientRect().top + (grouped ? ROW_HEIGHT : 0) + ROW_HEIGHT
+    root.scrollTop += target.getBoundingClientRect().top - reading
+    report()
+  })
+
   useLayoutEffect(() => {
     const anchor = pendingLine.current
     if (anchor === null) return
@@ -1783,9 +1813,29 @@ export function ChangeTree({
         preserve(() => { onBulkFold(mode) })
       },
       preserveLine,
+      readingLine() {
+        const root = scrollRef.current
+        if (root !== null && typeof root.getBoundingClientRect === 'function') {
+          const reading = root.getBoundingClientRect().top + (grouped ? ROW_HEIGHT : 0) + ROW_HEIGHT
+          for (const [key, body] of bodyEls.current) {
+            const rect = body.getBoundingClientRect()
+            if (rect.top > reading || rect.bottom <= reading) continue
+            const row = navRows.find(candidate => candidate.key === key)
+            if (row?.kind !== 'file') break
+            const line = [...body.querySelectorAll<HTMLElement>('[data-diff-new], [data-diff-gap]')]
+              .find(element => element.getBoundingClientRect().bottom > reading)
+            const number = Number(line?.getAttribute('data-diff-new') ?? line?.getAttribute('data-gap-start'))
+            return { path: row.path, line: Number.isSafeInteger(number) && number > 0 ? number : null }
+          }
+        }
+        // Outside an open file the cursor row says where the reader is.
+        const row = navRows[cursorRef.current.row] ?? navRows.find(candidate => candidate.key === report()?.key)
+        if (row === undefined || row.kind === 'group') return null
+        return { path: row.path, line: null }
+      },
     }
     return () => { control.current = null }
-  }, [control, focusStop, navRows.length, onBulkFold, preserve, preserveLine, report, restoreFocus, runKeyDown])
+  }, [control, focusStop, grouped, navRows, onBulkFold, preserve, preserveLine, report, restoreFocus, runKeyDown])
 
   /** The click handler every row shares: move the cursor, focus it, and flip the row. */
   const activateRow = (row: NavRow, expanded: boolean) => {

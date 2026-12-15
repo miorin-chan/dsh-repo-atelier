@@ -229,7 +229,7 @@ export type StashDialogRequest = { domain: 'stash'; repo: string; current: strin
 export type RepoDialogRequest = BranchDialogRequest | TagDialogRequest | CommitDialogRequest | WorktreeDialogRequest | StashDialogRequest
 
 export type WorktreeDialogRequest = { domain: 'worktree'; repo: string; commitBased: boolean } & (
-  | { kind: 'create' }
+  | { kind: 'create'; detach?: string }
   | { kind: WorktreeRemovalAction; tree: WorktreeInfo }
 )
 
@@ -759,7 +759,10 @@ export function useRepoActions({
       detail: commit.subject ?? '',
       sha: commit.sha,
       subject: commit.subject ?? '',
-      actions: commitActions({ commit, currentBranch, head: currentHead, relation }),
+      actions: commitActions({
+        commit, currentBranch, head: currentHead, relation,
+        worktree: capabilities.worktreeCreate === true && capabilities.workingCopy !== 'commit',
+      }),
       x: point.clientX,
       y: point.clientY,
     })
@@ -986,13 +989,21 @@ export function useRepoActions({
         if (capabilities.tagOps !== true) return false
         request = { domain: 'tag', kind: action.kind, tag: action.tag }
         break
-      case 'commit':
+      case 'commit': {
         if (capabilities.commitOps !== true) return false
+        const kind = COMMIT_ACTION_META[action.kind].dialogKind
+        if (kind === null) {
+          // The worktree form opens filled in: this commit, with a detached HEAD.
+          if (capabilities.worktreeCreate !== true) return false
+          request = { domain: 'worktree', kind: 'create', repo, commitBased: false, detach: action.sha }
+          break
+        }
         request = {
-          domain: 'commit', kind: COMMIT_ACTION_META[action.kind].dialogKind,
+          domain: 'commit', kind,
           sha: action.sha, shortSha: shortSha(action.sha), current, subject: action.subject,
         }
         break
+      }
       case 'stash':
         if (capabilities.stashOps !== true || action.stash.repo !== repo) return false
         request = { domain: 'stash', kind: action.kind, repo, current, stash: action.stash, detail: getStashDetail(action.stash) }

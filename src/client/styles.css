@@ -2223,6 +2223,173 @@ select.vcs-dialog-input {
   top: var(--vcs-row-height);
 }
 
+/* File view ------------------------------------------------------------------
+   The detail switch reads one node two ways; its panels add no box of their own. */
+.vcs-detail-view {
+  display: inline-flex;
+  flex: none;
+}
+
+.vcs-detail-view-panel {
+  display: contents;
+}
+
+/* The file view has no group rows: the first sticky slot holds the search box. */
+.vcs-browse {
+  --vcs-browse-search-height: 40px;
+}
+
+.vcs-browse-search {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  height: var(--vcs-browse-search-height);
+  padding: 4px 8px;
+  background: var(--dsw-alias-bg-base);
+}
+
+.vcs-browse .vcs-tree-file-head-wrap {
+  top: var(--vcs-browse-search-height);
+}
+
+.vcs-browse-results {
+  position: absolute;
+  z-index: 4;
+  inset-inline: 8px;
+  top: calc(100% - 2px);
+  box-sizing: border-box;
+  max-height: min(360px, 60cqh);
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+.vcs-browse-match {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border-radius: var(--dsw-radius-sm, 8px);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.vcs-browse-match > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vcs-browse-match[data-active],
+.vcs-browse-match:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* A path the version lacks keeps its place, dimmed, until a version has it again. */
+[data-browse-missing] > .vcs-tree-head {
+  opacity: 0.5;
+}
+
+.vcs-browse-count {
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.vcs-browse-note {
+  gap: 8px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.vcs-browse-conflict {
+  color: var(--dsw-alias-state-danger-primary, var(--dsw-alias-file-diff-deleted-marker));
+}
+
+.vcs-file-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* One full-text line: its number, a slot for the change mark, and the code. */
+.vcs-file-line {
+  display: grid;
+  grid-template-columns: 5.5ch 1.5ch minmax(0, 1fr);
+  box-sizing: border-box;
+  min-height: var(--vcs-diff-line-height);
+  line-height: var(--vcs-diff-line-height);
+  white-space: pre;
+}
+
+.vcs-diff-body[data-review-wrap] .vcs-file-line {
+  white-space: pre-wrap;
+}
+
+.vcs-file-line[data-file-line-end] {
+  min-height: 0;
+  height: 0;
+}
+
+.vcs-file-mark {
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+}
+
+button.vcs-file-mark {
+  cursor: pointer;
+}
+
+/* Added or rewritten lines carry the diff's 3px bar; a deletion is a wedge on
+   the boundary above the line that follows it. */
+.vcs-file-line[data-file-changed] > .vcs-file-mark::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: var(--dsw-alias-file-diff-added-marker);
+  content: '';
+}
+
+.vcs-file-line[data-file-deleted] > .vcs-file-mark::after {
+  position: absolute;
+  top: -4px;
+  inset-inline-start: 0;
+  border-block: 4px solid transparent;
+  border-inline-start: 6px solid var(--dsw-alias-file-diff-deleted-marker);
+  content: '';
+}
+
+button.vcs-file-mark:hover::before,
+button.vcs-file-mark:hover::after {
+  filter: brightness(1.2);
+}
+
+.vcs-file-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px 0;
+  font-family: var(--dsw-font-family, inherit);
+  font-size: 12px;
+}
+
 /* The name gives way last: the parent path and a rename's old name shrink
    first, then the name itself ends in an ellipsis. */
 .vcs-tree-file-name {

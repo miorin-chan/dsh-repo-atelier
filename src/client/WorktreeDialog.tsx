@@ -36,11 +36,12 @@ export function WorktreeDialog({
   onCancel, onConfirm, t,
 }: WorktreeDialogProps) {
   const [path, setPath] = useState('')
-  const [mode, setMode] = useState<WorktreeCreateMode>('new')
+  const detach = request.kind === 'create' ? request.detach : undefined
+  const [mode, setMode] = useState<WorktreeCreateMode>(detach === undefined ? 'new' : 'detach')
   const [name, setName] = useState('')
   const [localBranch, setLocalBranch] = useState('')
   const [typedBranch, setTypedBranch] = useState('')
-  const [revision, setRevision] = useState('')
+  const [revision, setRevision] = useState(detach ?? '')
   const modeRef = useRef<HTMLSelectElement | null>(null)
   const { kind, commitBased } = request
   const creating = kind === 'create'

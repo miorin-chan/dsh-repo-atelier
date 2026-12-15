@@ -9,6 +9,8 @@
  */
 
 import { isRowKey } from './detail/tree.js'
+import { EMPTY_BROWSE, sanitizeBrowse } from './detail/browse.js'
+import type { BrowseState } from './detail/browse.js'
 import { CONTEXT_FILES_MAX, CONTEXT_RANGES_MAX, normalizeRanges } from './diff/context.js'
 import type { LineRange } from './diff/context.js'
 import { isActivityEntryKey, isActivityEventKey, isActivityStopKey } from './history/activity-model.js'
@@ -71,6 +73,9 @@ export interface ReadingAnchor {
   offset: number
 }
 
+/** The two readings of one node: what changed, or what the files were. */
+export type DetailView = 'changes' | 'files'
+
 /** What the panel remembers per Session. */
 export interface PanelState {
   /** The selected repository root, or null before one is chosen. */
@@ -101,6 +106,10 @@ export interface PanelState {
   wrap: boolean
   /** Whether open files show their whole text rather than only their changes. */
   wholeFile: boolean
+  /** Which reading the detail shows: the node's changes, or its files. */
+  detailView: DetailView
+  /** The file view's open paths and reading position, kept across nodes of the repository. */
+  browse: BrowseState
   /** Whether staged and unstaged rows merge into one tree. */
   mergeStaging: boolean
   /** Whether the timeline sits beside the changes. */
@@ -157,6 +166,8 @@ export function defaultState(): PanelState {
     split: false,
     wrap: true,
     wholeFile: false,
+    detailView: 'changes',
+    browse: EMPTY_BROWSE,
     mergeStaging: true,
     twoColumns: true,
     sidebarWidth: 320,
@@ -270,6 +281,8 @@ export function sanitizeState(raw: unknown): PanelState {
   state.anchor = anchorOrNull(stored.anchor)
   state.split = stored.split === true
   state.wholeFile = stored.wholeFile === true
+  if (stored.detailView === 'files') state.detailView = 'files'
+  state.browse = sanitizeBrowse(stored.browse)
   // Line wrap, merged staging, and two columns are the defaults; only an explicit `false` turns them off.
   state.wrap = stored.wrap !== false
   state.mergeStaging = stored.mergeStaging !== false

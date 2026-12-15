@@ -582,6 +582,7 @@ function SplitColumns({
             key: at,
             className: `vcs-diff-side-line ${cell === undefined ? 'vcs-diff-empty' : `vcs-diff-${cell.kind}`}`,
             'data-diff-line': splitRowKind(row),
+            'data-diff-new': side === 'right' ? cell?.no : undefined,
             'data-diff-row-seq': seq,
             'data-diff-side': side,
             'data-stage-state': stateAttr,
@@ -1399,6 +1400,7 @@ function TextDiff({
             key: at,
             className: 'vcs-diff-split-line',
             'data-diff-line': splitRowKind(row),
+            'data-diff-new': row.right?.no,
           },
           renderWrappedSplitCell(position, 'left', row.left, seq, highlighted),
           renderWrappedSplitCell(position, 'right', row.right, seq, highlighted))
@@ -1412,6 +1414,7 @@ function TextDiff({
             key: at,
             className: `vcs-diff-line vcs-diff-${row.kind}`,
             'data-diff-line': row.kind,
+            'data-diff-new': row.kind === 'del' ? undefined : row.new,
             'data-diff-row-seq': seq,
             'data-diff-side': 'unified',
             'data-stage-state': stateAttr,

@@ -5,7 +5,8 @@
  * Tagging and creating a branch only add a ref. Checkout is offered unless
  * the commit is already HEAD. Picking, reverting, dropping, merging,
  * rebasing, and resetting move or rewrite the checked-out branch, so they
- * need a named branch. Drop is omitted for multi-parent/root commits or when
+ * need a named branch. Checking out into a new worktree leaves the current
+ * checkout alone and opens the worktree form instead of a commit dialog. Drop is omitted for multi-parent/root commits or when
  * the loaded graph shows the commit is off the current branch; cherry-pick,
  * merge, and rebase are omitted for commits already reachable from HEAD.
  */
@@ -21,6 +22,7 @@ export type CommitAction =
   | 'merge'
   | 'rebase'
   | 'reset'
+  | 'checkout-worktree'
 
 /** The confirmation one history action needs. */
 export type CommitDialogKind =
@@ -45,8 +47,8 @@ export interface CommitActionMeta {
   readonly destructive: boolean
   /** Locale key of the menu label. */
   readonly labelKey: string
-  /** The confirmation dialog the action opens. */
-  readonly dialogKind: CommitDialogKind
+  /** The confirmation dialog the action opens; null when it opens another domain's form. */
+  readonly dialogKind: CommitDialogKind | null
 }
 
 /** Visual group, destructiveness, label key, and dialog kind per commit action. */
@@ -60,6 +62,7 @@ export const COMMIT_ACTION_META: Readonly<Record<CommitAction, CommitActionMeta>
   merge: { group: 2, destructive: false, labelKey: 'commit.merge', dialogKind: 'merge' },
   rebase: { group: 2, destructive: false, labelKey: 'commit.rebase', dialogKind: 'rebase' },
   reset: { group: 2, destructive: true, labelKey: 'commit.reset', dialogKind: 'reset' },
+  'checkout-worktree': { group: 3, destructive: false, labelKey: 'commit.checkoutWorktree', dialogKind: null },
 })
 
 /** Busy labels for the commit actions. */
@@ -95,10 +98,12 @@ export interface CommitActionTarget {
   head: string | null
   /** The commit's relation to the loaded history, when known. */
   relation?: string
+  /** Whether the repository can add a worktree. */
+  worktree?: boolean
 }
 
 /** Actions the menu offers for one commit, in display order. */
-export function commitActions({ commit, currentBranch, head, relation = 'unknown' }: CommitActionTarget): CommitAction[] {
+export function commitActions({ commit, currentBranch, head, relation = 'unknown', worktree = false }: CommitActionTarget): CommitAction[] {
   const actions: CommitAction[] = ['add-tag', 'create-branch']
   const atHead = typeof head === 'string' && head !== '' && commit.sha === head
   if (!atHead) actions.push('checkout')
@@ -118,6 +123,7 @@ export function commitActions({ commit, currentBranch, head, relation = 'unknown
     if (relation !== 'on-branch') actions.push('merge', 'rebase')
     actions.push('reset')
   }
+  if (worktree) actions.push('checkout-worktree')
   return actions
 }
 

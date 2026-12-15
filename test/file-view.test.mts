@@ -1,0 +1,295 @@
+/**
+ * The file view in the fake DOM: lazy listings, opening and closing with the
+ * keyboard, change marks in the full text, dimmed paths a version lacks, and
+ * jump to file.
+ */
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import { EMPTY_BROWSE } from '../lib/client/detail/browse.js'
+import { GIT_CAPABILITIES } from '../lib/vcs/capabilities.js'
+import { loadClientModule, t, textOf, withHarness } from './.helpers/keyboard-harness.mts'
+
+const REV = 'c'.repeat(40)
+const PARENT = 'p'.repeat(40)
+
+const LISTINGS = {
+  '': {
+    kind: 'dir', path: '', total: 4, truncated: false,
+    entries: [
+      { name: 'docs/guide', path: 'docs/guide/', type: 'dir' },
+      { name: 'src', path: 'src/', type: 'dir' },
+      { name: 'README.md', path: 'README.md', type: 'file', size: 6 },
+      { name: 'link', path: 'link', type: 'symlink' },
+    ],
+  },
+  'src/': {
+    kind: 'dir', path: 'src/', total: 3, truncated: false,
+    entries: [
+      { name: 'deep', path: 'src/deep/', type: 'dir' },
+      { name: 'a.js', path: 'src/a.js', type: 'file', size: 20 },
+      { name: 'b.js', path: 'src/b.js', type: 'file', size: 4 },
+    ],
+  },
+  'src/deep/': {
+    kind: 'dir', path: 'src/deep/', total: 1, truncated: false,
+    entries: [{ name: 'x.js', path: 'src/deep/x.js', type: 'file', size: 2 }],
+  },
+}
+
+/** A fake API that records what the view asked for. */
+function fakeApi() {
+  const calls = { tree: [], file: [], diff: [], search: [] }
+  const api = {
+    async tree(_repo, target) {
+      calls.tree.push(target.path)
+      return LISTINGS[target.path] ?? { kind: 'missing', path: target.path }
+    },
+    async treeSearch(_repo, _target, query) {
+      calls.search.push(query)
+      return { matches: ['src/deep/x.js'], scanned: 6, truncated: false }
+    },
+    async file(_repo, target) {
+      calls.file.push(target.path)
+      const text = target.path === 'src/a.js' ? 'one\ntwo\nthree\nfour\nfive\n' : 'x\n'
+      return { kind: 'text', path: target.path, text, lines: text.split('\n').length - 1, oid: 'f'.repeat(40) }
+    },
+    async diff(_repo, target) {
+      calls.diff.push(target.path)
+      // Line 2 was rewritten, and a line after "four" was deleted.
+      return {
+        kind: 'text', path: target.path, before: true, after: true,
+        hunks: [{ oldStart: 1, oldLines: 6, newStart: 1, newLines: 5, lines: [' one', '-zwei', '+two', ' three', ' four', '-gone', ' five'] }],
+      }
+    },
+  }
+  return { api, calls }
+}
+
+/** Mount a file view whose browse state lives in the test. */
+async function mountFileView(harness, { browse = EMPTY_BROWSE, api } = {}) {
+  const { FileView, clearListingCache } = await loadClientModule('src/client/detail/FileView.tsx', harness)
+  clearListingCache()
+  const state = { browse, shown: [], left: 0 }
+  const control = { current: null }
+  const render = () => harness.mount(harness.react.createElement(FileView, {
+    api, repo: '/repo', version: { scope: 'commit', rev: REV }, node: REV, parent: PARENT,
+    changeSource: { cache: new Map(), revision: 0, worktreeRevision: undefined },
+    changes: [{ path: 'src/a.js', status: 'M', added: 1, deleted: 2 }],
+    diffTargets: entry => [{ scope: 'commit', path: entry.path, rev: REV }],
+    browse: state.browse,
+    onBrowse(next) { state.browse = next; render() },
+    onAnchor() {},
+    wrap: true, control,
+    onLeave() { state.left += 1 },
+    onShowChange(path, line) { state.shown.push([path, line]) },
+    t, locale: 'en-US',
+  }))
+  render()
+  await harness.settle()
+  return { state, control, render }
+}
+
+const row = (harness, path) => harness.document.body.querySelector(`[data-browse-path="${path}"]`)
+
+test('FileView reads one directory at a time and marks the lines the node changed', async () => {
+  await withHarness(async harness => {
+    const { api, calls } = fakeApi()
+    const { state } = await mountFileView(harness, {
+      api, browse: { ...EMPTY_BROWSE, files: ['gone.txt'] },
+    })
+
+    // Only the root is read; a folded chain is one row, and src counts its change.
+    assert.deepEqual(calls.tree, [''])
+    const paths = harness.document.body.querySelectorAll('[data-browse-path]').map(element => element.getAttribute('data-browse-path'))
+    assert.deepEqual(paths, ['docs/guide/', 'src/', 'README.md', 'gone.txt', 'link'])
+    assert.match(textOf(row(harness, 'src/')), /• 1/u)
+    assert.match(textOf(row(harness, 'docs/guide/')), /docs\/guide/u)
+
+    // A kept path this version lacks is a dimmed row that reads nothing.
+    const ghost = row(harness, 'gone.txt')
+    assert.match(textOf(ghost), /browse\.notInVersion/u)
+    assert.ok(ghost.parentElement.parentElement.parentElement.attributes.has('data-browse-missing'))
+    harness.keyDown(ghost, 'Enter')
+    assert.deepEqual(state.browse.files, ['gone.txt'], 'Enter on a missing row opens nothing')
+    assert.deepEqual(calls.file, [])
+
+    // → opens a directory, which reads its listing.
+    harness.keyDown(row(harness, 'src/'), 'ArrowRight')
+    await harness.settle()
+    assert.deepEqual(state.browse.dirs, ['src/'])
+    assert.deepEqual(calls.tree, ['', 'src/'])
+    assert.match(textOf(row(harness, 'src/a.js')), /M/u)
+
+    // Enter opens a file: its text, with the rewritten line and the deletion marked.
+    harness.keyDown(row(harness, 'src/a.js'), 'Enter')
+    await harness.settle()
+    assert.deepEqual(state.browse.files, ['gone.txt', 'src/a.js'])
+    assert.deepEqual(calls.file, ['src/a.js'])
+    assert.deepEqual(calls.diff, ['src/a.js'])
+    const lines = harness.document.body.querySelectorAll('[data-file-line]')
+    assert.equal(lines.length, 5)
+    const marked = name => lines.filter(line => line.attributes.has(name)).map(line => String(line.getAttribute('data-file-line')))
+    assert.deepEqual(marked('data-file-changed'), ['2'])
+    assert.deepEqual(marked('data-file-deleted'), ['5'])
+
+    // A mark leads back to the change view at its line.
+    harness.mouseClick(lines[1].querySelector('.vcs-file-mark'))
+    assert.deepEqual(state.shown, [['src/a.js', 2]])
+
+    // ← closes the open file, then a second ← moves to its directory, and a
+    // third closes that directory without leaving the tree.
+    harness.keyDown(row(harness, 'src/a.js'), 'ArrowLeft')
+    assert.deepEqual(state.browse.files, ['gone.txt'])
+    harness.keyDown(row(harness, 'src/a.js'), 'ArrowLeft')
+    assert.equal(state.browse.cursor, 'src/')
+    harness.keyDown(row(harness, 'src/'), 'ArrowLeft')
+    assert.deepEqual(state.browse.dirs, [])
+    assert.equal(state.left, 0)
+
+    // A symbolic link is a row with no card.
+    harness.keyDown(row(harness, 'link'), 'Enter')
+    assert.ok(!state.browse.files.includes('link'))
+  })
+})
+
+test('FileView opens a folded chain as every directory it passes through', async () => {
+  await withHarness(async harness => {
+    const { api } = fakeApi()
+    const { state } = await mountFileView(harness, { api })
+    harness.keyDown(row(harness, 'docs/guide/'), 'Enter')
+    assert.deepEqual(state.browse.dirs, ['docs/', 'docs/guide/'])
+    harness.keyDown(row(harness, 'docs/guide/'), 'Enter')
+    assert.deepEqual(state.browse.dirs, [], 'closing the chain closes every directory in it')
+  })
+})
+
+test('FileView jumps to a found path, and Escape clears the box before it returns to the tree', async () => {
+  await withHarness(async harness => {
+    const { api, calls } = fakeApi()
+    const { state } = await mountFileView(harness, { api })
+    const input = harness.document.body.querySelector('[role="search"]').querySelector('input') ?? null
+    const box = input ?? harness.document.body.querySelectorAll('[data-browse-path]')[0]
+
+    // `/` from the tree focuses the box.
+    harness.keyDown(row(harness, 'src/'), '/')
+    assert.equal(harness.document.activeElement?.tagName, 'INPUT')
+    const field = harness.document.activeElement
+
+    // Rejected: a query of spaces asks nothing.
+    field.props.onChange({ currentTarget: { value: '   ' } })
+    await new Promise(resolve => { setTimeout(resolve, 200) })
+    await harness.settle()
+    assert.deepEqual(calls.search, [])
+
+    field.props.onChange({ currentTarget: { value: 'x.js' } })
+    await new Promise(resolve => { setTimeout(resolve, 200) })
+    await harness.settle()
+    assert.deepEqual(calls.search, ['x.js'])
+    const match = harness.document.body.querySelector('[data-browse-match="src/deep/x.js"]')
+    assert.ok(match !== null)
+    assert.equal(String(match.getAttribute('aria-selected')), 'true')
+
+    // Escape with text clears it and stays in the box.
+    const cleared = harness.keyDown(field, 'Escape')
+    assert.ok(cleared.prevented)
+    assert.equal(harness.document.activeElement, field)
+    field.props.onChange({ currentTarget: { value: 'x.js' } })
+    await new Promise(resolve => { setTimeout(resolve, 200) })
+    await harness.settle()
+
+    // Enter opens the match's directories and the file, with the cursor on it.
+    harness.keyDown(field, 'Enter')
+    await harness.settle()
+    assert.deepEqual(state.browse.dirs, ['src/', 'src/deep/'])
+    assert.deepEqual(state.browse.files, ['src/deep/x.js'])
+    assert.equal(state.browse.cursor, 'src/deep/x.js')
+    assert.deepEqual(calls.tree, ['', 'src/', 'src/deep/'])
+    assert.equal(harness.document.activeElement, row(harness, 'src/deep/x.js'))
+
+    // Escape in an empty box returns to the cursor row.
+    harness.document.activeElement = field
+    harness.keyDown(field, 'Escape')
+    assert.equal(harness.document.activeElement, row(harness, 'src/deep/x.js'))
+    assert.ok(box !== null)
+  })
+})
+
+test('f switches the detail between changes and files, keeping the file under the cursor', async () => {
+  const head = 'a'.repeat(40)
+  const reads = { tree: [], file: [] }
+  const json = body => ({ ok: true, status: 200, async json() { return body } })
+  const fetchImpl = async url => {
+    const query = new URL(url, 'http://127.0.0.1')
+    switch (query.pathname) {
+      case '/api/vcs.repositories':
+        return json({ cwd: '/repo', truncated: false, repositories: [{ path: '/repo', name: 'repo', enclosing: true, vcs: 'git', capabilities: GIT_CAPABILITIES }] })
+      case '/api/vcs.status':
+        return json({
+          repo: { path: '/repo', name: 'repo' }, vcs: 'git', capabilities: GIT_CAPABILITIES, defaultNode: 'worktree',
+          branch: { name: 'main', oid: head, detached: false, unborn: false, upstream: null, ahead: 0, behind: 0 },
+          groups: { staged: [], unstaged: [{ path: 'README.md', status: 'M', added: 1, deleted: 1 }, { path: 'src/a.js', status: 'M', added: 1, deleted: 1 }], untracked: [] },
+          total: 2, truncated: false,
+        })
+      case '/api/vcs.log':
+        return json({ truncated: false, nextSkip: null, commits: [{ sha: head, parents: [], refs: [{ name: 'main', kind: 'branch', current: true }], author: 'Ada', authorTime: 1_700_000_000_000, subject: 'root' }] })
+      case '/api/vcs.tree':
+        reads.tree.push([query.searchParams.get('scope'), query.searchParams.get('path')])
+        return json(LISTINGS[query.searchParams.get('path') ?? ''] ?? { kind: 'missing', path: query.searchParams.get('path') })
+      case '/api/vcs.file': {
+        reads.file.push([query.searchParams.get('scope'), query.searchParams.get('path')])
+        return json({ kind: 'text', path: query.searchParams.get('path'), text: 'one\ntwo\n', lines: 2, oid: 'f'.repeat(40) })
+      }
+      default:
+        return json({
+          kind: 'text', path: query.searchParams.get('path') ?? 'src/a.js', before: true, after: true,
+          hunks: [{ oldStart: 1, oldLines: 2, newStart: 1, newLines: 2, lines: [' one', '-zwei', '+two'] }],
+        })
+    }
+  }
+
+  await withHarness({ width: 1000 }, async harness => {
+    globalThis.fetch = fetchImpl
+    const { VcsView } = await loadClientModule('src/client/VcsView.tsx', harness)
+    harness.mount(harness.react.createElement(VcsView, { sessionId: 'session-browse', t, locale: 'en-US', focusRequest: 1 }))
+    await harness.settle()
+    await harness.settle()
+
+    const filesTab = () => harness.document.body.querySelector('[id="vcs-detail-view-files"]')
+    assert.ok(filesTab() !== null, 'the detail offers the file view')
+    assert.equal(String(filesTab().getAttribute('aria-selected')), 'false')
+    assert.deepEqual(reads.tree, [], 'the change view reads no tree')
+
+    // `f` on a changed file opens the file view at that file, read from disk:
+    // the cursor's file, not the first row on screen.
+    const changeHead = harness.document.body.querySelectorAll('.vcs-tree-file-head').find(element => /a\.js/u.test(textOf(element)))
+    assert.ok(changeHead !== undefined)
+    harness.mouseClick(changeHead)
+    await harness.settle()
+    harness.mouseClick(changeHead)
+    await harness.settle()
+    harness.keyDown(changeHead, 'f')
+    await harness.settle()
+    await harness.settle()
+    assert.equal(String(filesTab().getAttribute('aria-selected')), 'true')
+    assert.deepEqual(reads.tree, [['worktree', ''], ['worktree', 'src/']])
+    const fileRow = row(harness, 'src/a.js')
+    assert.ok(fileRow !== null)
+    assert.deepEqual(reads.file, [['worktree', 'src/a.js']])
+    assert.equal(harness.document.body.querySelectorAll('[data-file-line]').length, 2)
+
+    // Rejected: `f` typed into the search box is text, not a switch.
+    const input = harness.document.body.querySelector('[role="search"]').querySelector('input')
+    harness.keyDown(input, 'f')
+    assert.ok(harness.document.body.querySelector('.vcs-browse') !== null)
+
+    // `f` again returns to the change view with the same file open.
+    harness.keyDown(row(harness, 'src/a.js'), 'f')
+    await harness.settle()
+    assert.equal(harness.document.body.querySelector('.vcs-browse'), null)
+    assert.equal(String(filesTab().getAttribute('aria-selected')), 'false')
+    const section = harness.document.body.querySelectorAll('.vcs-tree-file').find(element => /a\.js/u.test(textOf(element)))
+    assert.equal(String(section.getAttribute('data-open')), 'true')
+  })
+})

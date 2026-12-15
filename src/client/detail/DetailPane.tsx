@@ -26,16 +26,24 @@ import {
 } from '../ui.jsx'
 import type { RefActivation, RefView } from '../ui.jsx'
 import { MetaSkeleton, TreeSkeleton } from '../skeleton.jsx'
+import { isEditableTarget, unmodified } from '../keys.js'
+import { SegmentedControl } from '../primitives.js'
 import { buildNodeRows, summarizeEntries } from './tree.js'
 import type { DirRow, GroupRow, NavRow, UntrackedChild } from './tree.js'
 import {
-  SPLIT_MIN_WIDTH, allFileFolds, budgetFolds, commitSummary, comparisonBase,
+  SPLIT_MIN_WIDTH, allFileFolds, budgetFolds, commitSummary, comparisonBase, diffTargets,
   expandedFileFolds, hasUnfoldedFile, mergedWorktreeGroups, rememberLru, revisionGroups, streamSections, worktreeGroups,
 } from './detail.js'
 import { ChangeTree } from './ChangeTree.jsx'
+import { FileView } from './FileView.jsx'
+import type { FileViewControl } from './FileView.jsx'
+import type { FileVersion } from './FileText.jsx'
+import { parentDir, revealPath } from './browse.js'
+import type { BrowseAnchor, BrowseState } from './browse.js'
+import type { FileEntry } from './tree.js'
 import { DisplayMenu } from './DisplayMenu.jsx'
 import type { BulkFoldMode, ChangeStage, ChangeTreeControl, DiffFetchResult, RowExpansion } from './ChangeTree.js'
-import type { ReadingAnchor } from '../state.js'
+import type { DetailView, ReadingAnchor } from '../state.js'
 import type { LineRange } from '../diff/context.js'
 
 /* The arrow turns back on itself: a U-turn, not a corner with a stub. */
@@ -338,6 +346,15 @@ export interface DetailPaneProps {
   wrap: boolean
   onToggleSplit: (split: boolean) => void
   onToggleWrap: (wrap: boolean) => void
+  /** Which reading the detail shows; absent where the panel offers only changes. */
+  detailView?: DetailView
+  /** Switch readings, with where the change view should open. */
+  onSetDetailView?: (view: DetailView, changes?: { anchor: ReadingAnchor | null, folds?: Record<string, boolean> }) => void
+  /** The file view's open paths and reading position. */
+  browse?: BrowseState
+  onBrowse?: (next: BrowseState) => void
+  /** Record the file view's reading line as the scroll moves it. */
+  onBrowseAnchor?: (anchor: BrowseAnchor | null) => void
   mergeStaging?: boolean
   onToggleStageLayout?: (mergeStaging: boolean, anchor: ReadingAnchor | null, folds: Record<string, boolean>) => void
   singleColumn: boolean
@@ -375,11 +392,15 @@ export interface DetailPaneProps {
  * Render the detail of one node. The parent keys this component by node, so
  * every node starts with fresh local state.
  */
+/** The anchor sink where the panel keeps no file-view position. */
+const NO_ANCHOR = (): void => {}
+
 export function DetailPane({
   api, repo, node, summary, stashEntry, status, statusState, statusError,
   dirChildren, loadingDirs, dirs, collapsed, onToggleDir,
   folds, onToggleFold, onSetFolds, context, onSetContext, split, wrap, onToggleSplit, onToggleWrap,
   wholeFile = false, onToggleWholeFile, wholeFiles, onSetFileWhole, mergeStaging = true, onToggleStageLayout,
+  detailView = 'changes', onSetDetailView, browse, onBrowse, onBrowseAnchor,
   singleColumn, onBack, onLeaveNav, onSelectCommit, isLoaded, onMissing, onSettled,
   revision, backgroundDiffRevision, cache, detailCache, initialAnchor, onReading, control, capabilities, onRefActions,
   onStashActions, onSaveStash, onStage, stageDisabled, t, locale,
@@ -405,6 +426,8 @@ export function DetailPane({
   const [width, setWidth] = useState(0)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const treeControl = useRef<ChangeTreeControl | null>(null)
+  const fileControl = useRef<FileViewControl | null>(null)
+  const [revealLine, setRevealLine] = useState<{ key: string, line: number } | null>(null)
 
   useEffect(() => {
     if (isWorktree) return undefined
@@ -536,6 +559,90 @@ export function DetailPane({
     onToggleStageLayout?.(!merged, nextAnchor, nextFolds)
   }
 
+  // The file view reads the version the node is: the checkout on disk, a
+  // stash's saved tree, or a commit's tree; its marks come from the node's changes.
+  const canBrowse = capabilities?.browse === true && onSetDetailView !== undefined && browse !== undefined && onBrowse !== undefined
+  const view: DetailView = canBrowse ? detailView : 'changes'
+  const browseNode = isWorktree ? node : (commit?.sha ?? node)
+  const browseParent = isWorktree || selectedStash !== null ? null : (commit?.parents?.[0] ?? summary?.parents?.[0] ?? null)
+  const version = useMemo<FileVersion>(() => (isWorktree ? { scope: 'worktree', rev: null }
+    : selectedStash !== null ? { scope: 'stash', rev: selectedStash } : { scope: 'commit', rev: browseNode }), [browseNode, isWorktree, selectedStash])
+  const browseChanges = useMemo<readonly FileEntry[]>(
+    () => (isWorktree ? (mergedGroups[0]?.entries ?? sourceGroups.flatMap(group => group.entries)) : (sourceGroups[0]?.entries ?? [])),
+    [isWorktree, mergedGroups, sourceGroups],
+  )
+  const browseTargets = useCallback(
+    (entry: FileEntry) => (isWorktree ? diffTargets('merged', entry, null) : diffTargets(sourceGroups[0]?.id ?? 'commit', entry, rev)),
+    [isWorktree, rev, sourceGroups],
+  )
+
+  const changeSource = useMemo(
+    () => ({ cache, revision, worktreeRevision: isWorktree ? backgroundDiffRevision : undefined }),
+    [backgroundDiffRevision, cache, isWorktree, revision],
+  )
+
+  /** Open the file view at the path and line the change view was reading. */
+  const toFiles = (reading: { path: string, line: number | null } | null) => {
+    if (!canBrowse) return
+    let next = browse
+    if (reading !== null && reading.path !== '') {
+      // A file this node deleted is not in its version: the cursor lands on its directory.
+      const deleted = browseChanges.find(entry => entry.path === reading.path)?.status === 'D'
+      const path = deleted ? parentDir(reading.path) : reading.path
+      if (path !== '') next = revealPath(browse, path, !path.endsWith('/'))
+      if (!deleted && !path.endsWith('/') && reading.line !== null) {
+        next = { ...next, anchor: { path, line: reading.line, node: browseNode, parent: browseParent } }
+      }
+    }
+    onBrowse(next)
+    onSetDetailView('files')
+  }
+
+  /** Open the change view at the file and line the file view was reading. */
+  const toChanges = (reading: { path: string, line: number | null } | null) => {
+    if (!canBrowse) return
+    const matches = reading === null ? [] : allSections.filter(section => section.entry.path === reading.path)
+    const section = matches.find(section => section.group !== 'staged') ?? matches[0]
+    if (reading === null) {
+      setRevealLine(null)
+      onSetDetailView('changes')
+    } else if (section !== undefined) {
+      setRevealLine(reading.line === null ? null : { key: section.key, line: reading.line })
+      onSetDetailView('changes', { anchor: { key: section.key, offset: 0 }, folds: { ...folds, [section.key]: false } })
+    } else {
+      // An unchanged file is not in the change view; its nearest directory there is.
+      const dir = rows.filter(row => row.kind === 'dir' && reading.path.startsWith(row.path)).at(-1)
+      setRevealLine(null)
+      onSetDetailView('changes', { anchor: dir === undefined ? null : { key: dir.key, offset: 0 } })
+    }
+  }
+
+  /** Switch readings, keeping the path and line under the cursor. */
+  const switchView = () => {
+    if (view === 'changes') toFiles(treeControl.current?.readingLine() ?? null)
+    else toChanges(fileControl.current?.readingLine() ?? null)
+  }
+  // A switch by key keeps the keyboard in the detail: the new view's cursor row takes focus.
+  const focusAfterSwitch = useRef(false)
+  useLayoutEffect(() => {
+    if (!focusAfterSwitch.current) return
+    focusAfterSwitch.current = false
+    if (view === 'files') fileControl.current?.focusReading()
+    else treeControl.current?.focusReading()
+  }, [view])
+
+  const switchRef = useRef(switchView)
+  switchRef.current = switchView
+  const viewRef = useRef(view)
+  viewRef.current = view
+  const canBrowseRef = useRef(canBrowse)
+  canBrowseRef.current = canBrowse
+
+  /** The view key: `f`, outside text input. */
+  const isViewKey = (event: ReactKeyboardEvent<HTMLElement>) => (
+    canBrowseRef.current && event.key === 'f' && unmodified(event) && !event.shiftKey && !event.defaultPrevented && !isEditableTarget(event.target)
+  )
+
   const settled = isWorktree
     ? status !== null || statusState === 'error'
     : reading.detail !== null || reading.status === 'error'
@@ -543,13 +650,20 @@ export function DetailPane({
   useLayoutEffect(() => {
     control.current = {
       focusNav() {
-        return treeControl.current?.focusReading() === true
+        return viewRef.current === 'files' ? fileControl.current?.focusReading() === true : treeControl.current?.focusReading() === true
       },
       restoreFocus() {
-        return treeControl.current?.restoreFocus() === true
+        return viewRef.current === 'files' ? fileControl.current?.restoreFocus() === true : treeControl.current?.restoreFocus() === true
       },
       handleKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
-        return treeControl.current?.handleKeyDown(event) === true
+        if (isViewKey(event)) {
+          event.preventDefault()
+          switchRef.current()
+          return true
+        }
+        return viewRef.current === 'files'
+          ? fileControl.current?.handleKeyDown(event) === true
+          : treeControl.current?.handleKeyDown(event) === true
       },
       isSettled() {
         return settled
@@ -635,7 +749,16 @@ export function DetailPane({
           : t('commit.baseParent', { sha: shortSha(base.parent!) })
 
   return (
-    <div className="vcs-detail" ref={rootRef}>
+    <div
+      className="vcs-detail"
+      ref={rootRef}
+      onKeyDown={event => {
+        if (!isViewKey(event)) return
+        event.preventDefault()
+        focusAfterSwitch.current = true
+        switchView()
+      }}
+    >
       <div className="vcs-detail-toolbar" data-stage-tools={stageHistory !== undefined ? '' : undefined}>
         {singleColumn ? <IconButton label={t('detail.back')} onClick={onBack}><BackIcon /></IconButton> : null}
         {toolbarStart}
@@ -709,6 +832,42 @@ export function DetailPane({
             ))}
           </span>
         ) : null}
+        {canBrowse ? (
+          <span className="vcs-detail-view" title={t('detail.viewHint')}>
+            <SegmentedControl<DetailView>
+              id="vcs-detail-view"
+              value={view}
+              label={t('detail.view')}
+              options={[
+                { value: 'changes', label: t('detail.viewChanges') },
+                { value: 'files', label: t('detail.viewFiles') },
+              ]}
+              onChange={next => { if (next !== view) switchView() }}
+            />
+          </span>
+        ) : null}
+        {view === 'files' ? (
+          <span className="vcs-diff-tools">
+            <IconButton
+              label={t('tree.collapseAll')}
+              title={t(browse!.files.length === 0 ? 'browse.collapseNone' : 'browse.collapseHint')}
+              ariaDisabled={browse!.files.length === 0}
+              onClick={() => { if (browse!.files.length > 0) fileControl.current?.collapseFiles() }}
+              className="vcs-diff-tool"
+            >
+              <FoldIcon expanded />
+            </IconButton>
+            <IconButton
+              label={t('diff.wrapAria')}
+              pressed={wrap}
+              title={wrap ? t('diff.unwrap') : t('diff.wrap')}
+              onClick={() => { onToggleWrap(!wrap) }}
+              className="vcs-diff-tool"
+            >
+              {wrap ? <WrapIcon /> : <NowrapIcon />}
+            </IconButton>
+          </span>
+        ) : (
         <span className="vcs-diff-tools">
           {canMergeStaging && onToggleStageLayout !== undefined && !compactTools ? (
             <IconButton
@@ -781,10 +940,36 @@ export function DetailPane({
             </>
           )}
         </span>
+        )}
       </div>
       {stageHistory !== undefined && (summaryCounts?.untracked ?? 0) > 0 ? (
         <div className="vcs-detail-stat vcs-detail-stat-narrow">{worktreeStat}</div>
       ) : null}
+      {view === 'files' ? (
+        <div className="vcs-detail-view-panel" role="tabpanel" id="vcs-detail-view-files-panel" aria-labelledby="vcs-detail-view-files">
+          <FileView
+            api={api}
+            repo={repo}
+            version={version}
+            node={browseNode}
+            parent={browseParent}
+            changeSource={changeSource}
+            changes={browseChanges}
+            diffTargets={browseTargets}
+            browse={browse!}
+            onBrowse={onBrowse!}
+            onAnchor={onBrowseAnchor ?? NO_ANCHOR}
+            wrap={wrap}
+            before={before}
+            control={fileControl}
+            onLeave={onLeaveNav}
+            onShowChange={(path, line) => { toChanges({ path, line }) }}
+            t={t}
+            locale={locale}
+          />
+        </div>
+      ) : (
+      <div className="vcs-detail-view-panel" role={canBrowse ? 'tabpanel' : undefined} id={canBrowse ? 'vcs-detail-view-changes-panel' : undefined} aria-labelledby={canBrowse ? 'vcs-detail-view-changes' : undefined}>
       <ChangeTree
         key={merged ? 'merged' : 'separate'}
         api={api}
@@ -816,9 +1001,12 @@ export function DetailPane({
         stageDisabled={stageDisabled}
         onInteractionChange={onInteractionChange}
         before={before}
+        revealLine={revealLine}
         t={t}
         locale={locale}
       />
+      </div>
+      )}
     </div>
   )
 }

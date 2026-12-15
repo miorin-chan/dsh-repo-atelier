@@ -74,6 +74,12 @@ The DeepSeek Harness interface is shown in Chinese.
   Gap rows between hunks reveal unchanged lines 20 at a time or all at once, and each node keeps what you expanded.
   **Whole file** in the toolbar, or the button on a file's header, reads files in full with changes marked in place;
   in a narrow pane the display switches gather in a **Display** menu.
+- **Files at a version.** **Changes / Files** in the detail toolbar (`f`) shows the whole repository tree
+  of the selected commit, stash, or working tree.
+  Open any file to read it in full, with changed lines marked; folders show how many changes they hold.
+  **Jump to file** (`/`) searches every path of that version.
+  The open folders and files stay as you move along the timeline, so you can follow one file through history;
+  a path the version lacks shows as **Not in this version**.
 - **Git & Jujutsu native.** Shows staged and unstaged groups (untracked items marked `U`,
   new additions `A`) and ahead/behind in Git.
   The visible panel follows local Git changes and updates status and history independently.
@@ -155,6 +161,7 @@ The DeepSeek Harness interface is shown in Chinese.
 - **Commit actions.** Right-click a commit row (or focus it and press `Shift+F10`) for Add Tag,
   Create Branch (with an option to check it out immediately), Checkout, Cherry Pick, Revert, Drop,
   Merge into current branch, Rebase current branch on this Commit, and Reset current branch to this Commit.
+  In Git, **Check Out in New Worktree…** opens the worktree form with the commit as a detached HEAD.
   Every history write opens a dialog that names the commit and what will change;
   a conflict aborts the operation and restores the branch.
   Actions known from loaded history to be inapplicable on or off the current branch are pruned automatically,
@@ -191,6 +198,7 @@ The DeepSeek Harness interface is shown in Chinese.
 | Right-click / `Shift+F10` | Right-click or activate a branch, remote-branch, tag, or stash badge for its actions; press `Shift+F10` on the branch control for branch actions, on a commit row for commit actions, or on a stash row for stash actions |
 | `Enter`, `Esc` | Confirm or cancel a branch, remote-branch, tag, commit, or stash action dialog |
 | `[` / `]` | Move to the previous / next tree row, skipping hunk headers |
+| `f`, `/` | Switch the detail between changes and files, keeping the file and line under the cursor; in files, focus **Jump to file** (`Esc` clears it, then returns to the tree) |
 | `T`, `/` | Tile the repositories or return to the timeline; search the open overview (both commands can be bound in **Settings → Shortcuts**) |
 | `Space`, `o` | In **All repositories**, expand or fold the burst or shared change under the cursor; open the selected row in its repository |
 | `1`–`7`, `n`, `Esc` | While tiled, step to the next pointer of a state (`Shift` steps back), continue with `n`; `Esc` clears the step, then returns to the timeline |

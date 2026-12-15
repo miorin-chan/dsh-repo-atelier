@@ -127,6 +127,17 @@ export function diffTargets(group: string, entry: FileEntry, rev: string | null)
   })
 }
 
+/** Comparison answers the change and file views keep for one panel. */
+export const DIFF_CACHE_LIMIT = 300
+
+/**
+ * The key one comparison answer is kept under. A working tree's answers also
+ * carry the background revision they were read at, so a save reads them again.
+ */
+export function diffCacheKey(repo: string, target: DiffTarget, revision: number, worktreeRevision: number | undefined): string {
+  return JSON.stringify([repo, JSON.stringify([target.scope, target.path, target.oldPath, target.rev]), revision, worktreeRevision])
+}
+
 /** File groups of one commit. */
 export function revisionGroups(kind: 'commit' | 'stash', files: readonly FileEntry[]): FileGroup[] {
   return files.length === 0 ? [] : [{ id: kind, entries: files, header: false }]

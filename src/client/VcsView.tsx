@@ -23,7 +23,9 @@ import {
   expandActivity, loadState, nodePatch, resolveOverviewDefault, resolveTimelineScope, saveState,
   SIDEBAR_MAX, SIDEBAR_MIN, WORKING_COPY, WORKTREE, worktreeNode, worktreePath,
 } from './state.js'
-import type { PanelState, ReadingAnchor } from './state.js'
+import type { DetailView, PanelState, ReadingAnchor } from './state.js'
+import { EMPTY_BROWSE } from './detail/browse.js'
+import type { BrowseAnchor, BrowseState } from './detail/browse.js'
 import { withContext } from './diff/context.js'
 import type { LineRange } from './diff/context.js'
 import type { DirRow, GroupRow, UntrackedChild } from './detail/tree.js'
@@ -166,7 +168,7 @@ interface Revisions {
 }
 
 /** The selection and detail reading position remembered during a repository switch. */
-type PerRepoSelection = Pick<PanelState, 'node' | 'nodeChosen' | 'worktrees' | 'dirs' | 'collapsed' | 'ref' | 'anchor' | 'folds' | 'context' | 'wholeFiles'> & {
+type PerRepoSelection = Pick<PanelState, 'node' | 'nodeChosen' | 'worktrees' | 'dirs' | 'collapsed' | 'ref' | 'anchor' | 'folds' | 'context' | 'wholeFiles' | 'browse'> & {
   historyLength: number
 }
 
@@ -305,6 +307,8 @@ export function VcsView({
   stateRef.current = state
   // Live reading positions: written on every scroll, persisted lazily.
   const anchorRef = useRef<ReadingAnchor | null>(state.anchor)
+  // The file view's reading line follows the scroll like the change view's anchor.
+  const browseAnchorRef = useRef<BrowseAnchor | null>(state.browse.anchor)
   const timelineScrollRef = useRef(state.timelineScroll)
   const activityScrollRef = useRef(state.activityScroll)
   const [activityScrollRequest, setActivityScrollRequest] = useState(0)
@@ -527,6 +531,7 @@ export function VcsView({
   const persisted = useCallback(() => ({
     ...stateRef.current,
     anchor: anchorRef.current,
+    browse: { ...stateRef.current.browse, anchor: browseAnchorRef.current },
     timelineScroll: timelineScrollRef.current,
     activityScroll: activityScrollRef.current,
   }), [])
@@ -805,6 +810,7 @@ export function VcsView({
         folds: current.folds,
         context: current.context,
         wholeFiles: current.wholeFiles,
+        browse: { ...current.browse, anchor: browseAnchorRef.current },
         historyLength: resume?.repo === current.repo && resume.ref === current.ref ? resume.length : loadedHistoryLength.current,
       })
     }
@@ -820,6 +826,9 @@ export function VcsView({
     clearRepoReadState()
     if (!current.tiled) setNotice(null, nextRepo)
     anchorRef.current = reading?.anchor ?? null
+    // The file view's paths belong to the repository, whichever node opens.
+    const browse = saved?.browse ?? EMPTY_BROWSE
+    browseAnchorRef.current = browse.anchor
     timelineScrollRef.current = node === undefined && nextRepo !== null ? repositoryScrollRef.current.get(nextRepo) ?? 0 : 0
     update({
       repo: nextRepo,
@@ -832,6 +841,7 @@ export function VcsView({
       context: reading?.context ?? {},
       wholeFiles: reading?.wholeFiles ?? {},
       anchor: anchorRef.current,
+      browse,
       ref,
     })
   }, [clearRepoReadState, selectDiscoveredWorktrees, setNotice, update])
@@ -1456,6 +1466,7 @@ export function VcsView({
     sessionRef.current = sessionId
     const restored = loadState(sessionId)
     anchorRef.current = restored.anchor
+    browseAnchorRef.current = restored.browse.anchor
     timelineScrollRef.current = restored.timelineScroll
     activityScrollRef.current = restored.activityScroll
     activityScrollOnReturn.current = false
@@ -2002,6 +2013,32 @@ export function VcsView({
     anchorRef.current = anchor
     persistSoon()
   }, [persistSoon])
+
+  const onBrowseAnchor = useCallback((anchor: BrowseAnchor | null) => {
+    browseAnchorRef.current = anchor
+    persistSoon()
+  }, [persistSoon])
+
+  const onBrowse = useCallback((browse: BrowseState) => {
+    browseAnchorRef.current = browse.anchor
+    update({ browse })
+  }, [update])
+
+  /** Switch readings; the change view opens where the file view was. */
+  const setDetailView = useCallback((detailView: DetailView, changes?: { anchor: ReadingAnchor | null, folds?: Record<string, boolean> }) => {
+    if (changes === undefined) {
+      update({ detailView })
+      return
+    }
+    anchorRef.current = changes.anchor
+    update({ detailView, anchor: changes.anchor, ...changes.folds === undefined ? {} : { folds: changes.folds } })
+  }, [update])
+
+  // A node opens the file view at the live reading line, not the one last stored.
+  const detailBrowse = useMemo(
+    () => ({ ...state.browse, anchor: browseAnchorRef.current }),
+    [state.browse, state.node], // eslint-disable-line react-hooks/exhaustive-deps
+  )
 
   /** Load the next history page. */
   const loadMore = useCallback(async () => {
@@ -2598,6 +2635,11 @@ export function VcsView({
                     wrap={state.wrap}
                     onToggleSplit={split => { update({ split }) }}
                     onToggleWrap={wrap => { update({ wrap }) }}
+                    detailView={state.detailView}
+                    onSetDetailView={setDetailView}
+                    browse={detailBrowse}
+                    onBrowse={onBrowse}
+                    onBrowseAnchor={onBrowseAnchor}
                     mergeStaging={state.mergeStaging}
                     onToggleStageLayout={(mergeStaging, anchor, folds) => {
                       anchorRef.current = anchor
@@ -2680,7 +2722,7 @@ export function VcsView({
         />
       ) : actions.dialog.domain === 'worktree' ? (
         <WorktreeDialog
-          key={`${actions.dialog.repo}:${actions.dialog.kind}`}
+          key={`${actions.dialog.repo}:${actions.dialog.kind}:${actions.dialog.kind === 'create' ? actions.dialog.detach ?? '' : ''}`}
           {...dialogCommon}
           request={actions.dialog}
           branches={branches.list.filter(branch => !branch.current && !branch.occupied

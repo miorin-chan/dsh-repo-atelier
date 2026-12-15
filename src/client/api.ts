@@ -14,6 +14,7 @@ import type { SyncMode } from './sync.js'
 import type { ActivityAnswer, ActivityRequest } from '../lib/activity.js'
 import type { CommitFile } from '../lib/commit.js'
 import type { ContentTarget, FileContent } from '../lib/content.js'
+import type { TreeEntry, TreeListing, TreeSearchAnswer, TreeTarget } from '../lib/tree.js'
 import type { DiffHunk } from '../lib/diff.js'
 import type { FetchAnswer } from '../lib/fetch-schedule.js'
 import type { CommitNode as HistoryCommit, VcsRef } from '../lib/log.js'
@@ -253,6 +254,7 @@ export interface TextComparison {
 }
 
 export type { ContentTarget, FileContent }
+export type { TreeEntry, TreeListing, TreeSearchAnswer, TreeTarget }
 
 /** A comparison the Host declines to send in text form. */
 export interface BinaryComparison {
@@ -469,6 +471,10 @@ export interface Api {
   diff(repo: string, target: DiffTarget, signal?: AbortSignal): Promise<FileComparison>
   /** One file's full text at one version. */
   file(repo: string, target: ContentTarget, signal?: AbortSignal): Promise<FileContent>
+  /** One directory's direct children at one version. */
+  tree(repo: string, target: TreeTarget, signal?: AbortSignal): Promise<TreeListing>
+  /** The paths of one version that match a query. */
+  treeSearch(repo: string, target: Omit<TreeTarget, 'path'>, query: string, signal?: AbortSignal): Promise<TreeSearchAnswer>
   /** One page of commits. */
   log(repo: string, page?: LogQuery, signal?: AbortSignal): Promise<LogAnswer>
   /** One page of local history from all discovered repositories. */
@@ -725,6 +731,24 @@ export function createApi(sessionId: string, options: ApiOptions = {}): Api {
         scope: target.scope,
         path: target.path,
         rev: target.scope === 'commit' || target.scope === 'stash' || target.scope === 'stash-untracked' ? target.rev : undefined,
+      }, signal)
+    },
+
+    tree(repo, target, signal) {
+      return get('/api/vcs.tree', {
+        ...browseTarget(repo),
+        scope: target.scope,
+        path: target.path,
+        rev: target.scope === 'worktree' ? undefined : target.rev,
+      }, signal)
+    },
+
+    treeSearch(repo, target, query, signal) {
+      return get('/api/vcs.tree-search', {
+        ...browseTarget(repo),
+        scope: target.scope,
+        rev: target.scope === 'worktree' ? undefined : target.rev,
+        query,
       }, signal)
     },
 
