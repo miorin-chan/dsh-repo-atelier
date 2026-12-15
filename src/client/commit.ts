@@ -36,9 +36,6 @@ export type CommitDialogKind =
   | 'rebase'
   | 'reset'
 
-/** How one commit relates to the checked-out history. */
-export type CommitRelation = 'on-branch' | 'off-branch' | 'unknown'
-
 /** Visual group, destructiveness, label key, and dialog kind for one action. */
 export interface CommitActionMeta {
   /** Menu group; actions of one group sit together. */
@@ -125,9 +122,4 @@ export function commitActions({ commit, currentBranch, head, relation = 'unknown
   }
   if (worktree) actions.push('checkout-worktree')
   return actions
-}
-
-/** Whether an action rewrites history or can discard changes. */
-export function isDestructiveCommitAction(action: string): boolean {
-  return commitActionMeta(action)?.destructive === true
 }

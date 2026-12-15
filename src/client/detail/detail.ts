@@ -31,9 +31,6 @@ const LINE_HEIGHT = 22
 /** Lines `FileDiff` renders at most per comparison. */
 const MAX_LINES = 5000
 
-/** Working-tree groups of a backend that stages, in display order. */
-const WORKTREE_GROUPS = ['staged', 'unstaged']
-
 /** One file group of the change tree: a working-tree group or one commit. */
 export interface FileGroup extends RowGroup {
   header: boolean

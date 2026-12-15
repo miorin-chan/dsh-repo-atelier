@@ -37,11 +37,6 @@ function remember(key: string, content: FileContent): void {
   }
 }
 
-/** Forget every kept text; tests start from an empty cache. */
-export function clearTextCache(): void {
-  textCache.clear()
-}
-
 /** Read one file of a version. A stash keeps untracked files in a second commit. */
 export async function readVersionFile(api: Api, repo: string, version: FileVersion, path: string, signal: AbortSignal): Promise<FileContent> {
   const key = JSON.stringify([repo, version.scope, version.rev, path])

@@ -111,7 +111,7 @@ function gitWorktree(
   }
 
   keep(() => clearTimeout(timer))
-  return files.tree(root, (event, path) => {
+  return files.tree(root, (_event, path) => {
     if (path !== null && !worktreePath(path)) return
     if (path === null || pending.size >= MAX_PENDING_PATHS) overflow = true
     else pending.add(path)

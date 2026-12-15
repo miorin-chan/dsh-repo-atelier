@@ -245,12 +245,6 @@ export type CommitActionOptions = Omit<CommitOpTarget, 'sha'>
 /** What one confirmation dialog reports on submit. */
 export type DialogConfirmValues = BranchActionOptions & CommitActionOptions & TagActionOptions
 
-/** The reading position a line-stage write should return to. */
-export interface StageWriteMeta {
-  hunk: number
-  restoreTo: 'hunk' | 'line'
-}
-
 /** Where focus returns after a menu closes. */
 interface MenuReturn {
   element: HTMLElement | null

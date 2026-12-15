@@ -6,9 +6,6 @@
  * metadata lives in `locale/*.json`.
  */
 
-import type { LocaleDictOf } from '@deepseek-ai/dsh-client-ui-slots'
-// The locale client entry augments `Context` with the locale service; the
-// plugin's `src/dsh.d.ts` imports the package's host half only.
 import en from './locales/en.js'
 import zh from './locales/zh.js'
 import ja from './locales/ja.js'
@@ -28,16 +25,11 @@ export type LocaleDict = Record<string, string>
  * key's CLDR categories at runtime (`format.ts`), so the eight dictionaries
  * legitimately differ in which category keys they carry.
  */
-export const LOCALE_NAMESPACE = 'vcs'
-
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
     vcs: string
   }
 }
-
-/** The dictionary one namespace declares, checked against {@link LocaleDict}. */
-export type PanelLocaleDict = LocaleDictOf<typeof LOCALE_NAMESPACE>
 
 /**
  * Dictionary set keyed by locale id.

@@ -9,10 +9,10 @@ import {
   branchOpMessage, commitOpMessage, errorMessage, formatCommitTime, formatCount, formatDateTime, lineCounts,
   sessionRelativePath, shortChangeId, shortSha, splitPath, statusKey, switchMessage, syncMessage, tagOpMessage,
 } from '../lib/client/format.js'
-import { branchActions, isDestructiveAction, remoteBranchActions, validNewBranchName } from '../lib/client/branch.js'
-import { tagActions } from '../lib/client/tag.js'
+import { branchActionMeta, branchActions, remoteBranchActions, validNewBranchName } from '../lib/client/branch.js'
+import { tagActionMeta, tagActions } from '../lib/client/tag.js'
 import { stashActionMeta, stashActions, stashCheckView, stashNode, stashSaveReason } from '../lib/client/stash.js'
-import { commitActions, isDestructiveCommitAction } from '../lib/client/commit.js'
+import { commitActionMeta, commitActions } from '../lib/client/commit.js'
 import {
   buildNodeRows, buildRows, dirKey, isRowKey, rowBodyId, sectionKey, summarizeEntries,
 } from '../lib/client/detail/tree.js'
@@ -879,9 +879,9 @@ test('branchActions keeps merge and rebase on a named current branch only', () =
     ['checkout', 'rename', 'delete', 'push'],
     'a detached HEAD has no current branch to merge or rebase',
   )
-  assert.equal(isDestructiveAction('delete'), true)
-  assert.equal(isDestructiveAction('delete-remote'), true)
-  assert.equal(isDestructiveAction('merge'), false)
+  assert.equal(branchActionMeta('delete').destructive, true)
+  assert.equal(branchActionMeta('delete-remote').destructive, true)
+  assert.equal(branchActionMeta('merge').destructive, false)
 })
 
 test('remoteBranchActions offers checkout and delete always, merge and pull on a branch', () => {
@@ -990,7 +990,8 @@ test('errorMessage maps every branch action refusal to localized copy', () => {
 
 test('tagActions lists delete and push in menu order', () => {
   assert.deepEqual(tagActions(), ['delete', 'push'])
-  assert.equal(isDestructiveAction('delete'), true)
+  assert.equal(tagActionMeta('delete').destructive, true)
+  assert.equal(tagActionMeta('push').destructive, false)
 })
 
 test('tagOpMessage names the tag and the remote it reached', () => {
@@ -1042,10 +1043,10 @@ test('commitActions follows the commit position and current branch', () => {
     ['add-tag', 'create-branch', 'checkout', 'checkout-worktree'],
     'a repository that can add worktrees offers this commit in a new one',
   )
-  assert.equal(isDestructiveCommitAction('checkout-worktree'), false)
-  assert.equal(isDestructiveCommitAction('drop'), true)
-  assert.equal(isDestructiveCommitAction('reset'), true)
-  assert.equal(isDestructiveCommitAction('revert'), false)
+  assert.equal(commitActionMeta('checkout-worktree').destructive, false)
+  assert.equal(commitActionMeta('drop').destructive, true)
+  assert.equal(commitActionMeta('reset').destructive, true)
+  assert.equal(commitActionMeta('revert').destructive, false)
 })
 
 test('commitOpMessage names the commit and ref each action changed', () => {

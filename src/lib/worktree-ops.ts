@@ -9,7 +9,6 @@ import { VcsError } from './errors.js'
 import { redactDetail } from './git-utils.js'
 import { sameRepoPath, validateRelPath } from './paths.js'
 
-export type WorktreeAction = 'create' | 'remove' | 'forget'
 export interface WorktreeCreate {
   path: string
   mode?: 'new' | 'existing' | 'detach'

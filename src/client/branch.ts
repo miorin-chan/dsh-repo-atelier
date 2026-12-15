@@ -91,11 +91,6 @@ export function remoteBranchActions({ currentBranch }: { currentBranch: string |
   return actions
 }
 
-/** Whether an action removes a ref and is styled as destructive. */
-export function isDestructiveAction(action: string): boolean {
-  return branchActionMeta(action)?.destructive === true
-}
-
 /** Immediate syntax check for new branch inputs; the Host checks Git and occupied names. */
 export function validNewBranchName(name: string): boolean {
   return name !== '' && name.length <= 255 && name !== 'HEAD' && !name.startsWith('-')

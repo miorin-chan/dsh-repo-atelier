@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from 'node:path'
+import { resolve } from 'node:path'
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
@@ -14,7 +14,7 @@ import { isTurnNumber, MUTATION_TOOLS, workspaceChangesService } from './turns.j
 import type { VcsStatus } from './vcs/index.js'
 import type { FileWatches } from './watch-files.js'
 import { createFileWatches } from './watch-files.js'
-import { HISTORY, REFS, REPOSITORIES, WORKING, watchDiscovery, watchRepository } from './watch-repository.js'
+import { REFS, REPOSITORIES, WORKING, watchDiscovery, watchRepository } from './watch-repository.js'
 import type { WatchedRepository, WatchReceive } from './watch-repository.js'
 
 const STREAM_MAX = 64

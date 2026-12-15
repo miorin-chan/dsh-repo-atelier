@@ -15,13 +15,6 @@ export interface CommitRow {
   workingCopies?: readonly { path: string }[]
 }
 
-/** One decoration on a commit row. */
-export interface CommitRef {
-  name: string
-  kind: string
-  current?: boolean
-}
-
 /** The commit relation to `HEAD`, or uncertainty an incomplete history leaves. */
 export type CommitBranchRelation = 'on-branch' | 'off-branch' | 'unknown'
 

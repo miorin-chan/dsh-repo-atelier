@@ -43,7 +43,7 @@ import {
   discoverRepositories, previewRepositoryConfig, repositoryConfig as readRepositoryConfig, resolveSessionRepository,
   saveRepositoryConfig as persistRepositoryConfig,
 } from './repositories.js'
-import type { DiscoveredRepository, SaveRepositoryConfigBody } from './repositories.js'
+import type { DiscoveredRepository } from './repositories.js'
 import { DIFF_MAX_LINES } from './diff.js'
 import { CONTENT_SCOPES } from './content.js'
 import type { ContentScope } from './content.js'
@@ -61,7 +61,6 @@ import { createWatchHub, watchClientId } from './watch.js'
 import type { WatchHub, WriteFinish } from './watch.js'
 import { HISTORY, REFS, REPOSITORIES, WORKING } from './watch-repository.js'
 import { newWorktreePath, worktreeInUse, worktreeSessionDirectories } from './worktree-ops.js'
-import type { WatchedRepository } from './watch-repository.js'
 import type { Worktree } from './worktrees.js'
 
 /** The actions the branch and remote-branch menus can run. */

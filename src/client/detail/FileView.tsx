@@ -685,8 +685,3 @@ export function FileView({
     </div>
   )
 }
-
-/** Whether a key event belongs to the search box rather than the tree. */
-export function isBrowseSearch(target: unknown, root: unknown): boolean {
-  return findAncestor(target, root, element => hasAttr(element, 'role', 'search')) !== null
-}

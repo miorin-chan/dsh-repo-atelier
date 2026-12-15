@@ -98,8 +98,6 @@ const PAGE_SIZE = 300
 const STATUS_CONCURRENCY = 4
 /** Below this width the panel shows one column at a time, whatever the preference. */
 const NARROW_WIDTH = 760
-/** Width of the divider between the timeline and the detail. */
-const RESIZER_WIDTH = 5
 /** Below this width beside the overview, the overview covers the panel as a drawer instead. */
 const OVERVIEW_DRAWER_REST = 360
 /** The width the tiled layout asks the Sidebar for before requesting fullscreen. */
