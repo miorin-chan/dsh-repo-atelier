@@ -314,6 +314,25 @@ export function jjFilePattern(path: string): string {
   return `file:"${path.replace(/"/gu, '\\"')}"`
 }
 
+/** A fileset of everything below one repository-relative directory. */
+export function jjPrefixPattern(dir: string): string {
+  return `root:"${dir.replace(/\\/gu, '\\\\').replace(/"/gu, '\\"')}"`
+}
+
+/** One tree entry for the file view: path, type, executable bit, and conflict state. */
+export const JJ_TREE_TEMPLATE = [
+  'json({',
+  '"path" => self.path(),',
+  '"fileType" => self.file_type(),',
+  '"executable" => self.executable(),',
+  '"id" => if(self.normal_value(), self.normal_value().object_id(), ""),',
+  '"conflict" => self.conflict()',
+  `}) ++ "${NEWLINE}"`,
+].join(' ')
+
+/** One path per line, as JSON so any file name survives. */
+export const JJ_PATH_TEMPLATE = `json(self.path()) ++ "${NEWLINE}"`
+
 /**
  * Whether a Jujutsu `--git` patch carries binary content.
  *

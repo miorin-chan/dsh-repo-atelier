@@ -44,6 +44,8 @@ import {
 } from '../diff.js'
 import { blobContent, CONTENT_MAX_BYTES, countLines, looksBinary } from '../content.js'
 import type { ContentTarget, FileContent } from '../content.js'
+import { gitTree, gitTreeSearch } from '../git-tree.js'
+import type { TreeListing, TreeSearchAnswer, TreeTarget } from '../tree.js'
 import { GitRunner } from '../git.js'
 import { annotateRemoteRefs, LOG_FORMAT, LOG_PAGE_MAX, LOG_SKIP_MAX, parseLog, parseRefNames } from '../log.js'
 import { WORKING_TREE_NODE } from '../nodes.js'
@@ -784,6 +786,16 @@ export class GitBackend {
       entry = treeEntryAt(listed.stdout, path)
     }
     return this.#blobFile(root, path, entry, signal)
+  }
+
+  /** One directory's direct children in a working tree, a commit, or a stash. */
+  tree(root: string, target: TreeTarget, signal: AbortSignal): Promise<TreeListing> {
+    return gitTree(this.ctx, this.git, root, target, signal)
+  }
+
+  /** The paths of a working tree, a commit, or a stash that match a query. */
+  treeSearch(root: string, target: TreeTarget, query: string, signal: AbortSignal): Promise<TreeSearchAnswer> {
+    return gitTreeSearch(this.git, root, target, query, signal)
   }
 
   /** The stage-0 index entry at exactly one path, or null when there is none. */

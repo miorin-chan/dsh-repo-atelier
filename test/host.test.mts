@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import {
   accessSync,
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -2082,6 +2083,174 @@ test('file tells directories, links, submodules, and non-UTF-8 text apart in his
   assert.equal((await read({ scope: 'worktree', path: 'src/deep' })).status, 400)
 })
 
+/** A repository with chains, links, a submodule, and glob characters in names, for the tree routes. */
+function treeFixture(t) {
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'vcs-tree-')))
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'vcs-tree-outside-')))
+  t.after(() => {
+    rmSync(repo, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
+  })
+  initRepo(repo)
+  writeFileSync(join(outside, 'secret.txt'), 'secret\n')
+  mkdirSync(join(repo, 'pkg', 'only', 'deep'), { recursive: true })
+  mkdirSync(join(repo, 'a*b'))
+  mkdirSync(join(repo, 'aXb'))
+  mkdirSync(join(repo, 'dist'))
+  writeFileSync(join(repo, '.gitignore'), 'build/\ndist/\n*.log\n')
+  writeFileSync(join(repo, 'README.md'), 'readme\n')
+  writeFileSync(join(repo, 'run.sh'), '#!/bin/sh\n')
+  chmodSync(join(repo, 'run.sh'), 0o755)
+  writeFileSync(join(repo, 'pkg', 'only', 'deep', 'x.txt'), 'x\n')
+  writeFileSync(join(repo, 'a*b', 'glob.txt'), 'glob\n')
+  writeFileSync(join(repo, 'aXb', 'other.txt'), 'other\n')
+  writeFileSync(join(repo, 'dist', 'keep.js'), 'kept\n')
+  symlinkSync('README.md', join(repo, 'link'))
+  git(repo, ['add', '-A'])
+  git(repo, ['add', '-f', 'dist/keep.js'])
+  git(repo, ['update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},vendor`])
+  git(repo, ['commit', '-qm', 'tree'])
+  const sha = git(repo, ['rev-parse', 'HEAD'])
+  const sessionId = 'tree-shapes'
+  const routes = createHandlers(createHost({ sessions: { get: id => id === sessionId ? { header: { cwd: repo } } : undefined } }))
+  const tree = params => call(routes.tree, route('/api/vcs.tree', { sessionId, repo, ...params }))
+  const search = params => call(routes.treeSearch, route('/api/vcs.tree-search', { sessionId, repo, ...params }))
+  return { repo, outside, sha, tree, search }
+}
+
+test('tree lists one directory of a commit, folding chains and naming links and submodules', async t => {
+  const f = treeFixture(t)
+  const root = await f.tree({ scope: 'commit', rev: f.sha, path: '' })
+  assert.equal(root.status, 200)
+  assert.deepEqual(root.body, {
+    kind: 'dir',
+    path: '',
+    entries: [
+      { name: 'a*b', path: 'a*b/', type: 'dir' },
+      { name: 'aXb', path: 'aXb/', type: 'dir' },
+      { name: 'dist', path: 'dist/', type: 'dir' },
+      { name: 'pkg/only/deep', path: 'pkg/only/deep/', type: 'dir' },
+      { name: '.gitignore', path: '.gitignore', type: 'file', size: 19 },
+      { name: 'README.md', path: 'README.md', type: 'file', size: 7 },
+      { name: 'link', path: 'link', type: 'symlink', size: 9 },
+      { name: 'run.sh', path: 'run.sh', type: 'file', executable: true, size: 10 },
+      { name: 'vendor', path: 'vendor', type: 'submodule', commit: '1'.repeat(40) },
+    ],
+    total: 9,
+    truncated: false,
+  })
+  assert.deepEqual((await f.tree({ scope: 'commit', rev: f.sha, path: 'pkg/' })).body.entries,
+    [{ name: 'only/deep', path: 'pkg/only/deep/', type: 'dir' }])
+  assert.deepEqual((await f.tree({ scope: 'commit', rev: f.sha, path: 'pkg/only/deep/' })).body.entries,
+    [{ name: 'x.txt', path: 'pkg/only/deep/x.txt', type: 'file', size: 2 }])
+  // Paths are literal: a glob character never widens the listing to a sibling.
+  assert.deepEqual((await f.tree({ scope: 'commit', rev: f.sha, path: 'a*b/' })).body.entries,
+    [{ name: 'glob.txt', path: 'a*b/glob.txt', type: 'file', size: 5 }])
+  // A directory absent from the version is an answer, as is a file standing where it would be.
+  assert.deepEqual((await f.tree({ scope: 'commit', rev: f.sha, path: 'nope/' })).body, { kind: 'missing', path: 'nope/' })
+  assert.deepEqual((await f.tree({ scope: 'commit', rev: f.sha, path: 'README.md/' })).body, { kind: 'missing', path: 'README.md/' })
+})
+
+test('tree lists the working tree as the editor sees it without following links or reading outside', async t => {
+  const f = treeFixture(t)
+  mkdirSync(join(f.repo, 'build'))
+  writeFileSync(join(f.repo, 'build', 'out.js'), 'built\n')
+  writeFileSync(join(f.repo, 'debug.log'), 'log\n')
+  mkdirSync(join(f.repo, 'notes'))
+  writeFileSync(join(f.repo, 'notes', 'todo.md'), 'todo\n')
+  rmSync(join(f.repo, 'README.md'))
+  symlinkSync(f.outside, join(f.repo, 'leak'))
+  const inner = join(f.repo, 'inner')
+  initRepo(inner)
+  writeFileSync(join(inner, 'inner.txt'), 'inner\n')
+  const indexBefore = await stat(join(f.repo, '.git', 'index'), { bigint: true })
+  const statusBefore = gitRaw(f.repo, ['--no-optional-locks', 'status', '--porcelain=v2', '-z'])
+
+  const root = await f.tree({ scope: 'worktree', path: '' })
+  assert.equal(root.status, 200)
+  assert.deepEqual(root.body.entries.map(entry => [entry.path, entry.type]), [
+    ['a*b/', 'dir'],
+    ['aXb/', 'dir'],
+    // An ignored directory still shows when the index tracks files in it.
+    ['dist/', 'dir'],
+    ['notes/', 'dir'],
+    ['pkg/only/deep/', 'dir'],
+    ['.gitignore', 'file'],
+    ['inner', 'submodule'],
+    ['leak', 'symlink'],
+    ['link', 'symlink'],
+    ['run.sh', 'file'],
+  ])
+  assert.deepEqual((await f.tree({ scope: 'worktree', path: 'notes/' })).body.entries,
+    [{ name: 'todo.md', path: 'notes/todo.md', type: 'file', size: 5 }])
+  // A link to a directory outside the checkout lists nothing from there.
+  assert.deepEqual((await f.tree({ scope: 'worktree', path: 'leak/' })).body, { kind: 'missing', path: 'leak/' })
+  assert.deepEqual((await f.tree({ scope: 'worktree', path: '.git/' })).body, { kind: 'missing', path: '.git/' })
+  // An ignored directory is not part of the tree the editor shows, though it exists on disk.
+  assert.deepEqual((await f.tree({ scope: 'worktree', path: 'build/' })).body.entries, [])
+
+  assert.equal((await stat(join(f.repo, '.git', 'index'), { bigint: true })).mtimeNs, indexBefore.mtimeNs)
+  assert.equal(gitRaw(f.repo, ['--no-optional-locks', 'status', '--porcelain=v2', '-z']), statusBefore)
+})
+
+test('tree-search matches every path of a version, file names first', async t => {
+  const f = treeFixture(t)
+  writeFileSync(join(f.repo, 'deep.txt'), 'untracked\n')
+  writeFileSync(join(f.repo, 'deep.log'), 'ignored\n')
+  rmSync(join(f.repo, 'run.sh'))
+  const worktree = await f.search({ scope: 'worktree', query: 'DEEP' })
+  assert.equal(worktree.status, 200)
+  // The deleted file and the submodule with no checkout are not on disk, so neither is scanned.
+  assert.deepEqual(worktree.body, { matches: ['deep.txt', 'pkg/only/deep/x.txt'], scanned: 8, truncated: false })
+  assert.deepEqual((await f.search({ scope: 'worktree', query: 'run' })).body.matches, [])
+  const commit = await f.search({ scope: 'commit', rev: f.sha, query: 'deep' })
+  assert.deepEqual(commit.body, { matches: ['pkg/only/deep/x.txt'], scanned: 9, truncated: false })
+  assert.deepEqual((await f.search({ scope: 'commit', rev: f.sha, query: 'a*b' })).body.matches, ['a*b/glob.txt'])
+})
+
+test('tree and tree-search refuse paths, scopes, revisions, and queries they cannot read', async t => {
+  const f = treeFixture(t)
+  const rejected = [
+    [f.tree, { scope: 'commit', rev: f.sha, path: 'pkg' }, 400],
+    [f.tree, { scope: 'commit', rev: f.sha, path: '../' }, 400],
+    [f.tree, { scope: 'commit', rev: f.sha, path: '/etc/' }, 400],
+    [f.tree, { scope: 'commit', rev: f.sha, path: '-n/' }, 400],
+    [f.tree, { scope: 'commit', rev: f.sha, path: 'a/./b/' }, 400],
+    [f.tree, { scope: 'index', path: '' }, 400],
+    [f.tree, { scope: 'unstaged', path: '' }, 400],
+    [f.tree, { path: '' }, 400],
+    [f.tree, { scope: 'commit', rev: 'HEAD', path: '' }, 400],
+    [f.tree, { scope: 'commit', path: '' }, 400],
+    [f.tree, { scope: 'commit', rev: 'f'.repeat(40), path: '' }, 404],
+    [f.tree, { scope: 'commit', rev: git(f.repo, ['rev-parse', 'HEAD^{tree}']), path: '' }, 404],
+    [f.tree, { scope: 'stash', rev: f.sha, path: '' }, 404],
+    [f.search, { scope: 'commit', rev: f.sha }, 400],
+    [f.search, { scope: 'commit', rev: f.sha, query: '' }, 400],
+    [f.search, { scope: 'commit', rev: f.sha, query: '   ' }, 400],
+    [f.search, { scope: 'commit', rev: f.sha, query: 'x'.repeat(201) }, 400],
+    [f.search, { scope: 'commit', rev: 'HEAD', query: 'x' }, 400],
+  ]
+  for (const [read, params, expected] of rejected) {
+    assert.equal((await read(params)).status, expected, JSON.stringify(params))
+  }
+  assert.equal((await f.search({ scope: 'commit', rev: f.sha, query: 'x'.repeat(200) })).status, 200)
+})
+
+test('tree joins a stash with the untracked files it saved', async t => {
+  const f = stashFixture(t)
+  f.prepare()
+  const sha = await f.push()
+  const before = await stashState(f.repo)
+  const root = await f.read('tree', 'tree', { scope: 'stash', rev: sha, path: '' })
+  assert.equal(root.status, 200)
+  assert.ok(root.body.entries.some(entry => entry.path === 'draft/'), JSON.stringify(root.body))
+  assert.ok(root.body.entries.some(entry => entry.path === 'tracked.txt'))
+  assert.deepEqual((await f.read('tree', 'tree', { scope: 'stash', rev: sha, path: 'draft/' })).body.entries,
+    [{ name: 'note.txt', path: 'draft/note.txt', type: 'file', size: 10 }])
+  assert.deepEqual((await f.read('treeSearch', 'tree-search', { scope: 'stash', rev: sha, query: 'note' })).body.matches, ['draft/note.txt'])
+  assert.deepEqual(await stashState(f.repo), before)
+})
+
 test('file reads the working-tree and untracked commits of a stash without touching the checkout', async t => {
   const f = stashFixture(t)
   f.prepare()
@@ -2856,6 +3025,24 @@ test('Jujutsu file reads the text of one commit by full id or @', { skip: !HAS_J
   assert.equal((await read({ rev: '@', path: '../secret/secret.txt' })).status, 400)
 })
 
+test('Jujutsu tree lists and searches one commit by id or @', { skip: !HAS_JJ }, async () => {
+  const base = { sessionId: 's-jj', repo: jjPath, scope: 'commit' }
+  const tree = params => call(handlers.tree, route('/api/vcs.tree', { ...base, ...params }))
+  const search = params => call(handlers.treeSearch, route('/api/vcs.tree-search', { ...base, ...params }))
+  const names = answer => answer.body.entries.map(entry => entry.path)
+  assert.deepEqual(names(await tree({ rev: '@', path: '' })), ['added.txt', 'image.bin', 'renamed.txt', 'tracked.txt'])
+  assert.deepEqual(names(await tree({ rev: fixture.jjParentSha, path: '' })), ['image.bin', 'to-delete.txt', 'to-rename.txt', 'tracked.txt'])
+  assert.deepEqual((await tree({ rev: '@', path: 'nope/' })).body, { kind: 'missing', path: 'nope/' })
+  assert.deepEqual((await search({ rev: '@', query: 'RENAME' })).body, { matches: ['renamed.txt'], scanned: 4, truncated: false })
+  assert.deepEqual((await search({ rev: fixture.jjParentSha, query: 'to-' })).body.matches, ['to-delete.txt', 'to-rename.txt'])
+
+  // Rejected: Jujutsu has no working-tree or stash scope, and names commits by id.
+  assert.equal((await tree({ scope: 'worktree', rev: '@', path: '' })).status, 400)
+  assert.equal((await tree({ rev: 'main', path: '' })).status, 400)
+  assert.equal((await tree({ rev: '@', path: 'tracked.txt' })).status, 400)
+  assert.equal((await search({ rev: '@', query: '' })).status, 400)
+})
+
 test('Jujutsu diff reads text, renames, binaries, and missing files', { skip: !HAS_JJ }, async () => {
   const base = { sessionId: 's-jj', repo: jjPath, scope: 'commit', rev: '@' }
   const text = await call(
@@ -3085,6 +3272,8 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.untracked',
     '/api/vcs.diff',
     '/api/vcs.file',
+    '/api/vcs.tree',
+    '/api/vcs.tree-search',
     '/api/vcs.log',
     '/api/vcs.commit',
     '/api/vcs.stash',

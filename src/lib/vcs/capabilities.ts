@@ -3,7 +3,7 @@
  *
  * Capabilities are data, not a backend id: the panel reads `workingCopy`,
  * `staging`, `changeId`, `snapshots`, `sync`, `branchSwitch`, `branchOps`,
- * `tagOps`, `commitOps`, `stashOps`, `contentRead`, and `ranges` to choose
+ * `tagOps`, `commitOps`, `stashOps`, `contentRead`, `browse`, and `ranges` to choose
  * between the working-tree row and a working-copy commit, between
  * staged/unstaged groups and one changes group, whether to offer branch sync,
  * branch actions, tag actions, and commit actions, whether a diff can show the
@@ -58,6 +58,8 @@ export interface VcsCapabilities {
   stashOps: boolean
   /** Whether a comparison's new side can be read in full, to fill the gaps between hunks. */
   contentRead: boolean
+  /** Whether a version's file tree can be listed and searched, for the file view. */
+  browse: boolean
   worktreeCreate: boolean
   worktreeRemove: boolean
   worktreeForget: boolean
@@ -100,6 +102,8 @@ export const GIT_CAPABILITIES: VcsCapabilities = Object.freeze({
   stashOps: true,
   /** The working tree, the index, commits, and stashes can be read in full. */
   contentRead: true,
+  /** The working tree, commits, and stashes list their files. */
+  browse: true,
   worktreeCreate: true,
   worktreeRemove: true,
   worktreeForget: false,
@@ -153,6 +157,8 @@ export const JUJUTSU_CAPABILITIES: VcsCapabilities = Object.freeze({
   stashOps: false,
   /** Commits, the working-copy commit included, can be read in full. */
   contentRead: true,
+  /** Commits, the working-copy commit included, list their files. */
+  browse: true,
   worktreeCreate: true,
   worktreeRemove: false,
   worktreeForget: true,

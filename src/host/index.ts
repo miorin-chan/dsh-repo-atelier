@@ -2,7 +2,8 @@
  * Host half of `dsh-vcs-panel`.
  *
  * Authenticated routes under `/api/vcs.*` expose one repository's
- * working changes, a single file's hunks and full text at one version, its history, each turn's recorded
+ * working changes, a single file's hunks and full text at one version, one version's directories and
+ * path search, its history, each turn's recorded
  * head and change totals, its local branches, and its remotes, plus an
  * overview of every discovered repository's pointers. Repository
  * management reads and writes discovery rules and Git/Jujutsu backend choices
@@ -68,6 +69,8 @@ const ROUTES: readonly (readonly [string, RouteHandlers])[] = [
   ['/api/vcs.untracked', { GET: 'untracked' }],
   ['/api/vcs.diff', { GET: 'diff' }],
   ['/api/vcs.file', { GET: 'file' }],
+  ['/api/vcs.tree', { GET: 'tree' }],
+  ['/api/vcs.tree-search', { GET: 'treeSearch' }],
   ['/api/vcs.log', { GET: 'log' }],
   ['/api/vcs.commit', { GET: 'commit' }],
   ['/api/vcs.stash', { GET: 'stash', POST: 'stashOp' }],

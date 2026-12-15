@@ -31,6 +31,8 @@ import {
 import type { ActivityRepositoryAnswer, ActivityRequest } from '../activity.js'
 import { blobContent, CONTENT_MAX_BYTES, countLines, looksBinary } from '../content.js'
 import type { ContentTarget, FileContent } from '../content.js'
+import { listFromFiles, SEARCH_SCAN_MAX, searchPaths } from '../tree.js'
+import type { TreeListing, TreeSearchAnswer, TreeTarget } from '../tree.js'
 import type { JjCommit, JjEntry, JjRecord } from '../jujutsu.js'
 import {
   isJjBinaryDiff,
@@ -40,8 +42,11 @@ import {
   JJ_DIFF_ENTRY_TEMPLATE,
   JJ_FILE_ENTRY_TEMPLATE,
   JJ_LOG_TEMPLATE,
+  JJ_PATH_TEMPLATE,
   JJ_SNAPSHOT_TEMPLATE,
+  JJ_TREE_TEMPLATE,
   jjFilePattern,
+  jjPrefixPattern,
   mergeJjFiles,
   parseJjCommit,
   parseJjEntry,
@@ -85,6 +90,9 @@ interface ObservedSnapshot {
 
 /** Output cap for one path's tree entries; a single file's record is far smaller. */
 const FILE_LIST_MAX_BYTES = 64 * 1024
+
+/** Output cap for a tree listing or a search: every scanned path with room for its record. */
+const TREE_LIST_MAX_BYTES = SEARCH_SCAN_MAX * 256
 
 /** Accept the only revision values the client may send: `@` or an id. */
 function validateRevision(value: unknown): string | undefined {
@@ -497,5 +505,66 @@ export class JujutsuBackend {
     // decoded text exact; another store's ids are passed through unverified.
     if (entry.id.length === 40 || entry.id.length === 64) return blobContent(path, text, entry.id, undefined)
     return { kind: 'text', path, text, lines: countLines(text), oid: entry.id }
+  }
+
+  /** The commit a tree request reads, after the shared snapshot when it is `@`. */
+  async #treeRevision(root: string, target: TreeTarget, signal: AbortSignal): Promise<string> {
+    if (target.scope !== 'commit') throw badRequest('scope is commit for Jujutsu.')
+    const rev = validateRevision(target.rev)
+    if (rev === undefined) throw badRequest('rev must be @ or a hexadecimal commit id.')
+    if (rev === WORKING_COPY_NODE) await this.#observe(root, signal)
+    return rev
+  }
+
+  /**
+   * One directory of a commit. `jj file list` reports every file below a
+   * prefix, so the Host folds them into direct children and reads directory
+   * chains from the same answer; a listing past the output cap is partial.
+   */
+  async tree(root: string, target: TreeTarget, signal: AbortSignal): Promise<TreeListing> {
+    const rev = await this.#treeRevision(root, target, signal)
+    const dir = target.path.slice(0, -1)
+    const listed = await this.#read(
+      ['file', 'list', '-r', rev, '-T', JJ_TREE_TEMPLATE, ...dir === '' ? [] : ['--', jjPrefixPattern(dir)]],
+      { cwd: root, signal, maxBytes: TREE_LIST_MAX_BYTES },
+    )
+    if (listed.exitCode !== 0 && !listed.lossy) throw notFound('That commit is not available.')
+    const lines = listed.stdout.split('\n')
+    const records = parseJjRecords((listed.lossy ? lines.slice(0, -1) : lines).join('\n'))
+    const files = records.flatMap(record => {
+      const entry = parseJjTreeEntry(record)
+      if (entry === undefined) return []
+      const executable = (record as { executable?: unknown }).executable === true
+      const type = entry.fileType === 'git-submodule' ? 'submodule' as const : entry.fileType === 'symlink' ? 'symlink' as const : 'file' as const
+      return [{
+        path: entry.path,
+        type,
+        ...executable ? { executable } : {},
+        ...entry.conflict ? { conflict: true } : {},
+        ...type === 'submodule' && entry.id !== null ? { commit: entry.id } : {},
+      }]
+    })
+    const listing = listFromFiles(dir, files)
+    if (listing.kind === 'missing' && dir === '') return { kind: 'dir', path: '', entries: [], total: 0, truncated: listed.lossy }
+    return listed.lossy && listing.kind === 'dir' ? { ...listing, truncated: true } : listing
+  }
+
+  /** Search every path of a commit. */
+  async treeSearch(root: string, target: TreeTarget, query: string, signal: AbortSignal): Promise<TreeSearchAnswer> {
+    const rev = await this.#treeRevision(root, target, signal)
+    const listed = await this.#read(['file', 'list', '-r', rev, '-T', JJ_PATH_TEMPLATE], { cwd: root, signal, maxBytes: TREE_LIST_MAX_BYTES })
+    if (listed.exitCode !== 0 && !listed.lossy) throw notFound('That commit is not available.')
+    const lines = listed.stdout.split('\n')
+    const paths = (listed.lossy ? lines.slice(0, -1) : lines).flatMap(line => {
+      if (line === '') return []
+      try {
+        const path: unknown = JSON.parse(line)
+        return typeof path === 'string' ? [path] : []
+      } catch {
+        return []
+      }
+    })
+    const answer = searchPaths(paths, query)
+    return listed.lossy ? { ...answer, truncated: true } : answer
   }
 }

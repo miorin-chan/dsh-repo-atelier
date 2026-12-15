@@ -47,6 +47,8 @@ import type { DiscoveredRepository, SaveRepositoryConfigBody } from './repositor
 import { DIFF_MAX_LINES } from './diff.js'
 import { CONTENT_SCOPES } from './content.js'
 import type { ContentScope } from './content.js'
+import { parseTreeDir, SEARCH_QUERY_MAX, TREE_SCOPES } from './tree.js'
+import type { TreeScope, TreeTarget } from './tree.js'
 import { STAGING_FILES_MAX, STAGING_FILES_SCOPES, STAGING_SCOPES, stagingUnsupported } from './staging.js'
 import type { StagedLineAddress, StagingFileRequest, StagingFilesScope, StagingScope } from './staging.js'
 import { stageHistoryError } from './index-transaction.js'
@@ -100,6 +102,8 @@ export interface VcsRouteHandlers {
   untracked: RouteHandler
   diff: RouteHandler
   file: RouteHandler
+  tree: RouteHandler
+  treeSearch: RouteHandler
   log: RouteHandler
   commit: RouteHandler
   stash: RouteHandler
@@ -706,6 +710,44 @@ export function createHandlers(ctx: HandlersContext, {
       rev: query.get('rev'),
     }, request.signal)
     return json(answer)
+  }
+
+  /** Read the version a tree route names: its scope, directory, and revision. */
+  function treeTarget(query: URLSearchParams, repo: { capabilities: VcsCapabilities }, path: unknown): TreeTarget {
+    const scope = query.get('scope')
+    if (scope === null || !TREE_SCOPES.has(scope)) throw badRequest('scope is worktree, commit, or stash.')
+    if (scope === 'stash' && !repo.capabilities.stashOps) throw badRequest('This repository has no stash detail.')
+    const dir = parseTreeDir(path, validateRelPath)
+    if (dir === undefined) throw badRequest('path is empty for the root, or a repository-relative directory ending with /.')
+    return { scope: scope as TreeScope, path: dir === '' ? '' : `${dir}/`, rev: query.get('rev') }
+  }
+
+  /** Handle `GET /api/vcs.tree`. */
+  async function tree(request: Request): Promise<Response> {
+    const query = new URL(request.url).searchParams
+    const repo = await requireBrowseTarget(query, request.signal)
+    if (repo.capabilities.browse !== true || typeof repo.backend.tree !== 'function') {
+      throw badRequest('This repository cannot list its files.')
+    }
+    await repo.backend.require(request.signal)
+    const target = treeTarget(query, repo, query.get('path') ?? '')
+    return json(await repo.backend.tree(repo.root, target, request.signal))
+  }
+
+  /** Handle `GET /api/vcs.tree-search`. */
+  async function treeSearch(request: Request): Promise<Response> {
+    const query = new URL(request.url).searchParams
+    const repo = await requireBrowseTarget(query, request.signal)
+    if (repo.capabilities.browse !== true || typeof repo.backend.treeSearch !== 'function') {
+      throw badRequest('This repository cannot list its files.')
+    }
+    const text = query.get('query') ?? ''
+    if (text.trim() === '' || text.length > SEARCH_QUERY_MAX) {
+      throw badRequest(`query must have 1–${SEARCH_QUERY_MAX} characters.`)
+    }
+    await repo.backend.require(request.signal)
+    const target = treeTarget(query, repo, '')
+    return json(await repo.backend.treeSearch(repo.root, target, text, request.signal))
   }
 
   /** Handle `GET /api/vcs.log`. */
@@ -1438,7 +1480,7 @@ export function createHandlers(ctx: HandlersContext, {
 
   const raw: VcsRouteHandlers = {
     repositories, repositoryConfig, repositoryPreview, repositoryScan, saveRepositoryConfig,
-    overview, activity, watch, status, untracked, diff, file, log, commit, stash, stashCheck, stashOp,
+    overview, activity, watch, status, untracked, diff, file, tree, treeSearch, log, commit, stash, stashCheck, stashOp,
     turn, fetch, sync, branches, remotes, switchBranch, branchOp, tagOp, commitOp, worktreeOp,
     stage, stageHistory,
   }
