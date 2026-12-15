@@ -3030,6 +3030,8 @@ test('Jujutsu tree lists and searches one commit by id or @', { skip: !HAS_JJ },
   const tree = params => call(handlers.tree, route('/api/vcs.tree', { ...base, ...params }))
   const search = params => call(handlers.treeSearch, route('/api/vcs.tree-search', { ...base, ...params }))
   const names = answer => answer.body.entries.map(entry => entry.path)
+  const operation = () => jj(jjPath, ['--ignore-working-copy', 'op', 'log', '--no-graph', '-n', '1', '-T', 'id'])
+  const before = operation()
   assert.deepEqual(names(await tree({ rev: '@', path: '' })), ['added.txt', 'image.bin', 'renamed.txt', 'tracked.txt'])
   assert.deepEqual(names(await tree({ rev: fixture.jjParentSha, path: '' })), ['image.bin', 'to-delete.txt', 'to-rename.txt', 'tracked.txt'])
   assert.deepEqual((await tree({ rev: '@', path: 'nope/' })).body, { kind: 'missing', path: 'nope/' })
@@ -3041,6 +3043,7 @@ test('Jujutsu tree lists and searches one commit by id or @', { skip: !HAS_JJ },
   assert.equal((await tree({ rev: 'main', path: '' })).status, 400)
   assert.equal((await tree({ rev: '@', path: 'tracked.txt' })).status, 400)
   assert.equal((await search({ rev: '@', query: '' })).status, 400)
+  assert.equal(operation(), before, 'reading a tree records no operation')
 })
 
 test('Jujutsu diff reads text, renames, binaries, and missing files', { skip: !HAS_JJ }, async () => {
