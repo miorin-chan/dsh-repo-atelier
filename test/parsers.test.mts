@@ -24,6 +24,7 @@ import {
 } from '../lib/log.js'
 import {
   isFullSha,
+  isGitMetadataPath,
   repositoryName,
   sameRepoPath,
   validateRelPath,
@@ -464,6 +465,15 @@ test('validateRelPath refuses escapes and accepts ordinary repository paths', ()
     42,
   ]) {
     assert.equal(validateRelPath(rejected), undefined, `rejected: ${String(rejected)}`)
+  }
+})
+
+test('isGitMetadataPath matches entire .git segments at any depth regardless of case', () => {
+  for (const path of ['.git', '.git/config', 'lib/.GiT/', 'lib/.GIT/HEAD']) {
+    assert.equal(isGitMetadataPath(path), true, path)
+  }
+  for (const path of ['', '.gitignore', '.github/workflows', 'lib/repo.git/config', '.jj/']) {
+    assert.equal(isGitMetadataPath(path), false, path)
   }
 })
 

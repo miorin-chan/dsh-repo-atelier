@@ -27,16 +27,6 @@ import type { FileVersion } from './browse.js'
 const TEXT_CACHE_MAX = 200
 const textCache = new Map<string, FileContent>()
 
-/** Remember one immutable answer, dropping the oldest past the cap. */
-function remember(key: string, content: FileContent): void {
-  textCache.delete(key)
-  textCache.set(key, content)
-  for (const oldest of textCache.keys()) {
-    if (textCache.size <= TEXT_CACHE_MAX) break
-    textCache.delete(oldest)
-  }
-}
-
 /** Read one file of a version. A stash keeps untracked files in a second commit. */
 export async function readVersionFile(api: Api, repo: string, version: FileVersion, path: string, signal: AbortSignal): Promise<FileContent> {
   const key = JSON.stringify([repo, version.scope, version.rev, path])
@@ -47,7 +37,7 @@ export async function readVersionFile(api: Api, repo: string, version: FileVersi
   if (content.kind === 'missing' && version.scope === 'stash') {
     content = await api.file(repo, { scope: 'stash-untracked', path, rev: version.rev }, signal)
   }
-  if (version.scope !== 'worktree') remember(key, content)
+  if (version.scope !== 'worktree') rememberLru(textCache, key, content, TEXT_CACHE_MAX)
   return content
 }
 

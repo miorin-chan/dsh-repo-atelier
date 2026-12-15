@@ -25,6 +25,7 @@ import {
 import type {
   BrowseAnchor, BrowseNavRow, BrowseRow, BrowseState, BrowseVersion, FileVersion, ListingState,
 } from './browse.js'
+import { rememberLru } from './detail.js'
 import { FileText } from './FileText.jsx'
 import type { ChangeSource } from './FileText.jsx'
 import type { FileEntry } from './tree.js'
@@ -173,13 +174,7 @@ export function FileView({
       reader.tree(root, { scope: at.scope, rev: at.rev, path }, controller.signal).then(
         (listing): ListingState => {
           if (at.scope !== 'worktree') {
-            const key = listingKey(root, at, path)
-            listingCache.delete(key)
-            listingCache.set(key, listing)
-            for (const oldest of listingCache.keys()) {
-              if (listingCache.size <= LISTING_CACHE_MAX) break
-              listingCache.delete(oldest)
-            }
+            rememberLru(listingCache, listingKey(root, at, path), listing, LISTING_CACHE_MAX)
           }
           return { status: 'ready', listing }
         },

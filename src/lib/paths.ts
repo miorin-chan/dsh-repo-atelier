@@ -49,6 +49,11 @@ export function validateRelPath(value: unknown): string | undefined {
   return parts.join('/')
 }
 
+/** A worktree path Git itself would refuse to track: one with a `.git` segment. */
+export function isGitMetadataPath(path: string): boolean {
+  return path.split('/').some(part => part.toLowerCase() === '.git')
+}
+
 /**
  * Accept one session-relative repository path.
  *

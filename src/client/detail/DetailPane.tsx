@@ -16,6 +16,7 @@ import type {
 } from '../api.js'
 import type { StashDetail, StashEntry } from '../../lib/stash-types.js'
 import { stashSaveReason, stashSha } from '../stash.js'
+import { useElementWidth } from '../useElementWidth.js'
 import { sharedRefs } from '../worktrees.js'
 import { errorMessage, formatCommitTime, formatCount, formatDateTime, formatPlural, shortChangeId, shortSha } from '../format.js'
 import { messageBody } from '../history/commits.js'
@@ -422,8 +423,8 @@ export function DetailPane({
     return { status: 'idle', detail: null, truncated: false, error: null }
   })
   const [attempt, setAttempt] = useState(0)
-  const [width, setWidth] = useState(0)
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const width = useElementWidth(rootRef)
   const treeControl = useRef<ChangeTreeControl | null>(null)
   const fileControl = useRef<FileViewControl | null>(null)
   const [revealLine, setRevealLine] = useState<{ key: string, line: number } | null>(null)
@@ -459,18 +460,6 @@ export function DetailPane({
     })
     return () => { controller.abort() }
   }, [api, attempt, cacheKey, detailCache, isWorktree, node, onMissing, repo, selectedStash])
-
-  // The tree's own width decides whether a side-by-side comparison fits.
-  useLayoutEffect(() => {
-    const element = rootRef.current
-    if (element === null) return undefined
-    const measure = () => { setWidth(element.clientWidth) }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return undefined
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => { observer.disconnect() }
-  }, [])
 
   const commit = reading.detail?.kind === 'commit' ? reading.detail.commit : null
   const stash = reading.detail?.kind === 'stash' ? reading.detail.stash : null

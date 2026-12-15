@@ -335,7 +335,7 @@ export function rowAt(tops: readonly number[], offset: number): number {
   return found
 }
 
-/** Store one entry in a bounded LRU map, evicting the oldest entries past `limit`. */
+/** Keep the most recent writes up to `limit`. Reading a key does not refresh its position. */
 export function rememberLru<K, V>(cache: Map<K, V> | null | undefined, key: K, value: V, limit: number): void {
   if (cache === undefined || cache === null) return
   cache.delete(key)

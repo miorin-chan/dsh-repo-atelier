@@ -20,7 +20,7 @@ import { CONTENT_MAX_BYTES, looksBinary } from './content.js'
 import { DIFF_MAX_BYTES, isBinaryDiff } from './diff.js'
 import { outputTooLarge, VcsError } from './errors.js'
 import type { GitRunner } from './git.js'
-import { literalPathspec } from './paths.js'
+import { isGitMetadataPath, literalPathspec } from './paths.js'
 import { requireCommit } from './ref-utils.js'
 import { requireStash } from './stash.js'
 import {
@@ -43,11 +43,6 @@ const SEARCH_MAX_BYTES = SEARCH_SCAN_MAX * 256
 
 /** Directories inspected at once in a working tree. */
 const FS_CONCURRENCY = 32
-
-/** Whether a path names Git metadata, which a working-tree listing never shows. */
-function isGitMetadata(path: string): boolean {
-  return path.split('/').some(part => part.toLowerCase() === '.git')
-}
 
 /** The trees a revision scope reads, the first winning on a shared path. */
 async function revisionTrees(git: GitRunner, root: string, target: TreeVersion, signal: AbortSignal): Promise<string[]> {
@@ -193,7 +188,7 @@ async function visibleEntries(git: GitRunner, root: string, entries: readonly Tr
 
 /** One directory of a working tree. */
 async function worktreeListing(ctx: Context, git: GitRunner, root: string, dir: string, signal: AbortSignal): Promise<TreeListing> {
-  if (isGitMetadata(dir)) return { kind: 'missing', path: dir }
+  if (isGitMetadataPath(dir)) return { kind: 'missing', path: dir }
   const read = await readDirectory(ctx, root, dir, signal)
   if (read === undefined) return { kind: 'missing', path: dir }
   const visible = await visibleEntries(git, root, read.entries, signal)
@@ -277,7 +272,7 @@ async function versionFile(
   ctx: Context, git: GitRunner, root: string, path: string, version: TreeVersion, signal: AbortSignal,
 ): Promise<VersionFile | null> {
   if (version.scope === 'worktree') {
-    if (isGitMetadata(path)) return null
+    if (isGitMetadataPath(path)) return null
     const parent = dirname(path)
     const directory = parent === '.' ? root
       : await containPath(ctx, root, parent, signal).then(target => ctx.fs.processPath(target), () => undefined)

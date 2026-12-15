@@ -69,6 +69,7 @@ import { WorktreeDialog } from './WorktreeDialog.jsx'
 import { RepositoryConfigDialog } from './RepositoryConfigDialog.jsx'
 import { useRepoActions } from './useRepoActions.js'
 import { useVcsWatch } from './useVcsWatch.js'
+import { useElementWidth } from './useElementWidth.js'
 import { useAutoFetch } from './useAutoFetch.js'
 import { TimelineSkeleton, TreeSkeleton } from './skeleton.jsx'
 import { PaneResizer } from './ui.jsx'
@@ -340,7 +341,6 @@ export function VcsView({
   const [refreshing, setRefreshing] = useState<string | null>(null)
   const refreshingRef = useRef(refreshing)
   refreshingRef.current = refreshing
-  const [width, setWidth] = useState(0)
   // The column the single-column layout shows: 'timeline' or 'detail'.
   const [singleView, setSingleView] = useState<'timeline' | 'detail'>('timeline')
   const [dirChildren, setDirChildren] = useState<Record<string, readonly UntrackedChild[]>>({})
@@ -363,6 +363,7 @@ export function VcsView({
   const [focusTick, setFocusTick] = useState(0)
 
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const width = useElementWidth(rootRef)
   const sessionRef = useRef(sessionId)
   const logKeyRef = useRef('')
   const attemptedDirsRef = useRef(new Map<string, number>())
@@ -1218,18 +1219,6 @@ export function VcsView({
     if (ranges.length === 0 || ranges.some(range => range.value === state.ref)) return
     update({ ref: capabilities.defaultRange ?? ranges[0].value })
   }, [capabilities, state.ref, update])
-
-  // Panel width decides the single-column layout.
-  useLayoutEffect(() => {
-    const element = rootRef.current
-    if (element === null) return undefined
-    const measure = () => { setWidth(element.clientWidth) }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return undefined
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => { observer.disconnect() }
-  }, [])
 
   const lastDiscoveryScope = useRef<string | null>(null)
   // Rediscover repositories independently of working-tree and history reads.

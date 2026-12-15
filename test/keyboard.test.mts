@@ -1535,6 +1535,19 @@ test('VcsView keeps one icon turning from a sync click until its refresh returns
   })
 })
 
+test('useElementWidth measures on mount even without ResizeObserver', async () => {
+  await withHarness({ width: 620 }, async harness => {
+    globalThis.ResizeObserver = undefined
+    const { useElementWidth } = await loadClientModule('src/client/useElementWidth.ts', harness)
+    function Pane() {
+      const ref = harness.react.useRef(null)
+      return harness.react.createElement('div', { ref }, String(useElementWidth(ref)))
+    }
+    harness.mount(harness.react.createElement(Pane))
+    assert.equal(textOf(harness.document.body), '620')
+  })
+})
+
 test('VcsView layout toggle shows the timeline beside the changes or one column at a time', async () => {
   const sha = 'd'.repeat(40)
   const json = body => ({ ok: true, status: 200, async json() { return body } })

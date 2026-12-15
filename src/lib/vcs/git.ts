@@ -49,7 +49,7 @@ import type { TreeListing, TreeSearchAnswer, TreeTarget, TreeVersion, VersionCom
 import { GitRunner } from '../git.js'
 import { annotateRemoteRefs, LOG_FORMAT, LOG_SKIP_MAX, parseLog, parseRefNames } from '../log.js'
 import { WORKING_TREE_NODE } from '../nodes.js'
-import { EMPTY_TREE, isFullSha, literalPathspec, validateRelPath } from '../paths.js'
+import { EMPTY_TREE, isFullSha, isGitMetadataPath, literalPathspec, validateRelPath } from '../paths.js'
 import type { IndexHead, IndexTransactionRunner } from '../index-transaction.js'
 import type { StatusBranch } from '../status.js'
 import { buildStatusGroups, parseNumstat, parsePorcelainV2 } from '../status.js'
@@ -134,11 +134,6 @@ function treeEntryAt(output: string, path: string): BlobEntry | null {
     return { mode, type, oid, ...size === '-' || size === undefined ? {} : { size: Number(size) } }
   }
   return null
-}
-
-/** A worktree path Git itself would refuse to track: one with a `.git` segment. */
-function isGitMetadataPath(path: string): boolean {
-  return path.split('/').some(part => part.toLowerCase() === '.git')
 }
 
 /** A staging write applies only to the branch and commit its status read saw. */

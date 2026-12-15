@@ -19,7 +19,7 @@ import {
 import {
   FOLD_LINES, SPLIT_MIN_WIDTH, STREAM_BUDGET, allFileFolds, budgetFolds, changedLines, revisionGroups, wholeStreamLimits,
   commitSummary, comparisonBase, diffTarget, estimateHeight, expandedFileFolds, hasUnfoldedFile, isFolded,
-  diffTargets, mergedWorktreeGroups, rowAt, streamSections, worktreeGroups,
+  diffTargets, mergedWorktreeGroups, rememberLru, rowAt, streamSections, worktreeGroups,
 } from '../lib/client/detail/detail.js'
 import { createQueue } from '../lib/client/detail/queue.js'
 import { counterpartKey, isStageable, mergedStageState, STAGE, stageFiles, UNSTAGE } from '../lib/client/detail/stage.js'
@@ -1422,6 +1422,16 @@ test('buildNodeRows lists every group in order, group rows included', () => {
   assert.deepEqual(buildNodeRows(groups).map(row => `${row.kind}:${row.key}`), [
     'group:staged|', 'file:staged|a.js', 'group:unstaged|', 'file:unstaged|b.js',
   ])
+})
+
+test('rememberLru evicts by last write and leaves the order intact on reads', () => {
+  const cache = new Map()
+  rememberLru(cache, 'a', 1, 2)
+  rememberLru(cache, 'b', 2, 2)
+  rememberLru(cache, 'a', 3, 2)
+  assert.equal(cache.get('b'), 2)
+  rememberLru(cache, 'c', 4, 2)
+  assert.deepEqual([...cache], [['a', 3], ['c', 4]])
 })
 
 test('diffTarget takes its scope from the file, not from its group', () => {
