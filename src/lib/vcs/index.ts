@@ -8,13 +8,14 @@
  * repository defaults to Jujutsu rather than to its Git side.
  *
  * A backend implements `require`, `status`, `log`, `commit`, `diff`, and
- * optionally `untracked` and `worktrees`, and exposes `capabilities`.
+ * optionally `file`, `untracked` and `worktrees`, and exposes `capabilities`.
  * The routes and the client never branch on an id.
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 
 import type { ActivityRepositoryAnswer, ActivityRequest } from '../activity.js'
+import type { ContentTarget, FileContent } from '../content.js'
 import type { DiffComparison } from '../diff.js'
 import type { FetchMode } from '../fetch.js'
 import type { SyncMode } from '../sync.js'
@@ -138,6 +139,8 @@ export interface TextDiffAnswer extends DiffComparison {
   path: string
   /** Shared-side object id the comparison saw, when known. */
   indexOid?: string
+  /** New-side object id the comparison saw, possibly abbreviated; a full text must start with it. */
+  newOid?: string
   /** Patch a line-staging write is checked against. */
   stagingPatch?: StagingPatch
   /** True when selected lines can be staged from this comparison. */
@@ -258,6 +261,8 @@ export interface VcsBackend {
   untracked?(root: string, raw: string | null, signal: AbortSignal): Promise<UntrackedListing>
   /** One file comparison. */
   diff(root: string, target: DiffTarget, signal: AbortSignal): Promise<DiffAnswer>
+  /** One file's full text at one version. */
+  file?(root: string, target: ContentTarget, signal: AbortSignal): Promise<FileContent>
   /** One page of history. */
   log(root: string, page: LogPage, signal: AbortSignal): Promise<LogPageAnswer>
   /** One page of local activity, without snapshotting a working copy. */

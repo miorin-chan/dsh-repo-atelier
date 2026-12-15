@@ -35,6 +35,7 @@ import {
 import { ChangeTree } from './ChangeTree.jsx'
 import type { BulkFoldMode, ChangeStage, ChangeTreeControl, DiffFetchResult, RowExpansion } from './ChangeTree.js'
 import type { ReadingAnchor } from '../state.js'
+import type { LineRange } from '../diff/context.js'
 
 /* The arrow turns back on itself: a U-turn, not a corner with a stub. */
 const STAGE_HISTORY_PATHS: Readonly<Record<'undo' | 'redo', string>> = {
@@ -322,6 +323,9 @@ export interface DetailPaneProps {
   folds: Record<string, boolean>
   onToggleFold: (key: string, folded: boolean) => void
   onSetFolds: (folds: Record<string, boolean>) => void
+  /** Unchanged lines each file expanded, by row key. */
+  context: Record<string, LineRange[]>
+  onSetContext: (key: string, ranges: LineRange[]) => void
   split: boolean
   wrap: boolean
   onToggleSplit: (split: boolean) => void
@@ -366,7 +370,7 @@ export interface DetailPaneProps {
 export function DetailPane({
   api, repo, node, summary, stashEntry, status, statusState, statusError,
   dirChildren, loadingDirs, dirs, collapsed, onToggleDir,
-  folds, onToggleFold, onSetFolds, split, wrap, onToggleSplit, onToggleWrap,
+  folds, onToggleFold, onSetFolds, context, onSetContext, split, wrap, onToggleSplit, onToggleWrap,
   mergeStaging = true, onToggleStageLayout,
   singleColumn, onBack, onLeaveNav, onSelectCommit, isLoaded, onMissing, onSettled,
   revision, backgroundDiffRevision, cache, detailCache, initialAnchor, onReading, control, capabilities, onRefActions,
@@ -742,6 +746,9 @@ export function DetailPane({
         rowExpansion={rowExpansion}
         budget={budget}
         folds={folds}
+        context={context}
+        onSetContext={onSetContext}
+        canReadContent={capabilities?.contentRead === true}
         split={showSplit}
         wrap={wrap}
         revision={revision}

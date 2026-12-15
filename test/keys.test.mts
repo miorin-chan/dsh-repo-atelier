@@ -99,7 +99,7 @@ test('zoneOf, isNavigationStop, isOverlayOrMenuTarget, and isDiscreteActionButto
   const treeRow = stubNode('button', { classes: ['vcs-tree-row'], dataset: { rowKey: 'commit|a.js' } })
   const hunkHeader = stubNode('div', {
     classes: ['vcs-diff-hunk-header'],
-    attrs: { 'data-diff-hunk-header': '' },
+    attrs: { 'data-diff-hunk-header': '', 'data-diff-stop': '' },
   })
   const diffLine = stubNode('div', { classes: ['vcs-diff-line'] })
   const treeScroll = stubNode('div', {

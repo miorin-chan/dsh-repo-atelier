@@ -195,7 +195,7 @@ export function zoneOf(element: unknown, stop: unknown = null): 'timeline' | 'tr
     || node?.dataset?.timelineIndex !== undefined
     || node?.dataset?.zone === 'tree'
     || node?.dataset?.rowKey !== undefined
-    || hasAttr(node, 'data-diff-hunk-header')
+    || hasAttr(node, 'data-diff-stop')
   ))
   if (found === null) return null
   if (found.dataset?.zone === 'timeline' || found.dataset?.timelineIndex !== undefined) return 'timeline'
@@ -204,13 +204,13 @@ export function zoneOf(element: unknown, stop: unknown = null): 'timeline' | 'tr
 
 /**
  * Whether `element` is (or sits inside) a cursor stop: a timeline row,
- * a change-tree row, or a diff hunk header.
+ * a change-tree row, or a diff stop (a hunk header or a gap row).
  */
 export function isNavigationStop(element: unknown, stop: unknown = null): boolean {
   return findAncestor(element, stop, node => (
     hasClass(node, 'vcs-timeline-row')
     || hasClass(node, 'vcs-tree-row')
-    || hasAttr(node, 'data-diff-hunk-header')
+    || hasAttr(node, 'data-diff-stop')
   )) !== null
 }
 

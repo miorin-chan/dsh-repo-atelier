@@ -5,6 +5,8 @@ import type { ActivityEntry } from '../../lib/activity.js'
 import { DetailPane } from '../detail/DetailPane.jsx'
 import type { DetailPaneProps } from '../detail/DetailPane.jsx'
 import type { ReadingAnchor } from '../state.js'
+import { withContext } from '../diff/context.js'
+import type { LineRange } from '../diff/context.js'
 import { Button, OpenRepositoryIcon } from '../ui.jsx'
 import { ActivityRepositoryName } from './ActivityTimeline.jsx'
 import type { ActivityRepository } from './ActivityTimeline.jsx'
@@ -14,6 +16,7 @@ import type { ActivityStop } from './activity-model.js'
 interface Reading {
   collapsed: Record<string, boolean>
   folds: Record<string, boolean>
+  context: Record<string, LineRange[]>
   anchor: ReadingAnchor | null
 }
 
@@ -31,7 +34,7 @@ type ActivityDetailProps = Pick<DetailPaneProps,
 const EMPTY = Object.freeze({})
 
 export function ActivityDetail({ row, repository, memory, onReveal, ...props }: ActivityDetailProps) {
-  const [reading, setReading] = useState<Reading>(() => memory.get(row.key) ?? { collapsed: {}, folds: {}, anchor: null })
+  const [reading, setReading] = useState<Reading>(() => memory.get(row.key) ?? { collapsed: {}, folds: {}, context: {}, anchor: null })
   const live = useRef(reading)
   const initialAnchor = useRef(reading.anchor)
   const remember = useCallback((patch: Partial<Reading>) => {
@@ -62,6 +65,8 @@ export function ActivityDetail({ row, repository, memory, onReveal, ...props }: 
       folds={reading.folds}
       onToggleFold={(key, folded) => { remember({ folds: { ...live.current.folds, [key]: folded } }) }}
       onSetFolds={folds => { remember({ folds }) }}
+      context={reading.context}
+      onSetContext={(key, ranges) => { remember({ context: withContext(live.current.context, key, ranges) }) }}
       initialAnchor={initialAnchor.current}
       onReading={onReading}
       backgroundDiffRevision={undefined}

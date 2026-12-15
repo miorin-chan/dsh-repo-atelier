@@ -28,6 +28,8 @@ import { findAncestor } from '../keys.js'
 import type { ElementLike } from '../keys.js'
 import { Button, languageForPath, useCodeHighlighter } from '../primitives.js'
 import type { CodeHighlighter, HighlightSpan } from '../primitives.js'
+import { CONTEXT_STEP, diffGaps, knownLineCount, layoutGaps, pieceActions } from './context.js'
+import type { Gap, GapPiece, LineRange } from './context.js'
 
 /** Which comparison one hunk or line came from. */
 export type DiffSide = 'staged' | 'unstaged'
@@ -71,6 +73,7 @@ export interface VcsTextDiff {
   lineStaging?: boolean
   fingerprint?: string
   indexOid?: string
+  newOid?: string
 }
 
 /** A comparison the Host declines to send in text form. */
@@ -249,9 +252,46 @@ export type IsSelected = (
 /** The staging controls for one hunk position. */
 export type StageHunk = (position: number) => HunkUi | null
 
+/** Why a comparison's gaps cannot be filled. */
+export type ContextBlock = 'conflict' | 'binary' | 'oversized' | 'changed' | 'separate' | 'error'
+
+/**
+ * The new side's full text and what the reader expanded of it, which fill a
+ * comparison's gaps. Expanded lines only add context: staging still reads the
+ * hunks alone.
+ */
+export interface DiffContext {
+  /** The new side's lines; null until the full text arrives. */
+  lines: readonly string[] | null
+  /** The new side's line count, once the full text proves it. */
+  total: number | undefined
+  /** New-side ranges the reader expanded. */
+  ranges: readonly LineRange[]
+  /** Why the gaps cannot be filled, when they cannot. */
+  blocked?: ContextBlock | undefined
+  /** Expand one range of the given gaps. */
+  onExpand: (range: LineRange, gaps: readonly Gap[]) => void
+  /** Read the full text again after it failed. */
+  onRetry?: (() => void) | undefined
+}
+
+/** The message of each reason a gap cannot expand. */
+const CONTEXT_BLOCK_TEXT: Record<ContextBlock, string> = {
+  conflict: 'context.conflict',
+  binary: 'context.binary',
+  oversized: 'context.oversized',
+  changed: 'context.changed',
+  separate: 'context.separate',
+  error: 'context.error',
+}
+
+/** Render the gap before one hunk position (the hunk count for the last) in one layout column. */
+export type RenderGap = (before: number, side: RenderSide) => ReactNode
+
 /** The side-by-side view's props. */
 export interface SplitColumnsProps {
   hunks: readonly VcsHunk[]
+  renderGap: RenderGap
   highlights: readonly HunkHighlights[]
   renderNumber: RenderNumber
   lineState: LineState
@@ -282,6 +322,8 @@ export interface FileDiffProps {
   onRegisterSelectionClear?: RegisterSelectionClear | undefined
   onInteractionChange?: InteractionChange | undefined
   selectionScope?: SelectionScope
+  /** The full text that fills the gaps between hunks, when this comparison can show it. */
+  context?: DiffContext | undefined
   t: Translate
   locale?: string
 }
@@ -407,6 +449,7 @@ function renderHunkHeader(label: string, actions: ReactNode, keyShortcuts: strin
   return h('div', {
     className: 'vcs-diff-hunk-header',
     'data-diff-hunk-header': '',
+    'data-diff-stop': '',
     'aria-keyshortcuts': keyShortcuts,
     tabIndex: -1,
   },
@@ -483,7 +526,7 @@ function useHorizontalScrollFlag(): (element: HTMLElement | null | undefined) =>
  * Every line is one fixed-height row, which keeps the sides aligned.
  */
 function SplitColumns({
-  hunks, highlights, renderNumber, lineState, isSelected, stageHunk, onHorizontalScroll, t,
+  hunks, renderGap, highlights, renderNumber, lineState, isSelected, stageHunk, onHorizontalScroll, t,
 }: SplitColumnsProps) {
   const paired = useMemo(() => hunks.map(hunk => ({ header: hunkHeader(hunk, t), rows: splitRows(hunk) })), [hunks, t])
   const columns = useRef<{ left: HTMLDivElement | null; right: HTMLDivElement | null }>({ left: null, right: null })
@@ -521,9 +564,9 @@ function SplitColumns({
       ref: (element: HTMLDivElement | null): void => { columns.current[side] = element },
       onScroll: follow(side),
     },
-    paired.map((hunk, position) => {
+    paired.flatMap((hunk, position) => {
       const hunkUi = side === 'left' ? stageHunk(position) : null
-      return h('section', { key: position, className: 'vcs-diff-hunk' },
+      return [renderGap(position, side), h('section', { key: position, className: 'vcs-diff-hunk' },
         renderHunkHeader(hunk.header, hunkUi?.node ?? null, hunkUi?.keyShortcuts),
         hunk.rows.map((row, at) => {
           const cell = row[side]
@@ -542,10 +585,18 @@ function SplitColumns({
           },
           renderNumber(position, cell?.kind, cell?.no, seq, side),
           h(DiffText, { text: cell?.text ?? '', spans }))
-        }))
-    })))
+        }))]
+    }).concat(renderGap(paired.length, side))))
   )
 }
+
+/** A line number of expanded context, outside the staging row sequence. */
+function contextNumber(number: number) {
+  return h('span', { className: 'vcs-diff-number' }, number)
+}
+
+/** Ranges used when nothing may be shown. */
+const NO_RANGES: readonly LineRange[] = Object.freeze([])
 
 function plainNumber(number: number | undefined, seq: number, side: RenderSide) {
   return h('span', {
@@ -584,12 +635,37 @@ function nativeDiffSelection(body: HTMLElement | null): Selection | null {
  */
 function TextDiff({
   diff, split, wrap, onStageLines, stageScope, stageDisabled, stageSources, showStageState,
-  onRegisterHunks, onRegisterSelectionClear, onInteractionChange, selectionScope, t, locale,
+  onRegisterHunks, onRegisterSelectionClear, onInteractionChange, selectionScope, context, t, locale,
 }: TextDiffProps) {
   const note = noteOf(diff)
   const { hunks, truncated } = useMemo(() => renderedHunks(diff.hunks), [diff.hunks])
   const highlight = useCodeHighlighter(languageForPath(diff.path))
   const highlights = useMemo(() => hunks.map(hunk => hunkHighlights(hunk, highlight)), [hunks, highlight])
+
+  // A comparison cut at the line cap has no gaps to offer: the cut already hides lines.
+  const hasContext = context !== undefined && !truncated
+  const contextTotal = context?.total ?? knownLineCount(hunks)
+  const gaps = useMemo(() => (hasContext ? diffGaps(hunks, contextTotal) : []), [contextTotal, hasContext, hunks])
+  const hunkLines = useMemo(() => hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0), [hunks])
+  const ranges = context === undefined || context.blocked !== undefined ? NO_RANGES : context.ranges
+  const layout = useMemo(() => layoutGaps(gaps, ranges, MAX_RENDERED_LINES - hunkLines), [gaps, hunkLines, ranges])
+  const contextLines = context?.lines ?? null
+  // Unchanged lines are the same on both sides, so one highlight serves both columns.
+  const contextSpans = useMemo(() => {
+    const spans = new Map<number, HighlightSpan[]>()
+    if (contextLines === null) return spans
+    for (const piece of layout.pieces.flat()) {
+      if (piece.kind !== 'shown') continue
+      const text = contextLines.slice(piece.start - 1, piece.end)
+      const highlighted = highlight(text.join('\n'))
+      if (highlighted === undefined) return undefined
+      text.forEach((_, at) => { spans.set(piece.start + at, highlighted[at] ?? []) })
+    }
+    return spans
+  }, [contextLines, highlight, layout])
+  const shownContext = layout.pieces.flat()
+    .reduce((sum, piece) => (piece.kind === 'shown' ? sum + piece.end - piece.start + 1 : sum), 0)
+  const contextFull = hunkLines + shownContext >= MAX_RENDERED_LINES
   const rootRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const onHorizontalScroll = useHorizontalScrollFlag()
@@ -1173,6 +1249,92 @@ function TextDiff({
     }, buttons)
   }, [applyChanges, canApply, clearSelection, locale, selection, sourceFor, t, targetByKey])
 
+  /** Rows of expanded context, laid out like the hunk lines around them. */
+  const renderContextRows = (piece: GapPiece, side: RenderSide): ReactNode[] => {
+    const rows: ReactNode[] = []
+    for (let line = piece.start; line <= piece.end; line += 1) {
+      const old = line + piece.offset
+      const text = contextLines?.[line - 1] ?? ''
+      const spans = contextSpans?.get(line)
+      const loading = contextLines === null ? 'true' : undefined
+      const shared = { key: line, 'data-diff-line': 'context', 'data-diff-context': '', 'aria-busy': loading }
+      if (side === 'left' || side === 'right') {
+        rows.push(h('div', { ...shared, className: 'vcs-diff-side-line vcs-diff-context', 'data-diff-side': side },
+          contextNumber(side === 'left' ? old : line), h(DiffText, { text, spans })))
+      } else if (split) {
+        const cell = (no: number) => h('span', { className: 'vcs-diff-cell vcs-diff-context' }, contextNumber(no), h(DiffText, { text, spans }))
+        rows.push(h('div', { ...shared, className: 'vcs-diff-split-line' }, cell(old), cell(line)))
+      } else {
+        rows.push(h('div', { ...shared, className: 'vcs-diff-line vcs-diff-context' },
+          contextNumber(old), contextNumber(line), h('span', { className: 'vcs-diff-sign' }, ' '), h(DiffText, { text, spans })))
+      }
+    }
+    return rows
+  }
+
+  /** The controls of one hidden run: steps and the whole run, or why it cannot expand. */
+  const gapControls = (piece: GapPiece): ReactNode => {
+    if (context === undefined) return null
+    if (context.blocked !== undefined) {
+      return h('span', { className: 'vcs-diff-gap-reason', 'data-gap-blocked': context.blocked },
+        t(CONTEXT_BLOCK_TEXT[context.blocked]),
+        context.blocked === 'error' && context.onRetry !== undefined
+          ? h('button', {
+            type: 'button', className: 'vcs-diff-gap-btn', tabIndex: -1, onClick: context.onRetry,
+            onMouseDown: (event: ReactMouseEvent) => { event.preventDefault() },
+          }, t('diff.retry'))
+          : null)
+    }
+    if (contextFull) return h('span', { className: 'vcs-diff-gap-reason', 'data-gap-blocked': 'capped' }, t('context.capped'))
+    const count = piece.end - piece.start + 1
+    const actions = pieceActions(piece, contextTotal)
+    const button = (action: 'up' | 'down' | 'all', range: LineRange, text: string, label: string) => h('button', {
+      key: action,
+      type: 'button',
+      className: 'vcs-diff-gap-btn',
+      tabIndex: -1,
+      'data-gap-action': action,
+      'aria-label': label,
+      title: label,
+      onMouseDown: (event: ReactMouseEvent) => { event.preventDefault() },
+      onClick: () => { context.onExpand(range, gaps) },
+    }, text)
+    const step = (key: string) => formatPlural(t, key, CONTEXT_STEP, locale)
+    return h('span', { className: 'vcs-diff-gap-actions' },
+      actions.up === undefined ? null : button('up', actions.up, '↑', step('context.expandUp')),
+      actions.down === undefined ? null : button('down', actions.down, '↓', step('context.expandDown')),
+      actions.up === undefined && actions.down === undefined
+        ? button('all', actions.all, t('context.expand'), formatPlural(t, 'context.expandLines', count, locale))
+        : button('all', actions.all, t('context.expandAll'), formatPlural(t, 'context.expandAllLines', count, locale)))
+  }
+
+  /**
+   * One gap: its expanded lines and a row for each run still hidden. The row
+   * is a keyboard stop beside the hunk headers; its controls sit in the left
+   * column of a side-by-side view, as the hunk actions do.
+   */
+  const renderGap: RenderGap = (before, side) => {
+    const index = gaps.findIndex(gap => gap.before === before)
+    if (index < 0) return null
+    return h('div', { key: `gap-${before}`, className: 'vcs-diff-gaps' }, layout.pieces[index].map(piece => {
+      if (piece.kind === 'shown') return renderContextRows(piece, side)
+      const count = piece.end - piece.start + 1
+      const labelKey = piece.start === 1 ? 'context.gapStart'
+        : contextTotal !== undefined && piece.end === contextTotal ? 'context.gapEnd' : 'context.gap'
+      return h('div', {
+        key: `hidden-${piece.start}`,
+        className: 'vcs-diff-gap',
+        'data-diff-gap': '',
+        'data-diff-stop': '',
+        tabIndex: -1,
+      },
+      h('span', { className: 'vcs-diff-gap-label' },
+        h('span', { className: 'vcs-diff-gap-mark', 'aria-hidden': 'true' }, '⋯'),
+        formatPlural(t, labelKey, count, locale)),
+      side === 'right' ? null : gapControls(piece))
+    }))
+  }
+
   const children: ReactNode[] = []
   if (note !== undefined) {
     children.push(h('p', {
@@ -1190,7 +1352,7 @@ function TextDiff({
   }
   if (split && !wrap) {
     children.push(h(SplitColumns, {
-      key: 'columns', hunks, highlights, renderNumber, lineState, isSelected, stageHunk, onHorizontalScroll, t,
+      key: 'columns', hunks, renderGap, highlights, renderNumber, lineState, isSelected, stageHunk, onHorizontalScroll, t,
     }))
   } else {
     const renderWrappedSplitCell = (
@@ -1213,6 +1375,7 @@ function TextDiff({
     }))
     let rowSeq = 0
     hunks.forEach((hunk, position) => {
+      children.push(renderGap(position, 'unified'))
       const highlighted = highlights[position]
       const hunkUi = stageHunk(position)
       const rows = split
@@ -1252,6 +1415,7 @@ function TextDiff({
         renderHunkHeader(hunkHeader(hunk, t), hunkUi?.node ?? null, hunkUi?.keyShortcuts),
         rows))
     })
+    children.push(renderGap(hunks.length, 'unified'))
   }
   return h('div', { className: 'vcs-diff-surface', ref: rootRef },
     h('div', {
@@ -1303,7 +1467,7 @@ function diffSkeleton(label: string) {
  */
 export function FileDiff({
   state, split, wrap, retry, onStageLines, stageScope, stageDisabled, stageSources, showStageState,
-  onRegisterHunks, onRegisterSelectionClear, onInteractionChange, selectionScope, t, locale,
+  onRegisterHunks, onRegisterSelectionClear, onInteractionChange, selectionScope, context, t, locale,
 }: FileDiffProps) {
   let content: ReactNode
   if (state === undefined || state === 'loading') {
@@ -1327,7 +1491,7 @@ export function FileDiff({
     const oneSided = isOneSided(state)
     content = h(TextDiff, {
       diff: state, split: split && !oneSided, wrap, onStageLines, stageScope, stageDisabled,
-      stageSources, showStageState, onRegisterHunks, onRegisterSelectionClear, onInteractionChange, selectionScope, t, locale,
+      stageSources, showStageState, onRegisterHunks, onRegisterSelectionClear, onInteractionChange, selectionScope, context, t, locale,
     })
   }
   return h('div', { className: 'vcs-diff-root' }, content)

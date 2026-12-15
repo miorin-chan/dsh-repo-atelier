@@ -10,7 +10,7 @@
  * always knows which group and file own the next hunk.
  *
  * Keyboard and scroll share one cursor over a single vertical list: tree rows
- * and the hunk headers of open comparisons. Up/down or `j`/`k` move this list,
+ * and the hunk headers and gap rows of open comparisons. Up/down or `j`/`k` move this list,
  * brackets move rows, and the wheel, trackpad or paging move the cursor to the
  * stop being read. Neither input overrides the other.
  */
@@ -21,9 +21,11 @@ import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import type { Api, DiffTarget, StageRequest } from '../api.js'
 import { FileDiff, isValidDiff, MAX_RENDERED_LINES } from '../diff/FileDiff.js'
 import type {
-  DiffSide, HunkHandler, InteractionChange, RegisterHunks, RegisterSelectionClear, StageLines, StageMeta,
+  ContextBlock, DiffContext, DiffSide, HunkHandler, InteractionChange, RegisterHunks, RegisterSelectionClear, StageLines, StageMeta,
   StageSource, VcsFileDiff, VcsTextDiff,
 } from '../diff/FileDiff.js'
+import { diffGaps, expandRange, knownLineCount, lastHunkLine, sameContent, textLines } from '../diff/context.js'
+import type { Gap, LineRange } from '../diff/context.js'
 import { mergeDiffs } from '../diff/merge.js'
 import { formatPlural, lineCounts, splitPath, statusKey } from '../format.js'
 import {
@@ -38,6 +40,8 @@ import {
 } from './detail.js'
 import type { FoldReason } from './detail.js'
 import { adoptComparison, keepsActiveFiles } from './comparison.js'
+import { cachedContent, canFillGaps, contentKey, contentTarget, isFileContent, rememberContent } from './content.js'
+import type { ContentFetch, ContentFetchResult } from './content.js'
 import type { ComparisonAnswer } from './comparison.js'
 import { createQueue } from './queue.js'
 import type { RequestQueue } from './queue.js'
@@ -67,12 +71,16 @@ export type DiffFetchResult =
   | { status: 'ready'; diff: ReadyDiff }
   | { status: 'missing' | 'error'; diff: null }
 
-/** Ask for one target's comparison; the returned canceller drops it from the queue. */
+/**
+ * Ask for one target's comparison; the returned canceller drops it from the
+ * queue. `fresh` skips the cached answer and replaces it.
+ */
 export type DiffFetch = (
   target: DiffTarget,
   answerRevision: number,
   worktreeRevision: number | undefined,
   onAnswer: (result: DiffFetchResult) => void,
+  fresh?: boolean,
 ) => (() => void) | undefined
 
 /** The identity of one comparison request; adopted into the next answer. */
@@ -137,10 +145,20 @@ interface RefreshedAnchor {
   rows: readonly TreeRow[]
 }
 
-/** The cursor stop: one tree row and, inside an open file, one hunk. */
+/**
+ * The cursor stop: one tree row and, inside an open file, one diff stop (a
+ * hunk header or a gap row), counted from the top of the file's comparison.
+ */
 interface Cursor {
   row: number
-  hunk: number
+  stop: number
+}
+
+/** One keyboard stop inside a comparison and whether it heads a hunk. */
+interface DiffStop {
+  top: number
+  element: HTMLElement
+  hunk: boolean
 }
 
 /** What one row's staging controls would write, or why they cannot. */
@@ -268,8 +286,34 @@ interface FileBodyProps {
   onRegisterSelectionClear: ((fileKey: string, clear: (() => boolean) | null) => void) | undefined
   onInteractionChange: ((fileKey: string, interacting: boolean) => void) | undefined
   interacting: boolean
+  /** Read the full texts that fill gaps; absent when the repository cannot. */
+  requestContent: ContentFetch | undefined
+  /** The unchanged lines this file expanded. */
+  contextRanges: readonly LineRange[] | undefined
+  onSetContext: ((fileKey: string, ranges: LineRange[]) => void) | undefined
   t: Translate
   locale: string | undefined
+}
+
+/** One file's full text as one answer gave it. */
+interface ContentAnswer {
+  key: string
+  result: ContentFetchResult
+}
+
+/** Ranges of a file that expanded nothing. */
+const NO_CONTEXT: readonly LineRange[] = Object.freeze([])
+
+/** Why one full-text answer cannot fill a comparison's gaps, or undefined when it can. */
+function contentBlock(result: ContentFetchResult, diff: VcsTextDiff & { newOid: string }): ContextBlock | undefined {
+  if (result.status === 'error') return 'error'
+  const { content } = result
+  if (content.kind === 'binary') return 'binary'
+  if (content.kind === 'oversized') return 'oversized'
+  if (content.kind !== 'text') return 'changed'
+  if (content.conflict === true) return 'conflict'
+  if (!sameContent(diff.newOid, content.oid) || content.lines < lastHunkLine(diff.hunks)) return 'changed'
+  return undefined
 }
 
 /**
@@ -281,9 +325,14 @@ interface FileBodyProps {
  */
 const FileBody = memo(function FileBody({
   fileKey, group, entry, repo, rev, near, folded, foldReason, request, revision, backgroundDiffRevision,
-  split, wrap, onStage, stageDisabled, onRegisterHunks, onRegisterSelectionClear, onInteractionChange, interacting, t, locale,
+  split, wrap, onStage, stageDisabled, onRegisterHunks, onRegisterSelectionClear, onInteractionChange, interacting,
+  requestContent, contextRanges = NO_CONTEXT, onSetContext, t, locale,
 }: FileBodyProps) {
   const [shown, setShown] = useState<DiffAnswer | null>(null)
+  const [content, setContent] = useState<ContentAnswer | null>(null)
+  const [contentAttempt, setContentAttempt] = useState(0)
+  // The diff attempt that re-reads the comparison after its full text disagreed with it.
+  const [reread, setReread] = useState<number | null>(null)
   const [loaded, setLoaded] = useState<DiffAnswer | null>(null)
   const [attempt, setAttempt] = useState(0)
   const targets = diffTargets(group, entry, rev)
@@ -372,12 +421,13 @@ const FileBody = memo(function FileBody({
     if (folded || !near || loaded?.request === comparison) return undefined
     // Settle both sources together so a merged file cannot mix revisions.
     const results = new Map<string, DiffAnswerResult>()
+    const fresh = reread === attempt
     const cancel = targets.map(target => request(target, revision, worktreeRevision, result => {
       results.set(target.scope, { ...result, target: targetKey(target), source: target })
       if (results.size === targets.length) {
         setLoaded({ results: targets.map(source => results.get(source.scope)!), request: comparison })
       }
-    }))
+    }, fresh))
     return () => { for (const stop of cancel) stop?.() }
     // `comparison` keys both `targets` and `loaded`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -394,10 +444,78 @@ const FileBody = memo(function FileBody({
     if (group !== 'merged' || staged?.diff?.kind !== 'text' || unstaged?.diff?.kind !== 'text'
       || staged.diff.indexOid === undefined || staged.diff.indexOid !== unstaged.diff.indexOid
       || staged.diff.hunks.length === 0 || unstaged.diff.hunks.length === 0 || staged.diff.coarse || unstaged.diff.coarse) return null
-    const diff = mergeDiffs(staged.diff, unstaged.diff)
+    // The combined comparison ends at the working tree, as the unstaged one does.
+    const diff = { ...mergeDiffs(staged.diff, unstaged.diff), newOid: unstaged.diff.newOid }
     const length = diff.hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0)
     return length <= MAX_RENDERED_LINES ? diff : null
   }, [results, group])
+
+  // The one comparison whose gaps a full text fills: the combined one, or a
+  // file's only source. Separate staged and unstaged comparisons keep their gaps.
+  const single = combined === null && results.length === 1 && results[0].status === 'ready' ? results[0] : null
+  const fillable = combined ?? single?.diff ?? null
+  const fillSource = combined !== null ? results[1]?.source : single?.source
+  const fillTarget = requestContent === undefined || fillSource === undefined || !canFillGaps(fillable)
+    ? null
+    : contentTarget(fillSource)
+  const conflicted = entry.conflict === true || entry.status === 'U'
+  const fillOid = canFillGaps(fillable) ? fillable.newOid : ''
+  // Hunks that reach both ends of the file leave nothing for a full text to fill.
+  const known = canFillGaps(fillable) ? knownLineCount(fillable.hunks) : undefined
+  const hasGaps = canFillGaps(fillable) && (known === undefined || diffGaps(fillable.hunks, known).length > 0)
+  const readable = fillTarget !== null
+  const fillKey = fillTarget === null || conflicted || !hasGaps ? null : contentKey(repo, fillTarget, fillOid)
+  const currentContent = content !== null && content.key === fillKey ? content : null
+
+  useEffect(() => {
+    if (folded || !near || fillKey === null || fillTarget === null || requestContent === undefined) return undefined
+    if (content?.key === fillKey && content.result.status === 'ready' && contentAttempt === 0) return undefined
+    return requestContent(fillTarget, fillOid, result => { setContent({ key: fillKey, result }) })
+    // `fillKey` names the target and the object id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folded, near, fillKey, contentAttempt, requestContent])
+
+  // A full text that disagrees with its comparison means the file changed
+  // between the two reads. Read the comparison once more, bypassing its cache;
+  // only a second disagreement says the file changed.
+  const block = currentContent !== null && canFillGaps(fillable) ? contentBlock(currentContent.result, fillable) : undefined
+  const mismatch = block === 'changed'
+  const matched = currentContent !== null && block === undefined
+  const rereading = reread !== null && (answer?.request.attempt ?? attempt) < reread
+  useEffect(() => {
+    if (matched && reread !== null) setReread(null)
+    if (!mismatch || reread !== null) return
+    const next = attempt + 1
+    setReread(next)
+    setAttempt(next)
+    setContentAttempt(value => value + 1)
+  }, [attempt, matched, mismatch, reread])
+
+  const diffContext = useMemo((): DiffContext | undefined => {
+    if (!canFillGaps(fillable) || !hasGaps || !readable || onSetContext === undefined) return undefined
+    const onExpand = (range: LineRange, gaps: readonly Gap[]) => {
+      onSetContext(fileKey, expandRange(contextRanges, gaps, range))
+    }
+    if (conflicted) return { lines: null, total: undefined, ranges: contextRanges, blocked: 'conflict', onExpand }
+    if (currentContent === null || rereading) return { lines: null, total: undefined, ranges: contextRanges, onExpand }
+    const blocked = contentBlock(currentContent.result, fillable)
+    if (blocked !== undefined || currentContent.result.status !== 'ready' || currentContent.result.content.kind !== 'text') {
+      return {
+        lines: null, total: undefined, ranges: contextRanges, blocked: blocked ?? 'error', onExpand,
+        onRetry: () => { setContentAttempt(value => value + 1) },
+      }
+    }
+    const lines = textLines(currentContent.result.content.text)
+    return { lines, total: lines.length, ranges: contextRanges, onExpand }
+  }, [conflicted, contextRanges, currentContent, fileKey, fillable, hasGaps, onSetContext, readable, rereading])
+
+  // Separate staged and unstaged comparisons share one row and its expanded
+  // ranges, but number their new sides differently; their gaps say so.
+  const separateContext = useMemo((): DiffContext | undefined => (
+    combined !== null || requestContent === undefined || onSetContext === undefined || results.length < 2
+      ? undefined
+      : { lines: null, total: undefined, ranges: NO_CONTEXT, blocked: 'separate', onExpand: () => undefined }
+  ), [combined, onSetContext, requestContent, results.length])
 
   if (folded) {
     if (foldReason === undefined) return null
@@ -422,7 +540,7 @@ const FileBody = memo(function FileBody({
       onStageLines: stageLines(source),
     }]))
     return <FileDiff state={combined} split={split} wrap={wrap} retry={retry} stageSources={stageSources}
-      stageDisabled={busy} showStageState={true} selectionScope={selectionScope}
+      stageDisabled={busy} showStageState={true} selectionScope={selectionScope} context={diffContext}
       onRegisterHunks={registerSourceHunks(0)} onRegisterSelectionClear={registerSourceClear(0)}
       onInteractionChange={reportSourceInteraction(0)} t={t} locale={locale} />
   }
@@ -442,6 +560,7 @@ const FileBody = memo(function FileBody({
       onRegisterHunks={registerSourceHunks(sourceIndex)}
       onRegisterSelectionClear={registerSourceClear(sourceIndex)}
       onInteractionChange={reportSourceInteraction(sourceIndex)}
+      context={results.length === 1 ? diffContext : canFillGaps(diff) ? separateContext : undefined}
       t={t}
       locale={locale}
     />
@@ -464,6 +583,11 @@ export interface ChangeTreeProps {
   rowExpansion: RowExpansion
   budget: ReadonlyMap<string, FoldReason>
   folds: Record<string, boolean>
+  /** Unchanged lines each file expanded, by row key. */
+  context?: Record<string, LineRange[]>
+  onSetContext?: (key: string, ranges: LineRange[]) => void
+  /** Whether the repository reads full texts, which fill the gaps between hunks. */
+  canReadContent?: boolean
   split: boolean
   wrap: boolean
   revision: number
@@ -486,8 +610,8 @@ export interface ChangeTreeProps {
 
 /** Render the change tree of one node. */
 export function ChangeTree({
-  api, repo, rev, rows: nextRows, rowExpansion, budget, folds, split, wrap, revision, backgroundDiffRevision, cache,
-  initialAnchor, onReading, onToggleRow, onBulkFold, onLeave, control, before = null, onStage,
+  api, repo, rev, rows: nextRows, rowExpansion, budget, folds, context, onSetContext, canReadContent = false,
+  split, wrap, revision, backgroundDiffRevision, cache, initialAnchor, onReading, onToggleRow, onBulkFold, onLeave, control, before = null, onStage,
   partiallyStaged, stageDisabled, onInteractionChange, t, locale,
 }: ChangeTreeProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -542,8 +666,9 @@ export function ChangeTree({
   const queue = useMemo<RequestQueue>(() => createQueue(MAX_PARALLEL), [])
   const [near, setNear] = useState<Map<string, boolean>>(() => new Map())
   const [everyNear, setEveryNear] = useState(false)
-  const [cursor, setCursor] = useState<Cursor>({ row: 0, hunk: -1 })
-  const cursorRef = useRef<Cursor>({ row: 0, hunk: -1 })
+  const [cursor, setCursor] = useState<Cursor>({ row: 0, stop: -1 })
+  const cursorRef = useRef<Cursor>({ row: 0, stop: -1 })
+  const pendingStopFocusRef = useRef<{ key: string; stop: number } | null>(null)
   const readingRef = useRef<string | null>(initialAnchor?.key ?? null)
   const [readingKey, setReadingKey] = useState<string | null>(initialAnchor?.key ?? null)
 
@@ -570,8 +695,8 @@ export function ChangeTree({
     [isRowFolded, rows],
   )
 
-  const setCursorAt = useCallback((row: number, hunk = -1) => {
-    const next = { row, hunk }
+  const setCursorAt = useCallback((row: number, stop = -1) => {
+    const next = { row, stop }
     cursorRef.current = next
     setCursor(next)
   }, [])
@@ -607,10 +732,10 @@ export function ChangeTree({
   cacheRef.current = cache
 
   /** Ask for one comparison through the cache and the queue; returns a canceller. */
-  const request = useCallback<DiffFetch>((target, answerRevision, worktreeRevision, onAnswer) => {
+  const request = useCallback<DiffFetch>((target, answerRevision, worktreeRevision, onAnswer, fresh = false) => {
     const requestCache = cacheRef.current
     const key = JSON.stringify([repo, targetKey(target), answerRevision, worktreeRevision])
-    const cached = requestCache.get(key)
+    const cached = fresh ? undefined : requestCache.get(key)
     if (cached !== undefined) {
       onAnswer(cached)
       return undefined
@@ -641,6 +766,45 @@ export function ChangeTree({
       controller.abort()
     }
   }, [api, queue, repo])
+
+  /** Ask for one full text through the shared cache and the queue; returns a canceller. */
+  const requestContent = useCallback<ContentFetch>((target, newOid, onAnswer) => {
+    const key = contentKey(repo, target, newOid)
+    const cached = cachedContent(key)
+    if (cached !== undefined) {
+      onAnswer({ status: 'ready', content: cached })
+      return undefined
+    }
+    const controller = new AbortController()
+    let settled = false
+    const cancel = queue.enqueue(() => {
+      if (controller.signal.aborted) return Promise.resolve()
+      return api.file(repo, target, controller.signal).then(content => {
+        if (controller.signal.aborted) return
+        settled = true
+        if (!isFileContent(content)) {
+          onAnswer({ status: 'error' })
+          return
+        }
+        rememberContent(key, target, newOid, content)
+        onAnswer({ status: 'ready', content })
+      }, (error: RequestFailure) => {
+        if (error?.name === 'AbortError' || controller.signal.aborted) return
+        settled = true
+        onAnswer({ status: 'error' })
+      })
+    })
+    return () => {
+      if (settled) return
+      cancel()
+      controller.abort()
+    }
+  }, [api, queue, repo])
+
+  // The parent's callback may change every render; FileBody keeps one.
+  const setContextRef = useRef(onSetContext)
+  setContextRef.current = onSetContext
+  const setFileContext = useCallback((key: string, ranges: LineRange[]) => { setContextRef.current?.(key, ranges) }, [])
 
   // Files near the viewport, as the browser reports them.
   useEffect(() => {
@@ -747,11 +911,39 @@ export function ChangeTree({
     else selectionClearersRef.current.set(fileKey, clearer)
   }, [])
 
-  /** Focus one hunk header without letting the browser scroll it again. */
-  const focusHunkElement = useCallback((key: string, hunk: number) => {
-    const header = bodyEls.current.get(key)?.querySelectorAll<HTMLElement>('[data-diff-hunk-header]')[hunk]
-    header?.focus?.({ preventScroll: true })
-  }, [])
+  /**
+   * The keyboard stops inside one file's comparison, top to bottom. A
+   * side-by-side comparison draws each stop in both columns; they align, and
+   * the left one, first in document order, stands for both.
+   */
+  const diffStops = useCallback((key: string): DiffStop[] => {
+    const body = bodyEls.current.get(key)
+    if (body === undefined) return []
+    const byTop = new Map<number, HTMLElement>()
+    for (const element of body.querySelectorAll<HTMLElement>('[data-diff-stop]')) {
+      const top = flowTop(element)
+      if (!byTop.has(top)) byTop.set(top, element)
+    }
+    return [...byTop].sort((a, b) => a[0] - b[0])
+      .map(([top, element]) => ({ top, element, hunk: hasAttr(element, 'data-diff-hunk-header') }))
+  }, [flowTop])
+
+  /** The stop of one hunk header, clamped to the hunks shown; -1 when the file shows none. */
+  const hunkStop = useCallback((key: string, hunk: number) => {
+    const headers = diffStops(key).flatMap((stop, at) => (stop.hunk ? [at] : []))
+    return headers.length === 0 ? -1 : headers[Math.max(0, Math.min(hunk, headers.length - 1))]
+  }, [diffStops])
+
+  /** The hunk one stop heads, or -1 for a gap row. */
+  const stopHunk = useCallback((key: string, stop: number) => {
+    const stops = diffStops(key)
+    return stops[stop]?.hunk === true ? stops.slice(0, stop).filter(other => other.hunk).length : -1
+  }, [diffStops])
+
+  /** Focus one diff stop without letting the browser scroll it again. */
+  const focusStopElement = useCallback((key: string, stop: number) => {
+    diffStops(key)[stop]?.element.focus?.({ preventScroll: true })
+  }, [diffStops])
 
   const registerHunks = useCallback((fileKey: string, handlers: (HunkHandler | null)[]) => {
     if (handlers.length === 0) hunkActionsRef.current.delete(fileKey)
@@ -765,13 +957,13 @@ export function ChangeTree({
     const active = doc?.activeElement
     const section = sectionEls.current.get(fileKey)
     const canMoveFocus = active === doc?.body || (section !== undefined && section.contains?.(active ?? null) === true)
-    if (handlers.length > 0) {
-      const nextHunk = Math.max(0, Math.min(pending.hunk, handlers.length - 1))
+    const stop = handlers.length > 0 ? hunkStop(fileKey, pending.hunk) : -1
+    if (stop >= 0) {
       pendingHunkFocusRef.current = null
-      setCursorAt(index, nextHunk)
-      if (canMoveFocus) focusHunkElement(fileKey, nextHunk)
+      setCursorAt(index, stop)
+      if (canMoveFocus) focusStopElement(fileKey, stop)
     }
-  }, [focusHunkElement, navIndexByKey, setCursorAt])
+  }, [focusStopElement, hunkStop, navIndexByKey, setCursorAt])
 
   /** Report a row as the reading position while leaving the scroll offset explicit. */
   const markReading = useCallback((row: NavRow, offset = 0) => {
@@ -810,16 +1002,8 @@ export function ChangeTree({
     onToggleRow(row, !expanded)
   }, [alignmentTop, flowTop, onToggleRow])
 
-  /** Top offsets of the hunk headers inside one file's comparison. */
-  const hunkOffsets = useCallback((row: NavRow) => {
-    const body = bodyEls.current.get(row.key)
-    if (body === undefined) return []
-    const tops = new Set<number>()
-    for (const header of body.querySelectorAll('[data-diff-hunk-header]')) tops.add(flowTop(header))
-    // A side-by-side comparison draws one header per column; they align, and
-    // the set keeps one offset per hunk in ascending order.
-    return [...tops].sort((a, b) => a - b)
-  }, [flowTop])
+  /** Top offsets of the diff stops inside one file's comparison. */
+  const stopOffsets = useCallback((row: NavRow) => diffStops(row.key).map(stop => stop.top), [diffStops])
 
   /** Align one row directly below the sticky rows. */
   const alignRow = useCallback((index: number) => {
@@ -834,20 +1018,20 @@ export function ChangeTree({
   /** The hunk stop a scroll line is reading inside one row, or -1 for the row itself. */
   const hunkAtLine = useCallback((row: NavRow, line: number) => {
     if (row.kind !== 'file' || isRowFolded(row)) return -1
-    const offsets = hunkOffsets(row)
+    const offsets = stopOffsets(row)
     let found = -1
     for (let at = 0; at < offsets.length; at += 1) {
       if (offsets[at] <= line) found = at
       else break
     }
     return found
-  }, [hunkOffsets, isRowFolded])
+  }, [stopOffsets, isRowFolded])
 
   // The cursor stays inside the rendered rows and their loaded hunks.
   useLayoutEffect(() => {
     if (navRows.length === 0) {
       const current = cursorRef.current
-      if (current.row !== 0 || current.hunk !== -1) setCursorAt(0, -1)
+      if (current.row !== 0 || current.stop !== -1) setCursorAt(0, -1)
       return
     }
     const row = Math.min(cursorRef.current.row, navRows.length - 1)
@@ -855,11 +1039,11 @@ export function ChangeTree({
       setCursorAt(row, -1)
       return
     }
-    if (cursorRef.current.hunk < 0) return
+    if (cursorRef.current.stop < 0) return
     const target = navRows[row]
-    const offsets = target.kind === 'file' && !isRowFolded(target) ? hunkOffsets(target) : []
-    if (cursorRef.current.hunk >= offsets.length) setCursorAt(row, -1)
-  }, [hunkOffsets, isRowFolded, navRows, setCursorAt])
+    const offsets = target.kind === 'file' && !isRowFolded(target) ? stopOffsets(target) : []
+    if (cursorRef.current.stop >= offsets.length) setCursorAt(row, -1)
+  }, [stopOffsets, isRowFolded, navRows, setCursorAt])
 
   /**
    * Focus one vertical stop: a tree row or one hunk header of an open file.
@@ -871,13 +1055,13 @@ export function ChangeTree({
     const row = navRows[index]
     if (row === undefined) return
     const stickyBottom = (grouped ? ROW_HEIGHT : 0) + ROW_HEIGHT
-    const offsets = hunk >= 0 && row.kind === 'file' && !isRowFolded(row) ? hunkOffsets(row) : []
+    const offsets = hunk >= 0 && row.kind === 'file' && !isRowFolded(row) ? stopOffsets(row) : []
     const target = hunk >= 0 && hunk < offsets.length ? hunk : -1
     setCursorAt(index, target)
     lastInputRef.current = 'keyboard'
     if (target >= 0) {
       if (root !== null) root.scrollTop = Math.max(0, offsets[target] - stickyBottom)
-      focusHunkElement(row.key, target)
+      focusStopElement(row.key, target)
       const element = rowEls.current.get(row.key)
       const offset = root !== null && element !== undefined ? Math.max(0, root.scrollTop - flowTop(element)) : 0
       markReading(row, offset)
@@ -887,7 +1071,7 @@ export function ChangeTree({
     else scrollRowIntoView(index)
     focusRowElement(row.key)
     markReading(row, 0)
-  }, [alignRow, focusHunkElement, flowTop, focusRowElement, grouped, hunkOffsets, isRowFolded, markReading, navRows, scrollRowIntoView, setCursorAt])
+  }, [alignRow, focusStopElement, flowTop, focusRowElement, grouped, stopOffsets, isRowFolded, markReading, navRows, scrollRowIntoView, setCursorAt])
 
   /** Restore DOM focus to the current stop without changing scrollTop. */
   const restoreFocus = useCallback(() => {
@@ -895,16 +1079,16 @@ export function ChangeTree({
     const rowIndex = Math.max(0, Math.min(cursorRef.current.row, navRows.length - 1))
     const row = navRows[rowIndex]
     if (row === undefined) return false
-    const offsets = cursorRef.current.hunk >= 0 && row.kind === 'file' && !isRowFolded(row)
-      ? hunkOffsets(row)
+    const offsets = cursorRef.current.stop >= 0 && row.kind === 'file' && !isRowFolded(row)
+      ? stopOffsets(row)
       : []
-    if (cursorRef.current.hunk >= 0 && cursorRef.current.hunk < offsets.length) {
-      focusHunkElement(row.key, cursorRef.current.hunk)
+    if (cursorRef.current.stop >= 0 && cursorRef.current.stop < offsets.length) {
+      focusStopElement(row.key, cursorRef.current.stop)
     } else {
       focusRowElement(row.key)
     }
     return true
-  }, [focusHunkElement, focusRowElement, hunkOffsets, isRowFolded, navRows])
+  }, [focusStopElement, focusRowElement, stopOffsets, isRowFolded, navRows])
 
   /** `→` / `l`: expand a collapsed row, enter an open file's first hunk, or step into an expanded group or directory. */
   const forward = useCallback(() => {
@@ -917,8 +1101,8 @@ export function ChangeTree({
       return
     }
     if (row.kind === 'file') {
-      if (cursorRef.current.hunk < 0) {
-        const offsets = hunkOffsets(row)
+      if (cursorRef.current.stop < 0) {
+        const offsets = stopOffsets(row)
         if (offsets.length > 0) focusStop(index, 0)
       }
       return
@@ -928,7 +1112,7 @@ export function ChangeTree({
     if (child === undefined) return
     const inside = row.kind === 'group' ? child.kind !== 'group' : child.depth > row.depth
     if (inside) focusRowAt(index + 1)
-  }, [focusRowAt, focusStop, hunkOffsets, isExpanded, navRows, onToggleRow])
+  }, [focusRowAt, focusStop, stopOffsets, isExpanded, navRows, onToggleRow])
 
   /**
    * `←` / `h`: close the focused file when it is open, so the first back
@@ -955,8 +1139,8 @@ export function ChangeTree({
     const rowIndex = Math.max(0, Math.min(cursorRef.current.row, navRows.length - 1))
     const row = navRows[rowIndex]
     if (row === undefined) return
-    const offsets = row.kind === 'file' && !isRowFolded(row) ? hunkOffsets(row) : []
-    const hunk = cursorRef.current.hunk >= 0 && cursorRef.current.hunk < offsets.length ? cursorRef.current.hunk : -1
+    const offsets = row.kind === 'file' && !isRowFolded(row) ? stopOffsets(row) : []
+    const hunk = cursorRef.current.stop >= 0 && cursorRef.current.stop < offsets.length ? cursorRef.current.stop : -1
     if (hunk >= 0) {
       const next = hunk + direction
       if (next >= 0 && next < offsets.length) {
@@ -980,7 +1164,7 @@ export function ChangeTree({
     }
     if (rowIndex > 0) {
       const previous = navRows[rowIndex - 1]
-      const previousOffsets = previous.kind === 'file' && !isRowFolded(previous) ? hunkOffsets(previous) : []
+      const previousOffsets = previous.kind === 'file' && !isRowFolded(previous) ? stopOffsets(previous) : []
       focusStop(rowIndex - 1, previousOffsets.length > 0 ? previousOffsets.length - 1 : -1)
       return
     }
@@ -990,7 +1174,7 @@ export function ChangeTree({
       focusRowElement(row.key)
       report()
     }
-  }, [focusRowElement, focusStop, hunkOffsets, isRowFolded, navRows, report])
+  }, [focusRowElement, focusStop, stopOffsets, isRowFolded, navRows, report])
 
   /** Move one tree row, skipping the hunk level. */
   const moveRow = useCallback((direction: number) => {
@@ -998,7 +1182,7 @@ export function ChangeTree({
     const current = Math.max(0, Math.min(cursorRef.current.row, navRows.length - 1))
     const target = Math.max(0, Math.min(current + direction, navRows.length - 1))
     if (target === current) {
-      if (direction < 0 && current === 0 && cursorRef.current.hunk < 0
+      if (direction < 0 && current === 0 && cursorRef.current.stop < 0
         && scrollRef.current !== null && scrollRef.current.scrollTop > 0) {
         lastInputRef.current = 'keyboard'
         scrollRef.current.scrollTop = 0
@@ -1007,7 +1191,7 @@ export function ChangeTree({
       }
       return
     }
-    focusStop(target, -1, cursorRef.current.hunk >= 0)
+    focusStop(target, -1, cursorRef.current.stop >= 0)
   }, [focusRowElement, focusStop, navRows, report])
 
   /** Sync the cursor (and tree focus when inside) to the current scroll reading position. */
@@ -1022,20 +1206,20 @@ export function ChangeTree({
     if (row === undefined) return
     const line = root.scrollTop + (grouped ? ROW_HEIGHT : 0) + ROW_HEIGHT
     const hunk = hunkAtLine(row, line)
-    if (index === cursorRef.current.row && hunk === cursorRef.current.hunk) return
+    if (index === cursorRef.current.row && hunk === cursorRef.current.stop) return
     setCursorAt(index, hunk)
     const active = typeof document === 'undefined' ? null : document.activeElement
     const focusInside = active !== null
       && root.contains(active)
-      && (hasClass(active, 'vcs-tree-row') || hasAttr(active, 'data-diff-hunk-header'))
+      && (hasClass(active, 'vcs-tree-row') || hasAttr(active, 'data-diff-stop'))
     if (!focusInside) return
-    if (hunk >= 0) focusHunkElement(key, hunk)
+    if (hunk >= 0) focusStopElement(key, hunk)
     else focusRowElement(key)
-  }, [focusHunkElement, focusRowElement, grouped, hunkAtLine, navIndexByKey, navRows, setCursorAt])
+  }, [focusStopElement, focusRowElement, grouped, hunkAtLine, navIndexByKey, navRows, setCursorAt])
 
-  /** Clicks on hunk headers or diff lines adopt the corresponding stop; header/empty clicks keep focus ready. */
+  /** Clicks on diff stops or diff lines adopt the corresponding stop; header/empty clicks keep focus ready. */
   const onTreeClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    const hunkNode = findAncestor(event.target, event.currentTarget, node => hasAttr(node, 'data-diff-hunk-header'))
+    const hunkNode = findAncestor(event.target, event.currentTarget, node => hasAttr(node, 'data-diff-stop'))
     if (hunkNode !== null) {
       const file = findAncestor(hunkNode, event.currentTarget, node => node?.dataset?.fileKey !== undefined)
       const key = dataValue(file, 'fileKey')
@@ -1043,11 +1227,15 @@ export function ChangeTree({
       const index = navIndexByKey.get(key)
       if (index === undefined) return
       const row = navRows[index]
-      const hunk = hunkOffsets(row).indexOf(flowTop(hunkNode))
+      const hunk = stopOffsets(row).indexOf(flowTop(hunkNode))
       if (hunk < 0) return
       setCursorAt(index, hunk)
       lastInputRef.current = 'keyboard'
       hunkNode.focus?.({ preventScroll: true })
+      // An expanded gap row may move or close; focus stays on the stop it held.
+      if (findAncestor(event.target, hunkNode, node => hasAttr(node, 'data-gap-action')) !== null) {
+        pendingStopFocusRef.current = { key, stop: hunk }
+      }
       const element = rowEls.current.get(key)
       const root = scrollRef.current
       const offset = root === null || element === undefined ? 0 : Math.max(0, root.scrollTop - flowTop(element))
@@ -1082,10 +1270,10 @@ export function ChangeTree({
     const row = navRows[index]
     const hunkSection = findAncestor(event.target, file, node => hasClass(node, 'vcs-diff-hunk'))
     const hunkHeaderEl = hunkSection?.querySelector?.('[data-diff-hunk-header]') ?? null
-    const hunk = hunkHeaderEl === null ? -1 : hunkOffsets(row).indexOf(flowTop(hunkHeaderEl))
+    const hunk = hunkHeaderEl === null ? -1 : stopOffsets(row).indexOf(flowTop(hunkHeaderEl))
     setCursorAt(index, hunk)
     lastInputRef.current = 'keyboard'
-    if (hunk >= 0) focusHunkElement(key, hunk)
+    if (hunk >= 0) focusStopElement(key, hunk)
     else focusRowElement(key)
     const element = rowEls.current.get(key)
     const root = scrollRef.current
@@ -1099,9 +1287,20 @@ export function ChangeTree({
     if ((event.key === 'Enter' || event.key === ' ') && !fromOutside && isDiscreteActionButton(event.target, scrollRef.current)) {
       return false
     }
-    // Hunk headers are not buttons, so Space/Enter act on their owning file.
-    if (cursorRef.current.hunk >= 0 && (event.key === 'Enter' || event.key === ' ')) {
+    // Diff stops are not buttons. Space/Enter on a gap row expands the whole
+    // run; on a hunk header they act on the owning file.
+    if (cursorRef.current.stop >= 0 && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault()
+      const current = navRows[Math.max(0, Math.min(cursorRef.current.row, navRows.length - 1))]
+      const stop = current === undefined ? undefined : diffStops(current.key)[cursorRef.current.stop]
+      if (current !== undefined && stop !== undefined && !stop.hunk) {
+        const expand = stop.element.querySelector<HTMLElement>('[data-gap-action="all"]')
+        if (expand !== null) {
+          pendingStopFocusRef.current = { key: current.key, stop: cursorRef.current.stop }
+          expand.click()
+        }
+        return true
+      }
       return back()
     }
     if (fromOutside && (event.key === 'Enter' || event.key === ' ') && navRows.length > 0) {
@@ -1119,8 +1318,8 @@ export function ChangeTree({
       const current = navRows[Math.max(0, Math.min(cursorRef.current.row, navRows.length - 1))]
       if (current === undefined) return false
       let run
-      if (cursorRef.current.hunk >= 0) {
-        const hunkAction = hunkActionsRef.current.get(current.key)?.[cursorRef.current.hunk]
+      if (cursorRef.current.stop >= 0) {
+        const hunkAction = hunkActionsRef.current.get(current.key)?.[stopHunk(current.key, cursorRef.current.stop)]
         run = event.key === 's' ? hunkAction?.stage : hunkAction?.unstage
       } else {
         const staging = stagingRef.current(current)
@@ -1151,7 +1350,7 @@ export function ChangeTree({
         event.preventDefault()
         const last = navRows.length - 1
         const lastRow = navRows[last]
-        const lastOffsets = lastRow.kind === 'file' && !isRowFolded(lastRow) ? hunkOffsets(lastRow) : []
+        const lastOffsets = lastRow.kind === 'file' && !isRowFolded(lastRow) ? stopOffsets(lastRow) : []
         focusStop(last, lastOffsets.length > 0 ? lastOffsets.length - 1 : -1, true)
         return true
       }
@@ -1212,8 +1411,8 @@ export function ChangeTree({
     }
     return false
   }, [
-    back, clearAnyDiffSelection, focusRowElement, focusStop, forward, hunkOffsets, isExpanded, isRowFolded, moveRow, moveStop,
-    navRows, onLeave, report, setCursorAt, stageDisabled, syncCursorToScroll, toggle,
+    back, clearAnyDiffSelection, diffStops, focusRowElement, focusStop, forward, stopOffsets, isExpanded, isRowFolded, moveRow,
+    moveStop, navRows, onLeave, report, setCursorAt, stageDisabled, stopHunk, syncCursorToScroll, toggle,
   ])
 
   const onKeyDown = (event: KeyEvent) => {
@@ -1292,13 +1491,12 @@ export function ChangeTree({
     // Preserve hunk focus when a hunk write refreshes the same file; async
     // diff reloads finish via `pendingHunkFocusRef` once updated hunks mount.
     if (pending.restoreTo === 'hunk' && pending.hunk >= 0 && row !== undefined && row.key === pending.key) {
-      const offsets = row.kind === 'file' && !isRowFolded(row) ? hunkOffsets(row) : []
+      const stop = row.kind === 'file' && !isRowFolded(row) ? hunkStop(row.key, pending.hunk) : -1
       pendingHunkFocusRef.current = { key: row.key, hunk: pending.hunk }
-      if (offsets.length > 0) {
-        const nextHunk = Math.min(pending.hunk, offsets.length - 1)
-        setCursorAt(index, nextHunk)
+      if (stop >= 0) {
+        setCursorAt(index, stop)
         if (pending.focused || active === doc.body || sectionEls.current.get(row.key)?.contains(active) === true) {
-          focusHunkElement(row.key, nextHunk)
+          focusStopElement(row.key, stop)
         }
         return
       }
@@ -1312,13 +1510,13 @@ export function ChangeTree({
         setCursorAt(focusedIndex, -1)
         return
       }
-      if (hasAttr(active, 'data-diff-hunk-header')) {
+      if (hasAttr(active, 'data-diff-stop')) {
         const file = findAncestor(active, root, candidate => candidate?.dataset?.fileKey !== undefined)
         const fileKey = dataValue(file, 'fileKey')
         const fileIndex = fileKey === undefined ? undefined : navIndexByKey.get(fileKey)
         if (fileIndex !== undefined) {
           const fileRow = navRows[fileIndex]
-          const focusedHunk = hunkOffsets(fileRow).indexOf(flowTop(active))
+          const focusedHunk = stopOffsets(fileRow).indexOf(flowTop(active))
           if (focusedHunk >= 0) {
             setCursorAt(fileIndex, focusedHunk)
             return
@@ -1331,18 +1529,35 @@ export function ChangeTree({
     setCursorAt(index >= 0 ? index : 0, hunk)
     if (pending.focused && active === doc.body) {
       if (pending.restoreTo === 'line' && pending.hunk >= 0 && row !== undefined && row.key === pending.key) {
-        const offsets = row.kind === 'file' && !isRowFolded(row) ? hunkOffsets(row) : []
-        if (offsets.length > 0) {
-          const nextHunk = Math.min(pending.hunk, offsets.length - 1)
-          setCursorAt(index, nextHunk)
-          focusHunkElement(row.key, nextHunk)
+        const stop = row.kind === 'file' && !isRowFolded(row) ? hunkStop(row.key, pending.hunk) : -1
+        if (stop >= 0) {
+          setCursorAt(index, stop)
+          focusStopElement(row.key, stop)
           return
         }
       }
       if (row !== undefined) focusRowElement(row.key)
       else root.focus({ preventScroll: true })
     }
-  }, [flowTop, focusHunkElement, focusRowElement, grouped, hunkAtLine, hunkOffsets, indexOfKey, isRowFolded, navIndexByKey, navRows, report, rows, setCursorAt])
+  }, [
+    flowTop, focusStopElement, focusRowElement, grouped, hunkAtLine, hunkStop, stopOffsets, indexOfKey, isRowFolded,
+    navIndexByKey, navRows, report, rows, setCursorAt,
+  ])
+
+  // Expanding a gap re-renders its file: the gap row moves down, shrinks, or
+  // closes. Focus stays on the stop it held, which is the next one once the
+  // gap closes.
+  useLayoutEffect(() => {
+    const pending = pendingStopFocusRef.current
+    if (pending === null) return
+    pendingStopFocusRef.current = null
+    const index = navIndexByKey.get(pending.key)
+    const stops = diffStops(pending.key)
+    if (index === undefined || stops.length === 0) return
+    const stop = Math.min(pending.stop, stops.length - 1)
+    setCursorAt(index, stop)
+    focusStopElement(pending.key, stop)
+  }, [context, diffStops, focusStopElement, navIndexByKey, setCursorAt])
 
   // Restore the reading position once the rows exist.
   useLayoutEffect(() => {
@@ -1432,7 +1647,7 @@ export function ChangeTree({
       focusReading() {
         if (navRows.length === 0) return false
         const row = Math.max(0, Math.min(cursorRef.current.row, navRows.length - 1))
-        focusStop(row, cursorRef.current.hunk)
+        focusStop(row, cursorRef.current.stop)
         return true
       },
       restoreFocus,
@@ -1475,7 +1690,7 @@ export function ChangeTree({
     const source = { key: row.key, alternate, hunk, restoreTo }
     stageSource.current = source
     const index = navIndexByKey.get(row.key)
-    if (index !== undefined) setCursorAt(index, hunk >= 0 ? hunk : -1)
+    if (index !== undefined) setCursorAt(index, hunk >= 0 ? hunkStop(row.key, hunk) : -1)
     if (focusRow) focusRowElement(row.key)
     const accepted = await onStage!(target)
     if (!accepted && stageSource.current === source) stageSource.current = null
@@ -1745,6 +1960,9 @@ export function ChangeTree({
             stageDisabled={stageDisabled}
             onRegisterHunks={registerHunks}
             onRegisterSelectionClear={registerSelectionClear}
+            requestContent={canReadContent ? requestContent : undefined}
+            contextRanges={context?.[row.key]}
+            onSetContext={onSetContext === undefined ? undefined : setFileContext}
             t={t}
             locale={locale}
           />

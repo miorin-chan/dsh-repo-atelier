@@ -71,6 +71,7 @@ The DeepSeek Harness interface is shown in Chinese.
   or remove the directory on versions that support `jj workspace remove`.
 - **Inline change tree.** Browse changed files as a collapsible list, or expand any file to read its diff
   in place with sticky headers, unified or split view, and line wrapping (on by default).
+  Gap rows between hunks reveal unchanged lines 20 at a time or all at once, and each node keeps what you expanded.
 - **Git & Jujutsu native.** Shows staged and unstaged groups (untracked items marked `U`,
   new additions `A`) and ahead/behind in Git.
   The visible panel follows local Git changes and updates status and history independently.
@@ -178,12 +179,12 @@ The DeepSeek Harness interface is shown in Chinese.
 | Keys | Action |
 | --- | --- |
 | `⌘⇧G` / `Ctrl+Shift+G` | Open the `VCS` tab in the right Sidebar, or collapse the Sidebar when it is showing (rebind in **Settings → Shortcuts**) |
-| `↑` `↓` or `j` `k` | Move through commits or one vertical list of tree rows and hunk headers of open diffs (returns to commit header at row 0) |
+| `↑` `↓` or `j` `k` | Move through commits or one vertical list of tree rows, hunk headers, and gap rows of open diffs (returns to commit header at row 0) |
 | `s` / `u` | Stage or unstage the file, folder, or group under the cursor in a Git working tree |
 | `Tab`, `↑` `↓`, `Space` | Tab to a diff staging checkbox, use `↑` / `↓` to move between diff checkboxes, and press `Space` to stage or unstage. |
 | `PageUp` `PageDown`, `Home` `End` | Page through or jump to the ends of the timeline or change tree |
 | `←` `→` or `h` `l` | Enter the change tree, expand a row, or step into an open file's first hunk; `←` / `h` closes an open file first, then returns to the timeline |
-| `Enter`, `Space`, `Esc` | Fold/expand the focused row or activate a ref badge in the detail header; `Esc` returns to the timeline |
+| `Enter`, `Space`, `Esc` | Fold/expand the focused row, expand a whole gap, or activate a ref badge in the detail header; `Esc` returns to the timeline |
 | `↑` `↓`, `Home` `End` | Move inside an open worktree, branch, or actions menu; `Esc` closes it |
 | Right-click / `Shift+F10` | Right-click or activate a branch, remote-branch, tag, or stash badge for its actions; press `Shift+F10` on the branch control for branch actions, on a commit row for commit actions, or on a stash row for stash actions |
 | `Enter`, `Esc` | Confirm or cancel a branch, remote-branch, tag, commit, or stash action dialog |

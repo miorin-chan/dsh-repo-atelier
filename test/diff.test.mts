@@ -452,3 +452,102 @@ test('FileDiff falls back to one column for one-sided comparisons', () => {
   assert.equal(findByAttribute(tree, 'data-review-view').props['data-review-view'], 'unified')
   assert.equal(elements(tree).some(element => hasClass(element, 'vcs-diff-column')), false)
 })
+
+// ---------------------------------------------------------------------------
+// Unchanged context between hunks.
+// ---------------------------------------------------------------------------
+
+/** One change at line 30 of a 60-line file, and that file's full text. */
+const MIDDLE_HUNK = {
+  oldStart: 27,
+  oldLines: 7,
+  newStart: 27,
+  newLines: 7,
+  lines: [' l27', ' l28', ' l29', '-old', '+new', ' l31', ' l32', ' l33'],
+}
+const FULL_TEXT = Array.from({ length: 60 }, (_, at) => (at === 29 ? 'new' : `l${at + 1}`))
+
+function contextDiff(context, props = {}) {
+  return renderFileDiff({
+    state: textDiff({ path: 'notes.txt', hunks: [MIDDLE_HUNK], newOid: 'a'.repeat(40) }),
+    split: false,
+    wrap: true,
+    retry() {},
+    t: tFor([]),
+    context: { lines: null, total: undefined, ranges: [], onExpand() {}, ...context },
+    ...props,
+  })
+}
+
+const gapRows = tree => elements(tree).filter(element => Object.hasOwn(element.props ?? {}, 'data-diff-gap'))
+const gapActions = row => elements(row).filter(element => Object.hasOwn(element.props ?? {}, 'data-gap-action'))
+  .map(element => element.props['data-gap-action'])
+const contextRows = tree => elements(tree).filter(element => Object.hasOwn(element.props ?? {}, 'data-diff-context'))
+
+test('FileDiff offers the gap before the first hunk before the full text proves the file length', () => {
+  const tree = contextDiff({})
+  const rows = gapRows(tree)
+  assert.equal(rows.length, 1, 'the gap after the last hunk waits for the line count')
+  assert.equal(textOf(rows[0]).includes('context.gapStart.other:26'), true)
+  assert.equal(Object.hasOwn(rows[0].props, 'data-diff-stop'), true, 'a gap row is a keyboard stop')
+  assert.equal(rows[0].props.tabIndex, -1)
+  assert.deepEqual(gapActions(rows[0]), ['up', 'all'])
+  assert.equal(Object.hasOwn(findByAttribute(tree, 'data-diff-hunk-header').props, 'data-diff-stop'), true)
+})
+
+test('FileDiff shows expanded lines with both line numbers and keeps hidden runs behind gap rows', () => {
+  const expanded = []
+  const tree = contextDiff({
+    lines: FULL_TEXT,
+    total: 60,
+    ranges: [[20, 26]],
+    onExpand: (range, gaps) => { expanded.push({ range, gaps }) },
+  })
+  const rows = gapRows(tree)
+  assert.equal(rows.length, 2)
+  assert.equal(textOf(rows[0]).includes('context.gapStart.other:19'), true)
+  assert.deepEqual(gapActions(rows[0]), ['all'], 'a run of one step or less expands at once')
+  assert.equal(textOf(rows[1]).includes('context.gapEnd.other:27'), true)
+  assert.deepEqual(gapActions(rows[1]), ['down', 'all'])
+
+  const shown = contextRows(tree)
+  assert.equal(shown.length, 7)
+  assert.equal(textOf(shown[0]), '2020 l20')
+  assert.equal(Object.hasOwn(shown[0].props, 'data-diff-row-seq'), false, 'expanded lines are outside the staging rows')
+  assert.equal(elements(shown[0]).some(element => Object.hasOwn(element.props ?? {}, 'data-stage-row-seq')), false)
+
+  const down = elements(rows[1]).find(element => element.props?.['data-gap-action'] === 'down')
+  down.props.onClick()
+  assert.deepEqual(expanded[0].range, [34, 53])
+  assert.deepEqual(expanded[0].gaps.map(gap => [gap.start, gap.end]), [[1, 26], [34, 60]])
+})
+
+test('FileDiff says why a gap cannot expand and offers a retry only after a failed read', () => {
+  const binary = gapRows(contextDiff({ blocked: 'binary', ranges: [[1, 5]] }))
+  assert.equal(binary.length, 1)
+  assert.equal(textOf(binary[0]).includes('context.binary'), true)
+  assert.deepEqual(gapActions(binary[0]), [])
+
+  let retried = 0
+  const failed = gapRows(contextDiff({ blocked: 'error', onRetry: () => { retried += 1 } }))
+  const retry = elements(failed[0]).find(element => element.type === 'button')
+  assert.equal(textOf(retry), 'diff.retry')
+  retry.props.onClick()
+  assert.equal(retried, 1)
+  assert.equal(elements(gapRows(contextDiff({ blocked: 'changed' }))[0]).some(element => element.type === 'button'), false)
+})
+
+test('FileDiff draws gap rows in both columns with controls on the left only', () => {
+  const tree = contextDiff({ lines: FULL_TEXT, total: 60, ranges: [[25, 26]] }, { split: true, wrap: false })
+  const rows = gapRows(tree)
+  assert.equal(rows.length, 4, 'each column draws both gaps')
+  assert.equal(rows.flatMap(gapActions).length, 4, 'two gaps with two controls each, all in the left column')
+  const sides = contextRows(tree).map(row => row.props['data-diff-side'])
+  assert.deepEqual(sides, ['left', 'left', 'right', 'right'])
+})
+
+test('FileDiff has no gaps without a context or when the comparison is cut at the line cap', () => {
+  assert.equal(gapRows(renderFileDiff({ state: textDiff({ hunks: [MIDDLE_HUNK] }), split: false, wrap: true, retry() {}, t: tFor([]) })).length, 0)
+  const long = { ...MIDDLE_HUNK, lines: [...MIDDLE_HUNK.lines, ...Array.from({ length: MAX_RENDERED_LINES }, () => ' x')] }
+  assert.equal(gapRows(contextDiff({}, { state: textDiff({ hunks: [long], newOid: 'a'.repeat(40) }) })).length, 0)
+})

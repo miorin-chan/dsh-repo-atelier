@@ -3,11 +3,13 @@
  *
  * Capabilities are data, not a backend id: the panel reads `workingCopy`,
  * `staging`, `changeId`, `snapshots`, `sync`, `branchSwitch`, `branchOps`,
- * `tagOps`, `commitOps`, `stashOps`, and `ranges` to choose between the working-tree row and a
- * working-copy commit, between staged/unstaged groups and one changes group,
- * whether to offer branch sync, branch actions, tag actions, and commit
- * actions, and between history ranges. A future backend only has to state the same answers; the
- * client needs no new branch on its name.
+ * `tagOps`, `commitOps`, `stashOps`, `contentRead`, and `ranges` to choose
+ * between the working-tree row and a working-copy commit, between
+ * staged/unstaged groups and one changes group, whether to offer branch sync,
+ * branch actions, tag actions, and commit actions, whether a diff can show the
+ * unchanged lines between its hunks, and between history ranges. A future
+ * backend only has to state the same answers; the client needs no new branch
+ * on its name.
  */
 
 /** One history range the client offers. */
@@ -54,6 +56,8 @@ export interface VcsCapabilities {
   commitOps: boolean
   /** Whether the repository has stash rows, detail and actions. */
   stashOps: boolean
+  /** Whether a comparison's new side can be read in full, to fill the gaps between hunks. */
+  contentRead: boolean
   worktreeCreate: boolean
   worktreeRemove: boolean
   worktreeForget: boolean
@@ -94,6 +98,8 @@ export const GIT_CAPABILITIES: VcsCapabilities = Object.freeze({
   /** Commit rows can tag, branch, check out, pick, revert, drop, merge, rebase, and reset. */
   commitOps: true,
   stashOps: true,
+  /** The working tree, the index, commits, and stashes can be read in full. */
+  contentRead: true,
   worktreeCreate: true,
   worktreeRemove: true,
   worktreeForget: false,
@@ -145,6 +151,8 @@ export const JUJUTSU_CAPABILITIES: VcsCapabilities = Object.freeze({
   /** Commit actions rewrite Git history or the index; Jujutsu stays read-only. */
   commitOps: false,
   stashOps: false,
+  /** Commits, the working-copy commit included, can be read in full. */
+  contentRead: true,
   worktreeCreate: true,
   worktreeRemove: false,
   worktreeForget: true,

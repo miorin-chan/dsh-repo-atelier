@@ -31,6 +31,7 @@ import {
   commitBranchRelation, hasSeveralAuthors, indexCommits, messageBody, reachableCommits,
 } from '../lib/client/history/commits.js'
 import { fakeStorage } from './.helpers/keyboard-harness.mts'
+import { CONTEXT_FILES_MAX, CONTEXT_RANGES_MAX } from '../lib/client/diff/context.js'
 
 test('defaultState is fresh each time', () => {
   const first = defaultState()
@@ -148,6 +149,29 @@ test('sanitizeState rejects malformed selections, anchors, and ranges', () => {
   assert.equal(isNode(WORKING_COPY), true)
 })
 
+test('sanitizeState keeps expanded context only as merged line ranges of current rows', () => {
+  const kept = sanitizeState({ context: { 'commit|a.js': [[30, 40], [1, 5], [6, 9]], 'merged|b.js': [[3, 3]] } })
+  assert.deepEqual(kept.context, { 'commit|a.js': [[1, 9], [30, 40]], 'merged|b.js': [[3, 3]] })
+
+  const rejected = sanitizeState({
+    context: {
+      'untracked|old.js': [[1, 2]],
+      'commit|empty.js': [],
+      'commit|text.js': 'all',
+      'commit|bad.js': [[0, 4], [5, 2], [1.5, 3], ['1', '2'], [1, 2, 3], null],
+    },
+  })
+  assert.deepEqual(rejected.context, {}, 'old row keys, empty lists, and malformed ranges are dropped')
+  assert.deepEqual(sanitizeState({ context: [[1, 2]] }).context, {})
+
+  const many = Object.fromEntries(Array.from({ length: CONTEXT_FILES_MAX + 5 }, (_, at) => [`commit|f${at}.js`, [[1, 2]]]))
+  const bounded = sanitizeState({ context: many }).context
+  assert.equal(Object.keys(bounded).length, CONTEXT_FILES_MAX)
+  assert.equal('commit|f0.js' in bounded, false, 'the oldest files fall away first')
+  const ranges = Array.from({ length: CONTEXT_RANGES_MAX + 3 }, (_, at) => [at * 10 + 1, at * 10 + 2])
+  assert.equal(sanitizeState({ context: { 'commit|a.js': ranges } }).context['commit|a.js'].length, CONTEXT_RANGES_MAX)
+})
+
 test('preferredNode follows the working tree until the user chooses', () => {
   const dirty = { total: 3, branch: { oid: 'a'.repeat(40) } }
   const clean = { total: 0, branch: { oid: 'b'.repeat(40) } }
@@ -173,6 +197,7 @@ test('nodePatch resets reading state and commit folders only when the node chang
     node: WORKTREE,
     nodeChosen: false,
     folds: { 'staged|a.js': true },
+    context: { 'staged|a.js': [[1, 20]] },
     anchor: { key: 'staged|a.js', offset: 10 },
     collapsed: { 'staged|src': true, 'commit|lib': true },
   }
@@ -182,6 +207,7 @@ test('nodePatch resets reading state and commit folders only when the node chang
     nodeChosen: true,
     anchor: null,
     folds: {},
+    context: {},
     collapsed: { 'staged|src': true },
   })
   assert.deepEqual(nodePatch(state, WORKTREE, true), { nodeChosen: true }, 'choosing the shown node keeps its reading state')
@@ -197,7 +223,8 @@ test('formatCount follows the supplied locale', () => {
 test('loadState and saveState round-trip through sessionStorage', () => {
   const storage = fakeStorage()
   const stored = { ...defaultState(), repo: '/r', node: WORKTREE, nodeChosen: true, timelineScroll: 9,
-    mergeStaging: true, anchor: { key: 'merged|a', offset: 4 }, folds: { 'merged|a': false } }
+    mergeStaging: true, anchor: { key: 'merged|a', offset: 4 }, folds: { 'merged|a': false },
+    context: { 'merged|a': [[1, 3], [40, 60]] } }
   saveState('session-1', stored, storage)
   assert.equal(storage.map.has(storageKey('session-1')), true)
   assert.deepEqual(loadState('session-1', storage), stored)

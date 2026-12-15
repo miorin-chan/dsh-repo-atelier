@@ -13,6 +13,7 @@ import type { BranchOpAction } from './branch.js'
 import type { SyncMode } from './sync.js'
 import type { ActivityAnswer, ActivityRequest } from '../lib/activity.js'
 import type { CommitFile } from '../lib/commit.js'
+import type { ContentTarget, FileContent } from '../lib/content.js'
 import type { DiffHunk } from '../lib/diff.js'
 import type { FetchAnswer } from '../lib/fetch-schedule.js'
 import type { CommitNode as HistoryCommit, VcsRef } from '../lib/log.js'
@@ -247,7 +248,11 @@ export interface TextComparison {
   fingerprint?: string
   /** The index object one side of the comparison names. */
   indexOid?: string
+  /** The new side's object id, possibly abbreviated; a full text fills gaps only when its id starts with it. */
+  newOid?: string
 }
+
+export type { ContentTarget, FileContent }
 
 /** A comparison the Host declines to send in text form. */
 export interface BinaryComparison {
@@ -462,6 +467,8 @@ export interface Api {
   untracked(repo: string, path: string, signal?: AbortSignal): Promise<UntrackedAnswer>
   /** One file comparison. */
   diff(repo: string, target: DiffTarget, signal?: AbortSignal): Promise<FileComparison>
+  /** One file's full text at one version. */
+  file(repo: string, target: ContentTarget, signal?: AbortSignal): Promise<FileContent>
   /** One page of commits. */
   log(repo: string, page?: LogQuery, signal?: AbortSignal): Promise<LogAnswer>
   /** One page of local history from all discovered repositories. */
@@ -708,6 +715,15 @@ export function createApi(sessionId: string, options: ApiOptions = {}): Api {
         scope: target.scope,
         path: target.path,
         oldPath: target.oldPath,
+        rev: target.scope === 'commit' || target.scope === 'stash' || target.scope === 'stash-untracked' ? target.rev : undefined,
+      }, signal)
+    },
+
+    file(repo, target, signal) {
+      return get('/api/vcs.file', {
+        ...browseTarget(repo),
+        scope: target.scope,
+        path: target.path,
         rev: target.scope === 'commit' || target.scope === 'stash' || target.scope === 'stash-untracked' ? target.rev : undefined,
       }, signal)
     },

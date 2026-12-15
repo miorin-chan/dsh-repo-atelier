@@ -131,6 +131,16 @@ export const JJ_DIFF_ENTRY_TEMPLATE = [
   `}) ++ "${NEWLINE}"`,
 ].join(' ')
 
+/** One tree entry `jj file list` reports: its type, resolved object id, and conflict state. */
+export const JJ_FILE_ENTRY_TEMPLATE = [
+  'json({',
+  '"path" => self.path(),',
+  '"fileType" => self.file_type(),',
+  '"id" => if(self.normal_value(), self.normal_value().object_id(), ""),',
+  '"conflict" => self.conflict()',
+  `}) ++ "${NEWLINE}"`,
+].join(' ')
+
 /** Resolve the working-copy commit id; running this also snapshots the working copy. */
 export const JJ_SNAPSHOT_TEMPLATE = 'commit_id'
 
@@ -248,6 +258,29 @@ export function parseJjEntry(record: unknown): JjEntry | undefined {
     source: typeof record.source === 'string' && record.source !== '' ? record.source : undefined,
     status,
     fileType: typeof record.fileType === 'string' ? record.fileType : '',
+    conflict: record.conflict === true,
+  }
+}
+
+/** One entry of a commit's tree at one path. */
+export interface JjTreeEntry {
+  /** Repository-relative path. */
+  path: string
+  /** `file`, `symlink`, `tree`, `git-submodule`, or `conflict`. */
+  fileType: string
+  /** The resolved object id, or null for a conflict. */
+  id: string | null
+  /** True when the entry is an unresolved merge conflict. */
+  conflict: boolean
+}
+
+/** Parse one tree-entry record. */
+export function parseJjTreeEntry(record: unknown): JjTreeEntry | undefined {
+  if (!isRecord(record) || typeof record.path !== 'string' || record.path === '') return undefined
+  return {
+    path: record.path,
+    fileType: typeof record.fileType === 'string' ? record.fileType : '',
+    id: typeof record.id === 'string' && /^[0-9a-f]+$/u.test(record.id) ? record.id : null,
     conflict: record.conflict === true,
   }
 }

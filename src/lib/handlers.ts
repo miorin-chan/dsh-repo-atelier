@@ -45,6 +45,8 @@ import {
 } from './repositories.js'
 import type { DiscoveredRepository, SaveRepositoryConfigBody } from './repositories.js'
 import { DIFF_MAX_LINES } from './diff.js'
+import { CONTENT_SCOPES } from './content.js'
+import type { ContentScope } from './content.js'
 import { STAGING_FILES_MAX, STAGING_FILES_SCOPES, STAGING_SCOPES, stagingUnsupported } from './staging.js'
 import type { StagedLineAddress, StagingFileRequest, StagingFilesScope, StagingScope } from './staging.js'
 import { stageHistoryError } from './index-transaction.js'
@@ -97,6 +99,7 @@ export interface VcsRouteHandlers {
   status: RouteHandler
   untracked: RouteHandler
   diff: RouteHandler
+  file: RouteHandler
   log: RouteHandler
   commit: RouteHandler
   stash: RouteHandler
@@ -674,6 +677,33 @@ export function createHandlers(ctx: HandlersContext, {
       oldPath: oldPath ?? undefined,
       rev: query.get('rev'),
       readOnly: repo.preview,
+    }, request.signal)
+    return json(answer)
+  }
+
+  /** Handle `GET /api/vcs.file`. */
+  async function file(request: Request): Promise<Response> {
+    const query = new URL(request.url).searchParams
+    const repo = await requireBrowseTarget(query, request.signal)
+    if (repo.capabilities.contentRead !== true || typeof repo.backend.file !== 'function') {
+      throw badRequest('This repository cannot read file contents.')
+    }
+    await repo.backend.require(request.signal)
+
+    const scope = query.get('scope')
+    if (scope === null || !CONTENT_SCOPES.has(scope)) {
+      throw badRequest('scope is worktree, index, commit, stash, or stash-untracked.')
+    }
+    if ((scope === 'stash' || scope === 'stash-untracked') && !repo.capabilities.stashOps) {
+      throw badRequest('This repository has no stash detail.')
+    }
+    const path = validateRelPath(query.get('path'))
+    if (path === undefined) throw badRequest('path must be a repository-relative file path.')
+
+    const answer = await repo.backend.file(repo.root, {
+      scope: scope as ContentScope,
+      path,
+      rev: query.get('rev'),
     }, request.signal)
     return json(answer)
   }
@@ -1408,7 +1438,7 @@ export function createHandlers(ctx: HandlersContext, {
 
   const raw: VcsRouteHandlers = {
     repositories, repositoryConfig, repositoryPreview, repositoryScan, saveRepositoryConfig,
-    overview, activity, watch, status, untracked, diff, log, commit, stash, stashCheck, stashOp,
+    overview, activity, watch, status, untracked, diff, file, log, commit, stash, stashCheck, stashOp,
     turn, fetch, sync, branches, remotes, switchBranch, branchOp, tagOp, commitOp, worktreeOp,
     stage, stageHistory,
   }

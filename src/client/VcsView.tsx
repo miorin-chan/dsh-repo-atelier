@@ -24,6 +24,8 @@ import {
   SIDEBAR_MAX, SIDEBAR_MIN, WORKING_COPY, WORKTREE, worktreeNode, worktreePath,
 } from './state.js'
 import type { PanelState, ReadingAnchor } from './state.js'
+import { withContext } from './diff/context.js'
+import type { LineRange } from './diff/context.js'
 import type { DirRow, GroupRow, UntrackedChild } from './detail/tree.js'
 import type { RevisionState, DetailPaneControl, DetailStatusState } from './detail/DetailPane.jsx'
 import type { DiffFetchResult } from './detail/ChangeTree.jsx'
@@ -164,7 +166,7 @@ interface Revisions {
 }
 
 /** The selection and detail reading position remembered during a repository switch. */
-type PerRepoSelection = Pick<PanelState, 'node' | 'nodeChosen' | 'worktrees' | 'dirs' | 'collapsed' | 'ref' | 'anchor' | 'folds'> & {
+type PerRepoSelection = Pick<PanelState, 'node' | 'nodeChosen' | 'worktrees' | 'dirs' | 'collapsed' | 'ref' | 'anchor' | 'folds' | 'context'> & {
   historyLength: number
 }
 
@@ -672,7 +674,7 @@ export function VcsView({
     resetDirectories()
     diffCacheRef.current.clear()
     detailCacheRef.current.clear()
-    update({ node: null, nodeChosen: false, anchor: null, folds: {}, collapsed: {}, dirs: {} })
+    update({ node: null, nodeChosen: false, anchor: null, folds: {}, context: {}, collapsed: {}, dirs: {} })
   }, [resetDirectories, update])
 
   const clearBranches = useCallback(() => {
@@ -801,6 +803,7 @@ export function VcsView({
         ref: current.ref,
         anchor: anchorRef.current,
         folds: current.folds,
+        context: current.context,
         historyLength: resume?.repo === current.repo && resume.ref === current.ref ? resume.length : loadedHistoryLength.current,
       })
     }
@@ -825,6 +828,7 @@ export function VcsView({
       dirs: reading?.dirs ?? {},
       collapsed: reading?.collapsed ?? {},
       folds: reading?.folds ?? {},
+      context: reading?.context ?? {},
       anchor: anchorRef.current,
       ref,
     })
@@ -1768,6 +1772,11 @@ export function VcsView({
     update({ folds: { ...stateRef.current.folds, [key]: folded } })
   }, [update])
 
+  /** Replace the context one diff section expanded. */
+  const setContext = useCallback((key: string, ranges: LineRange[]) => {
+    update({ context: withContext(stateRef.current.context, key, ranges) })
+  }, [update])
+
   /** Focus and select one timeline node, switching to detail in single-column mode. */
   const activateTimelineNode = useCallback((node: string) => {
     panelOwnsFocusRef.current = true
@@ -2566,6 +2575,8 @@ export function VcsView({
                     folds={state.folds}
                     onToggleFold={toggleFold}
                     onSetFolds={folds => { update({ folds }) }}
+                    context={state.context}
+                    onSetContext={setContext}
                     split={state.split}
                     wrap={state.wrap}
                     onToggleSplit={split => { update({ split }) }}

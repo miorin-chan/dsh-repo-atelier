@@ -29,6 +29,8 @@ import {
   parseUnifiedDiff,
 } from '../diff.js'
 import type { ActivityRepositoryAnswer, ActivityRequest } from '../activity.js'
+import { blobContent, CONTENT_MAX_BYTES, countLines, looksBinary } from '../content.js'
+import type { ContentTarget, FileContent } from '../content.js'
 import type { JjCommit, JjEntry, JjRecord } from '../jujutsu.js'
 import {
   isJjBinaryDiff,
@@ -36,6 +38,7 @@ import {
   JJ_ACTIVITY_TEMPLATE,
   JJ_DETAIL_TEMPLATE,
   JJ_DIFF_ENTRY_TEMPLATE,
+  JJ_FILE_ENTRY_TEMPLATE,
   JJ_LOG_TEMPLATE,
   JJ_SNAPSHOT_TEMPLATE,
   jjFilePattern,
@@ -44,6 +47,7 @@ import {
   parseJjEntry,
   parseJjRecords,
   parseJjStats,
+  parseJjTreeEntry,
 } from '../jujutsu.js'
 import { discoverJjWorkspaces, jjCommonDirAt, readWorkspaces, WORKSPACE_LIST } from '../jujutsu-worktrees.js'
 import { createJjWorkspace, deleteJjWorkspace, supportsJjWorkspaceRemove } from '../jujutsu-worktree-ops.js'
@@ -78,6 +82,9 @@ interface ObservedSnapshot {
   /** The snapshot command's own result. */
   promise: Promise<void>
 }
+
+/** Output cap for one path's tree entries; a single file's record is far smaller. */
+const FILE_LIST_MAX_BYTES = 64 * 1024
 
 /** Accept the only revision values the client may send: `@` or an id. */
 function validateRevision(value: unknown): string | undefined {
@@ -434,12 +441,61 @@ export class JujutsuBackend {
     if (countRenderedLines(comparison.hunks) > DIFF_MAX_LINES) {
       return { kind: 'oversized', path: rel }
     }
+    // Jujutsu's `--git` header abbreviates both object ids; the new side's
+    // prefix still identifies the text a full read must match.
+    const newOid = /^index [0-9a-f]+\.\.([0-9a-f]+)(?: |$)/mu.exec(output.stdout)?.[1]
     return {
       kind: 'text',
       path: rel,
       before: comparison.before,
       after: comparison.after,
       hunks: comparison.hunks,
+      ...newOid === undefined || /^0+$/u.test(newOid) ? {} : { newOid },
     }
+  }
+
+  /**
+   * One file's full text in one commit. Like the diff route it reads `@`
+   * after the shared working-copy snapshot and every id from the recorded
+   * state, without snapshotting again.
+   */
+  async file(root: string, target: ContentTarget, signal: AbortSignal): Promise<FileContent> {
+    if (target.scope !== 'commit') throw badRequest('scope is commit for Jujutsu.')
+    const rev = validateRevision(target.rev)
+    if (rev === undefined) throw badRequest('rev must be @ or a hexadecimal commit id.')
+    const { path } = target
+
+    if (rev === WORKING_COPY_NODE) await this.#observe(root, signal)
+    // A directory lists every file below it; one file's record is far smaller.
+    const listed = await this.#read(
+      ['file', 'list', '-r', rev, '-T', JJ_FILE_ENTRY_TEMPLATE, '--', jjFilePattern(path)],
+      { cwd: root, signal, maxBytes: FILE_LIST_MAX_BYTES },
+    )
+    if (listed.lossy) throw badRequest('The path names a directory, not a file.')
+    if (listed.exitCode !== 0) throw notFound('That commit is not available.')
+    const entries = parseJjRecords(listed.stdout).map(parseJjTreeEntry).filter(entry => entry !== undefined)
+    const entry = entries.find(candidate => candidate.path === path)
+    if (entry === undefined) {
+      if (entries.length > 0) throw badRequest('The path names a directory, not a file.')
+      return { kind: 'missing', path }
+    }
+    if (entry.fileType === 'git-submodule') return { kind: 'submodule', path, commit: entry.id }
+    if (entry.fileType === 'symlink') return { kind: 'symlink', path }
+    if (entry.fileType === 'tree') throw badRequest('The path names a directory, not a file.')
+
+    const shown = await this.#read(
+      ['file', 'show', '-r', rev, '--', jjFilePattern(path)],
+      { cwd: root, signal, maxBytes: CONTENT_MAX_BYTES + 1 },
+    )
+    if (shown.lossy) return { kind: 'oversized', path }
+    if (shown.exitCode !== 0) throw new VcsError('internal', 'The file could not be read.')
+    const text = shown.stdout
+    if (looksBinary(text)) return { kind: 'binary', path }
+    // A conflict has no single object; its text carries the conflict markers.
+    if (entry.conflict || entry.id === null) return { kind: 'text', path, text, lines: countLines(text), conflict: true }
+    // Git-backed stores name files by their Git blob id, which also proves the
+    // decoded text exact; another store's ids are passed through unverified.
+    if (entry.id.length === 40 || entry.id.length === 64) return blobContent(path, text, entry.id, undefined)
+    return { kind: 'text', path, text, lines: countLines(text), oid: entry.id }
   }
 }

@@ -10,7 +10,7 @@
  * module, never from a shell.
  */
 
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { FsTarget } from '@deepseek-ai/dsh-fs'
@@ -42,6 +42,8 @@ import {
   parseUnifiedDiff,
   syntheticNewFile,
 } from '../diff.js'
+import { blobContent, CONTENT_MAX_BYTES, countLines, looksBinary } from '../content.js'
+import type { ContentTarget, FileContent } from '../content.js'
 import { GitRunner } from '../git.js'
 import { annotateRemoteRefs, LOG_FORMAT, LOG_PAGE_MAX, LOG_SKIP_MAX, parseLog, parseRefNames } from '../log.js'
 import { WORKING_TREE_NODE } from '../nodes.js'
@@ -108,6 +110,34 @@ const BRANCH_MAX = 500
 
 /** The comparisons the diff route serves for Git. */
 const SCOPES: Set<string> = new Set(['staged', 'unstaged', 'untracked', 'commit', 'stash', 'stash-untracked'])
+
+/** Git's file modes for a symbolic link and a submodule commit. */
+const SYMLINK_MODE = '120000'
+const GITLINK_MODE = '160000'
+
+/** One tree or index entry a full-text read resolved. */
+interface BlobEntry {
+  mode: string
+  type: string
+  oid: string
+  size?: number
+}
+
+/** Parse `ls-tree -z -l` records into the entry at exactly one path. */
+function treeEntryAt(output: string, path: string): BlobEntry | null {
+  for (const record of output.split('\0')) {
+    const tab = record.indexOf('\t')
+    if (tab < 0 || record.slice(tab + 1) !== path) continue
+    const [mode, type, oid, size] = record.slice(0, tab).split(/ +/u)
+    return { mode, type, oid, ...size === '-' || size === undefined ? {} : { size: Number(size) } }
+  }
+  return null
+}
+
+/** A worktree path Git itself would refuse to track: one with a `.git` segment. */
+function isGitMetadataPath(path: string): boolean {
+  return path.split('/').some(part => part.toLowerCase() === '.git')
+}
 
 /** A staging write applies only to the branch and commit its status read saw. */
 function requireHead(branch: StatusBranch, head: IndexHead): void {
@@ -711,10 +741,128 @@ export class GitBackend {
       && comparison.hunks.length > 0
       ? readStagingPatch(output.stdout, { scope: stagingScope, path: rel })
       : undefined
-    // Full-index patch headers identify the exact shared side of both comparisons.
+    // Full-index patch headers identify the exact objects on both sides: the
+    // index side both working-tree comparisons share, and the new side a full
+    // text read must match before it fills gaps.
     const objects = /^index ([0-9a-f]{40,64})\.\.([0-9a-f]{40,64})(?: |$)/mu.exec(output.stdout)
     const indexOid = scope === 'staged' ? objects?.[2] : scope === 'unstaged' ? objects?.[1] : undefined
-    return { kind: 'text', path: rel, ...comparison, ...(indexOid === undefined ? {} : { indexOid }), stagingPatch }
+    const newOid = objects === null || /^0+$/u.test(objects[2]) ? undefined : objects[2]
+    return {
+      kind: 'text',
+      path: rel,
+      ...comparison,
+      ...(indexOid === undefined ? {} : { indexOid }),
+      ...(newOid === undefined ? {} : { newOid }),
+      stagingPatch,
+    }
+  }
+
+  /**
+   * One file's full text at one version: the working tree as the editor sees
+   * it, the index, a commit, or a stash's working-tree or untracked commit.
+   * Revision paths are read as literal tree paths, never as pathspecs.
+   */
+  async file(root: string, target: ContentTarget, signal: AbortSignal): Promise<FileContent> {
+    const { scope, path } = target
+    if (scope === 'worktree') return this.#worktreeFile(root, path, signal)
+    let entry: BlobEntry | null
+    if (scope === 'index') {
+      entry = await this.#indexEntry(root, path, signal)
+    } else {
+      let tree: string
+      if (scope === 'commit') {
+        tree = await requireCommit(this.git, root, target.rev, signal, 'rev')
+      } else {
+        const stash = await requireStash(this.git, root, target.rev, signal)
+        if (scope === 'stash') tree = stash.sha
+        else if (stash.untracked === null) return { kind: 'missing', path }
+        else tree = stash.untracked
+      }
+      const listed = await this.git.run(['ls-tree', '-z', '-l', tree, '--', literalPathspec(path)], { cwd: root, signal })
+      if (listed.lossy) throw outputTooLarge()
+      if (listed.exitCode !== 0) throw new VcsError('internal', 'The tree could not be read.')
+      entry = treeEntryAt(listed.stdout, path)
+    }
+    return this.#blobFile(root, path, entry, signal)
+  }
+
+  /** The stage-0 index entry at exactly one path, or null when there is none. */
+  async #indexEntry(root: string, path: string, signal: AbortSignal): Promise<BlobEntry | null> {
+    const listed = await this.git.run(['ls-files', '-z', '-s', '--', literalPathspec(path)], { cwd: root, signal })
+    if (listed.lossy) throw outputTooLarge()
+    if (listed.exitCode !== 0) throw new VcsError('internal', 'The index could not be read.')
+    const records = listed.stdout.split('\0').filter(record => record !== '')
+    for (const record of records) {
+      const tab = record.indexOf('\t')
+      const [mode, oid, stage] = record.slice(0, tab).split(' ')
+      if (record.slice(tab + 1) === path && stage === '0') {
+        return { mode, type: mode === GITLINK_MODE ? 'commit' : 'blob', oid }
+      }
+    }
+    if (records.some(record => record.slice(record.indexOf('\t') + 1).startsWith(`${path}/`))) {
+      throw badRequest('The path names a directory, not a file.')
+    }
+    return null
+  }
+
+  /** Read one resolved entry's blob, bounded by the full-text cap. */
+  async #blobFile(root: string, path: string, entry: BlobEntry | null, signal: AbortSignal): Promise<FileContent> {
+    if (entry === null) return { kind: 'missing', path }
+    if (entry.type === 'tree') throw badRequest('The path names a directory, not a file.')
+    if (entry.mode === GITLINK_MODE) return { kind: 'submodule', path, commit: entry.oid }
+    if (entry.type !== 'blob') throw new VcsError('internal', 'The file could not be read.')
+    let size = entry.size
+    if (size === undefined) {
+      const checked = await this.git.run(['cat-file', '-s', entry.oid], { cwd: root, signal })
+      if (checked.exitCode !== 0) throw new VcsError('internal', 'The file could not be read.')
+      size = Number(checked.stdout.trim())
+    }
+    if (size > CONTENT_MAX_BYTES) return { kind: 'oversized', path, size }
+    const blob = await this.git.run(['cat-file', 'blob', entry.oid], { cwd: root, signal, maxBytes: CONTENT_MAX_BYTES + 1 })
+    if (blob.lossy) return { kind: 'oversized', path, size }
+    if (blob.exitCode !== 0) throw new VcsError('internal', 'The file could not be read.')
+    if (entry.mode === SYMLINK_MODE) return { kind: 'symlink', path, target: blob.stdout }
+    return blobContent(path, blob.stdout, entry.oid, size)
+  }
+
+  /**
+   * Read one working-tree file as the editor sees it. The parent directory
+   * must resolve inside the checkout; the file itself is inspected without
+   * following a final symbolic link, whose target is never read.
+   */
+  async #worktreeFile(root: string, path: string, signal: AbortSignal): Promise<FileContent> {
+    if (isGitMetadataPath(path)) throw badRequest('The path names Git metadata, not a working-tree file.')
+    const parent = dirname(path)
+    const directory = parent === '.' ? root : this.ctx.fs.processPath(await containPath(this.ctx, root, parent, signal))
+    const info = await this.ctx.fs.lstat(join(directory, basename(path)), undefined, signal)
+    if (info === undefined) return { kind: 'missing', path }
+    if (info.type === 'symlink') return { kind: 'symlink', path }
+    if (info.type === 'directory') throw badRequest('The path names a directory, not a file.')
+    if (info.type !== 'file') throw badRequest('That path is not a regular file.')
+    if (info.size !== undefined && info.size > CONTENT_MAX_BYTES) return { kind: 'oversized', path, size: info.size }
+
+    const file = await containPath(this.ctx, root, path, signal)
+    let bytes
+    try {
+      bytes = await this.ctx.fs.readBytes(file, signal, CONTENT_MAX_BYTES)
+    } catch (error) {
+      if (/TOO_LARGE|too large/iu.test(caughtText(error))) return { kind: 'oversized', path, ...info.size === undefined ? {} : { size: info.size } }
+      if (signal.aborted) throw error
+      return { kind: 'missing', path }
+    }
+    const decoded = decodeFileContent(bytes)
+    if (decoded.binary || looksBinary(decoded.text)) return { kind: 'binary', path, size: bytes.byteLength }
+    // The same clean filters a comparison applies name the content's object,
+    // so the id matches the diff header whenever both read the same bytes.
+    const hashed = await this.git.run(['hash-object', `--path=${path}`, '--stdin'], { cwd: root, signal, stdin: decoded.text })
+    const oid = hashed.stdout.trim()
+    return {
+      kind: 'text',
+      path,
+      text: decoded.text,
+      lines: countLines(decoded.text),
+      ...hashed.exitCode === 0 && isFullSha(oid) ? { oid } : {},
+    }
   }
 
   /** One page of commits. */

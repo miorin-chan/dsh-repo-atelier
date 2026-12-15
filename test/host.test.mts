@@ -1834,9 +1834,11 @@ test('diff reports an unstaged text change', async () => {
     }),
   )
   assert.equal(status, 200)
-  const { fingerprint, indexOid, ...comparison } = body
+  const { fingerprint, indexOid, newOid, ...comparison } = body
   assert.match(indexOid, /^[\da-f]{40}$/u)
   assert.match(fingerprint, /^[\da-f]{64}$/u)
+  // The new side of an unstaged comparison is the working-tree file's object.
+  assert.equal(newOid, git(mainPath, ['hash-object', 'tracked.txt']))
   assert.deepEqual(comparison, {
     kind: 'text',
     lineStaging: true,
@@ -1889,9 +1891,12 @@ test('diff reports a staged new file', async () => {
     }),
   )
   assert.equal(status, 200)
-  const { fingerprint, indexOid, ...comparison } = body
+  const { fingerprint, indexOid, newOid, ...comparison } = body
   assert.match(indexOid, /^[\da-f]{40}$/u)
   assert.match(fingerprint, /^[\da-f]{64}$/u)
+  // The new side of a staged comparison is the index entry.
+  assert.equal(newOid, indexOid)
+  assert.equal(newOid, git(mainPath, ['rev-parse', ':staged.txt']))
   assert.deepEqual(comparison, {
     kind: 'text',
     lineStaging: true,
@@ -1961,6 +1966,138 @@ test('staged diff preserves a deletion when the worktree replaces the file with 
   assert.equal(body.after, false)
   assert.equal(body.indexOid, '0'.repeat(40))
   assert.deepEqual(body.hunks[0].lines, ['-base'])
+})
+
+test('file reads the working tree, the index, and commits as the exact text a diff compared', async () => {
+  const base = { sessionId: 's-main', repo: mainPath }
+  const read = params => call(handlers.file, route('/api/vcs.file', { ...base, ...params }))
+  const diff = params => call(handlers.diff, route('/api/vcs.diff', { ...base, ...params }))
+  const indexBefore = await stat(join(mainPath, '.git', 'index'), { bigint: true })
+  const statusBefore = gitRaw(mainPath, ['--no-optional-locks', 'status', '--porcelain=v2', '-z'])
+
+  const worktree = await read({ scope: 'worktree', path: 'tracked.txt' })
+  assert.equal(worktree.status, 200)
+  assert.deepEqual(worktree.body, {
+    kind: 'text', path: 'tracked.txt', text: 'one\nTWO\nthree\n', lines: 3,
+    oid: git(mainPath, ['hash-object', 'tracked.txt']),
+  })
+  assert.equal(worktree.body.oid, (await diff({ scope: 'unstaged', path: 'tracked.txt' })).body.newOid)
+
+  const index = await read({ scope: 'index', path: 'both.txt' })
+  assert.deepEqual(index.body, {
+    kind: 'text', path: 'both.txt', text: 'both\nstaged\n', lines: 2, oid: git(mainPath, ['rev-parse', ':both.txt']),
+  })
+  assert.equal(index.body.oid, (await diff({ scope: 'staged', path: 'both.txt' })).body.newOid)
+  assert.equal((await read({ scope: 'worktree', path: 'both.txt' })).body.text, 'both\nstaged\nworktree\n')
+
+  const commit = await read({ scope: 'commit', rev: fixture.headSha, path: 'tracked.txt' })
+  assert.deepEqual(commit.body, {
+    kind: 'text', path: 'tracked.txt', text: 'one\ntwo\nthree\n', lines: 3,
+    oid: git(mainPath, ['rev-parse', `${fixture.headSha}:tracked.txt`]),
+  })
+  assert.equal(commit.body.oid, (await diff({ scope: 'commit', rev: fixture.headSha, path: 'tracked.txt' })).body.newOid)
+  const abbreviated = await read({ scope: 'commit', rev: fixture.headSha.slice(0, 7).toUpperCase(), path: 'tracked.txt' })
+  assert.equal(abbreviated.body.text, 'one\ntwo\nthree\n')
+
+  // A path absent from one version is an answer, not an error.
+  assert.deepEqual((await read({ scope: 'commit', rev: fixture.rootSha, path: 'added.txt' })).body, { kind: 'missing', path: 'added.txt' })
+  assert.deepEqual((await read({ scope: 'worktree', path: 'to-delete.txt' })).body, { kind: 'missing', path: 'to-delete.txt' })
+  assert.deepEqual((await read({ scope: 'index', path: 'scratch/notes.md' })).body, { kind: 'missing', path: 'scratch/notes.md' })
+
+  assert.deepEqual((await read({ scope: 'index', path: 'image.bin' })).body, { kind: 'binary', path: 'image.bin', size: 3 })
+  assert.deepEqual((await read({ scope: 'worktree', path: 'image.bin' })).body, { kind: 'binary', path: 'image.bin', size: 4 })
+  assert.deepEqual((await read({ scope: 'worktree', path: 'scratch/huge.txt' })).body,
+    { kind: 'oversized', path: 'scratch/huge.txt', size: 2 * 1024 * 1024 + 1 })
+  // The final link is reported, never followed; its target outside the checkout is not read.
+  assert.deepEqual((await read({ scope: 'worktree', path: 'leak' })).body, { kind: 'symlink', path: 'leak' })
+
+  assert.equal((await stat(join(mainPath, '.git', 'index'), { bigint: true })).mtimeNs, indexBefore.mtimeNs)
+  assert.equal(gitRaw(mainPath, ['--no-optional-locks', 'status', '--porcelain=v2', '-z']), statusBefore)
+})
+
+test('file refuses paths, scopes, and revisions it cannot read as one file', async () => {
+  const base = { sessionId: 's-main', repo: mainPath }
+  const read = params => call(handlers.file, route('/api/vcs.file', { ...base, ...params }))
+  const rejected = [
+    [{ scope: 'worktree', path: '../secret/secret.txt' }, 400],
+    [{ scope: 'worktree', path: '/etc/passwd' }, 400],
+    [{ scope: 'worktree', path: '-n' }, 400],
+    [{ scope: 'worktree', path: 'a/./b' }, 400],
+    [{ scope: 'worktree' }, 400],
+    // A link below the checkout cannot carry a read outside it.
+    [{ scope: 'worktree', path: 'leak/secret.txt' }, 400],
+    [{ scope: 'worktree', path: '.git/config' }, 400],
+    [{ scope: 'worktree', path: 'nested/.GIT/HEAD' }, 400],
+    [{ scope: 'worktree', path: 'scratch' }, 400],
+    [{ scope: 'unstaged', path: 'tracked.txt' }, 400],
+    [{ scope: 'commit', rev: 'HEAD', path: 'tracked.txt' }, 400],
+    [{ scope: 'commit', path: 'tracked.txt' }, 400],
+    [{ scope: 'commit', rev: 'f'.repeat(40), path: 'tracked.txt' }, 404],
+    [{ scope: 'commit', rev: git(mainPath, ['rev-parse', `${fixture.headSha}^{tree}`]), path: 'tracked.txt' }, 404],
+    [{ scope: 'stash', rev: fixture.headSha, path: 'tracked.txt' }, 404],
+    [{ scope: 'stash', rev: 'stash@{0}', path: 'tracked.txt' }, 400],
+  ]
+  for (const [params, expected] of rejected) {
+    const answer = await read(params)
+    assert.equal(answer.status, expected, JSON.stringify(params))
+  }
+})
+
+test('file tells directories, links, submodules, and non-UTF-8 text apart in history and the index', async t => {
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'vcs-file-')))
+  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  initRepo(repo)
+  mkdirSync(join(repo, 'src', 'deep'), { recursive: true })
+  writeFileSync(join(repo, 'src', 'deep', 'a*b.txt'), 'glob\n')
+  writeFileSync(join(repo, 'src', 'deep', 'aXb.txt'), 'other\n')
+  writeFileSync(join(repo, 'latin1.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]))
+  writeFileSync(join(repo, 'no-newline.txt'), 'last')
+  symlinkSync('src/deep/aXb.txt', join(repo, 'link'))
+  git(repo, ['add', '-A'])
+  git(repo, ['update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},vendor`])
+  git(repo, ['commit', '-qm', 'shapes'])
+  const sha = git(repo, ['rev-parse', 'HEAD'])
+  const sessionId = 'file-shapes'
+  const routes = createHandlers(createHost({ sessions: { get: id => id === sessionId ? { header: { cwd: repo } } : undefined } }))
+  const read = params => call(routes.file, route('/api/vcs.file', { sessionId, repo, ...params }))
+
+  for (const scope of ['index', 'commit']) {
+    const at = scope === 'commit' ? { scope, rev: sha } : { scope }
+    // Paths are literal: a glob character never widens the match to a sibling.
+    assert.equal((await read({ ...at, path: 'src/deep/a*b.txt' })).body.text, 'glob\n')
+    assert.equal((await read({ ...at, path: 'src/deep' })).status, 400, scope)
+    assert.equal((await read({ ...at, path: 'src' })).status, 400, scope)
+    assert.deepEqual((await read({ ...at, path: 'link' })).body, { kind: 'symlink', path: 'link', target: 'src/deep/aXb.txt' })
+    assert.deepEqual((await read({ ...at, path: 'vendor' })).body, { kind: 'submodule', path: 'vendor', commit: '1'.repeat(40) })
+    assert.deepEqual((await read({ ...at, path: 'latin1.txt' })).body, { kind: 'binary', path: 'latin1.txt', size: 5 })
+    assert.deepEqual((await read({ ...at, path: 'src/deep/missing.txt' })).body, { kind: 'missing', path: 'src/deep/missing.txt' })
+    // A file standing where a directory would be leaves the deeper path absent.
+    assert.deepEqual((await read({ ...at, path: 'no-newline.txt/x' })).body, { kind: 'missing', path: 'no-newline.txt/x' })
+    const last = (await read({ ...at, path: 'no-newline.txt' })).body
+    assert.equal(last.text, 'last')
+    assert.equal(last.lines, 1)
+  }
+  assert.deepEqual((await read({ scope: 'worktree', path: 'latin1.txt' })).body, { kind: 'binary', path: 'latin1.txt', size: 5 })
+  assert.deepEqual((await read({ scope: 'worktree', path: 'link' })).body, { kind: 'symlink', path: 'link' })
+  assert.equal((await read({ scope: 'worktree', path: 'src/deep' })).status, 400)
+})
+
+test('file reads the working-tree and untracked commits of a stash without touching the checkout', async t => {
+  const f = stashFixture(t)
+  f.prepare()
+  const sha = await f.push()
+  const before = await stashState(f.repo)
+  const tracked = await f.read('file', 'file', { scope: 'stash', rev: sha, path: 'tracked.txt' })
+  assert.equal(tracked.status, 200)
+  assert.equal(tracked.body.text, 'staged\nplus working tree\n')
+  const diff = await f.read('diff', 'diff', { scope: 'stash', rev: sha, path: 'tracked.txt' })
+  assert.equal(tracked.body.oid, diff.body.newOid)
+  const untracked = await f.read('file', 'file', { scope: 'stash-untracked', rev: sha, path: 'draft/note.txt' })
+  assert.equal(untracked.body.text, 'untracked\n')
+  assert.deepEqual((await f.read('file', 'file', { scope: 'stash', rev: sha, path: 'draft/note.txt' })).body,
+    { kind: 'missing', path: 'draft/note.txt' })
+  assert.equal((await f.read('file', 'file', { scope: 'stash', rev: f.base, path: 'tracked.txt' })).status, 404)
+  assert.deepEqual(await stashState(f.repo), before)
 })
 
 test('diff reports an untracked text file as one all-additions hunk', async () => {
@@ -2698,6 +2835,27 @@ test('Jujutsu commit detail carries change id, refs, and file stats', { skip: !H
   assert.ok(parent.body.commit.files.some(file => file.path === 'tracked.txt' && file.status === 'A'))
 })
 
+test('Jujutsu file reads the text of one commit by full id or @', { skip: !HAS_JJ }, async () => {
+  const base = { sessionId: 's-jj', repo: jjPath, scope: 'commit' }
+  const read = params => call(handlers.file, route('/api/vcs.file', { ...base, ...params }))
+  const text = await read({ rev: '@', path: 'tracked.txt' })
+  assert.equal(text.status, 200)
+  assert.equal(text.body.kind, 'text')
+  assert.equal(text.body.text, 'one\ntwo\nthree\n')
+  assert.equal(text.body.lines, 3)
+  const diff = await call(handlers.diff, route('/api/vcs.diff', { ...base, rev: '@', path: 'tracked.txt' }))
+  // Jujutsu abbreviates the header's object ids; the full id starts with it.
+  assert.match(diff.body.newOid, /^[\da-f]{7,}$/u)
+  assert.ok(text.body.oid.startsWith(diff.body.newOid))
+
+  assert.equal((await read({ rev: fixture.jjParentSha, path: 'to-delete.txt' })).body.text, 'd\n')
+  assert.deepEqual((await read({ rev: '@', path: 'to-delete.txt' })).body, { kind: 'missing', path: 'to-delete.txt' })
+  assert.deepEqual((await read({ rev: '@', path: 'image.bin' })).body, { kind: 'binary', path: 'image.bin' })
+  assert.equal((await read({ rev: '@', scope: 'worktree', path: 'tracked.txt' })).status, 400)
+  assert.equal((await read({ rev: 'main', path: 'tracked.txt' })).status, 400)
+  assert.equal((await read({ rev: '@', path: '../secret/secret.txt' })).status, 400)
+})
+
 test('Jujutsu diff reads text, renames, binaries, and missing files', { skip: !HAS_JJ }, async () => {
   const base = { sessionId: 's-jj', repo: jjPath, scope: 'commit', rev: '@' }
   const text = await call(
@@ -2926,6 +3084,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.remotes',
     '/api/vcs.untracked',
     '/api/vcs.diff',
+    '/api/vcs.file',
     '/api/vcs.log',
     '/api/vcs.commit',
     '/api/vcs.stash',

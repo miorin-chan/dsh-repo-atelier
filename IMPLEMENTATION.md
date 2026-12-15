@@ -27,6 +27,7 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 | `GET /api/vcs.remotes` | `sessionId`、`repo` | `remotes[]`、`truncated`（`capabilities.tagOps` 或 `capabilities.branchOps` 为真时可用） |
 | `GET /api/vcs.untracked` | `sessionId`、`repo`、`worktree?`、`path`（`/` 结尾） | `path`、`entries[]`（`name`、`path`、`type`）、`truncated`（仅 `capabilities.untracked` 为真时可用） |
 | `GET /api/vcs.diff` | `sessionId`、`repo`、`worktree?`、`scope`、`path`、`oldPath?`、`rev?` | `VcsFileDiff` |
+| `GET /api/vcs.file` | `sessionId`、`repo`、`worktree?`、`scope`（`worktree`、`index`、`commit`、`stash`、`stash-untracked`）、`path`、`rev?` | `FileContent`，见[全文读取](#全文读取)（仅 `capabilities.contentRead` 为真时可用） |
 | `GET /api/vcs.log` | `sessionId`、`repo`、`worktree?`（可重复）、`ref`、`limit`、`skip` | `commits[]`、`truncated`、`nextSkip`；传入工作树时另有 `worktreeHeads[]`（`path`、`head`）；Git 首页另有 `stashes[]` 与 `stashesTruncated` |
 | `GET /api/vcs.commit` | `sessionId`、`repo`、`worktree?`、`sha` | `commit`（`CommitDetail`，不含 patch；`refs` 含 `current`、分离 `head` 及 `remote`/`branch` 标注）、`truncated` |
 | `GET /api/vcs.stash` | `sessionId`、`repo`、`sha` | `{ stash: StashDetail, truncated }`（仅 `capabilities.stashOps` 为真时可用） |
@@ -224,7 +225,7 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 - **Jujutsu**：固定 `--color=never`、`--no-pager`，环境设 `JJ_EDITOR=true`；
   除工作副本快照外的读取均带 `--ignore-working-copy`。
 
-每个后端实现 `require`、`head`、`status`、`log`、`commit`、`diff`（可选 `untracked`、`worktrees`、`sync`、
+每个后端实现 `require`、`head`、`status`、`log`、`commit`、`diff`（可选 `file`、`untracked`、`worktrees`、`sync`、
 `branches` / `switchBranch`、`branchOp`、`remotes` / `tagOp`、`commitOp`、`stash` / `stashCheck` / `stashOp`、
 `stage`）并声明 `capabilities`；Client 仅按能力对象驱动布局，不按后端名称分支：
 
@@ -233,6 +234,7 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 | `workingCopy` / `workingCopyNode` | `'row'` / `null` | `'commit'` / `'@'` |
 | `staging` / `untracked` / `aheadBehind` / `sync` / `branchSwitch` / `branchOps` / `tagOps` / `commitOps` / `stashOps` / `stageOps` | `true` | `false` |
 | `changeId` / `snapshots` | `false` | `true` |
+| `contentRead` | `true` | `true` |
 | `worktreeCreate` / `worktreeRemove` / `worktreeForget` | 创建及移除 | 创建、解除关联及按已安装版本开放移除 |
 | `ranges`（`defaultRange`） | **`all`**、`HEAD` | **`all`**、`@` |
 
@@ -507,6 +509,32 @@ Client 提交方向与当前记录 `id`，Host 在共享写锁内核对记录，
 
 撤销和重做的交互边界见 [工作区撤销与重做](DESIGN.md#工作区撤销与重做)。
 
+### 全文读取
+
+`vcs.file` 读出一个版本里一个文件的完整内容，供 diff 的空隙填充；`scope` 指出读哪个版本：
+`worktree` 读磁盘上的工作文件，`index` 读暂存区的 stage 0 条目，`commit` 读 `rev` 的树，
+`stash` 与 `stash-untracked` 读贮藏的 W 与 U 提交（贮藏没有 U 提交时返回 `missing`）。
+路径经 `validateRelPath` 校验，必须恰好是一个文件：目录、Git 的子树与 Jujutsu 的 `tree` 返回 `400`。
+修订号的规则与 `vcs.diff` 相同，不存在的提交或贮藏返回 `404`。 Git 读取不写 index。
+
+- **Git 历史与 index**：`ls-tree -z -l <tree> -- :(literal)<path>` 或 `ls-files -z -s` 取出精确条目的模式、
+  对象 ID 与大小，`cat-file blob` 读出内容。 子模块返回 `submodule` 与提交 ID，符号链接返回链接目标，
+  超过 2 MB 返回 `oversized`。 内容在解码后按 `blob <n>\0` 重新计算对象 ID（SHA-1 或 SHA-256 仓库），
+  与条目不一致说明不是 UTF-8，返回 `binary`。
+- **Git 工作区**：拒绝任何一段为 `.git` 的路径；父目录经 `containPath` 解析，
+  最后一段用 `lstat` 读取且不跟随链接，所以链接指向仓库外的文件也只报 `symlink`。 内容经 `readBytes` 限量读取，
+  对象 ID 由 `hash-object --path=<path> --stdin` 计算，与 diff 文件头的工作区一侧一致。
+  clean 过滤器改写内容时，返回的文本仍是磁盘上的文本，对象 ID 是过滤后的 ID，两者不能用来互相校验。
+- **Jujutsu**：只接受 `commit` 与 `@` 或十六进制修订，读 `@` 前先做工作副本快照。
+  `file list -T` 取出精确条目的类型、对象 ID 与冲突标记，`file show` 读出内容；
+  有冲突的文件返回 `conflict: true` 且不带对象 ID。 Jujutsu 不报文件大小，也不读链接目标。
+
+diff 的新一侧对象 ID（`newOid`）来自 Git `--full-index` 与 Jujutsu `--git` 输出的 `index <旧>..<新>` 行。
+Client 只在全文的 `oid` 以 `newOid` 开头时填空隙，
+规则见[全文与 diff 必须是同一份内容](DESIGN.md#全文与-diff-必须是同一份内容)。
+不一致时 `FileBody` 绕过缓存重读一次 diff 并重读全文，仍不一致时空隙行报告文件已变化。
+全文缓存只保存不会在原键下改变的结果：对象 ID 与 diff 一致的文本，或提交与贮藏里的二进制、超大结果。
+
 ## 核心数据形状
 
 ```ts
@@ -614,10 +642,20 @@ type VcsHunk = {
 }
 
 type VcsFileDiff =
-  | { kind: 'text'; path: string; before: boolean; after: boolean; hunks: VcsHunk[]; coarse?: boolean; lineStaging?: true; fingerprint?: string }
+  | { kind: 'text'; path: string; before: boolean; after: boolean; hunks: VcsHunk[]; coarse?: boolean; lineStaging?: true; fingerprint?: string
+      indexOid?: string     // Git：比较涉及的 index 版本
+      newOid?: string }     // 新的一侧的对象 ID；Git 为完整 ID，Jujutsu 为 10 位缩写，全零时省略
   | { kind: 'binary'; path: string }
   | { kind: 'oversized'; path: string }
 // Client 视图层在此之上另有 'loading' | 'missing' | 'error' 三种状态
+
+type FileContent =
+  | { kind: 'text'; path: string; text: string; lines: number; oid?: string; conflict?: true }
+  | { kind: 'binary'; path: string; size?: number }      // 含 NUL 或不是 UTF-8
+  | { kind: 'oversized'; path: string; size?: number }   // 超过 2 MB；Jujutsu 不报 size
+  | { kind: 'symlink'; path: string; target?: string }   // 工作区与 Jujutsu 不读链接目标
+  | { kind: 'submodule'; path: string; commit: string | null }
+  | { kind: 'missing'; path: string }
 
 type TurnHead =
   | { kind: 'branch'; name: string }
@@ -651,6 +689,9 @@ type TurnSummary = {
 | 每组状态文件数（Git）/ 单提交或贮藏详情文件数 / 未跟踪目录展开条目数 / 本地分支列表 / 远程列表 | 各 500 | Host `status` / `commit` / `stash` / `untracked` / `branches` / `remotes` |
 | 单文件 diff 输出 / 渲染行数 | 2 MB / 5,000 行 | Host `diff`、Client `FileDiff` |
 | “全部展开”的 diff 预算 | 单文件 1,000 行；单节点累计 20,000 行 | Client `budgetFolds`、`expandedFileFolds` |
+| 全文读取 / 二进制探测 | 2 MB / 前 8,000 字符 | Host `lib/content.js` |
+| 空隙一步展开 / 展开的上下文 | 20 行 / 计入单文件 5,000 行渲染上限 | Client `diff/context.ts`、`FileDiff` |
+| 全文缓存 / 记住的展开区间 | 200 份、合计 1,600 万字符 / 每文件 64 段、每节点 200 个文件 | Client `detail/content.ts` / `diff/context.ts`、`state.ts` |
 | diff 请求并发 / 视口预载距离 / 结果缓存 | 4 个并发 / 800 px / 最近 300 条 | Client 请求队列与缓存 |
 | 历史分页 / 最多加载提交数 | 300 条/页，最多 10,000 条 | Host `log` |
 | 全部仓库分页 / 累计条目 / 并发读取 / 记住的展开活动 | 默认 200、可请求 1–300 条，已读的同秒条目一起返回 / 10,000 条 / 4 个仓库 / 200 个 | Host `activity`、Client `useActivity` / `state.ts` |
@@ -756,10 +797,11 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 ### 状态持久化与锚点恢复
 
 会话状态保存在 `sessionStorage` 的 `vcs:<sessionId>`，包含 `repo`、`worktrees`、`node`、
-`nodeChosen`、`ref`（默认 `all`）、`dirs`、`collapsed`、`folds`、`anchor`（`{ key, offset }`）、`split`、`wrap`、
-`mergeStaging`、`twoColumns`（`wrap`、`mergeStaging`、`twoColumns` 均默认 `true`，只有显式 `false` 才关闭）、
-`sidebarWidth`、`timelineScroll`，以及全景与平铺的 `overview`、`overviewWidth`（320–600，默认 400）、`tiled`、
-`overviewBeforeTile`、`tileOrder`（默认 `attention`，保留已保存的 `directory`）与展开的窄条 `tileExpanded`。
+`nodeChosen`、`ref`（默认 `all`）、`dirs`、`collapsed`、`folds`、`context`（行键到新一侧行号区间）、
+`anchor`（`{ key, offset }`）、`split`、`wrap`、`mergeStaging`、`twoColumns`（`wrap`、`mergeStaging`、
+`twoColumns` 均默认 `true`，只有显式 `false` 才关闭）、`sidebarWidth`、`timelineScroll`，
+以及全景与平铺的 `overview`、`overviewWidth`（320–600，默认 400）、`tiled`、`overviewBeforeTile`、
+`tileOrder`（默认 `attention`，保留已保存的 `directory`）与展开的窄条 `tileExpanded`。
 全部仓库另保存 `timelineScope`、选中行 `activitySelected`、该行条目身份 `activityEntry`、
 活动展开集 `activityExpanded` 与时间线滚动偏移 `activityScroll`。 发现结果少于两个仓库时回到单个仓库。
 切换仓库时，`perRepoRef` 在内存按仓库保留勾选、选中节点、历史范围、详情锚点与展开状态。
@@ -848,15 +890,16 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   展开文件由 `IntersectionObserver` 入队请求，离开视口时经 `AbortController` 取消。
   `.vcs-diff-surface` 启用 `container-type: inline-size`，
   非折行 hunk 标题以 `position: sticky; left: 0; width: 100cqi`（左右对比 `50cqi`）贴齐可视卡宽，
-  避免含超长行时聚焦 hunk 将视野横向拖离行号列。
-  `↑` / `↓` 或 `j` / `k` 沿一条纵向列表移动：分组、目录、文件行与展开文件的 hunk header 共用同一光标，
-  hunk header 设 `tabIndex=-1` 以便程序聚焦但仍沿用行的 roving tabindex（整棵树只占一个 Tab 停靠点）；
-  在可暂存工作树中，`FileDiff` 经 `onRegisterHunks` / `onRegisterSelectionClear` 向 `ChangeTree` 注册 hunk 操作与
-  选区清理回调（`FileBody` 在合并视图多源退化时按序拼接），`s` / `u` 既作用于当前聚焦的分组/目录/文件行，
-  也直接作用于当前聚焦的 hunk，并在刷新后优先恢复到同文件当前或相邻 hunk 标题；
-  第 0 行按 `↑`/`k` 或 `[` 滚回 `scrollTop = 0` 查看提交头部；`[` / `]` 只按树行移动，
-  `PageUp`/`PageDown`/`Home`/`End` 翻页并对齐光标与滚动；`→`/`l` 在已展开文件上进入首个 hunk，
-  `←`/`h` 先收起展开文件再回到时间线，`Esc` 先清空行选区再返回时间线。
+  避免含超长行时聚焦 hunk 将视野横向拖离行号列；空隙行同样贴齐可视卡宽。
+  `↑` / `↓` 或 `j` / `k` 沿一条纵向列表移动：分组、目录、文件行与展开文件的 diff 停靠点（`data-diff-stop`：
+  hunk header 与空隙行）共用同一光标；光标按停靠点计数，暂存与刷新恢复按 hunk 计数，二者在 `ChangeTree` 里换算。
+  停靠点设 `tabIndex=-1` 以便程序聚焦但仍沿用行的 roving tabindex（整棵树只占一个 Tab 停靠点）；
+  空隙行上 `Enter` / `Space` 展开整段，展开后焦点留在同一序号的停靠点；在可暂存工作树中，
+  `FileDiff` 经 `onRegisterHunks` / `onRegisterSelectionClear` 向 `ChangeTree` 注册 hunk 操作与选区清理回调（`FileBody`
+  在合并视图多源退化时按序拼接），`s` / `u` 既作用于当前聚焦的分组/目录/文件行，也直接作用于当前聚焦的 hunk，
+  并在刷新后优先恢复到同文件当前或相邻 hunk 标题；第 0 行按 `↑`/`k` 或 `[` 滚回 `scrollTop = 0` 查看提交头部；
+  `[` / `]` 只按树行移动，`PageUp`/`PageDown`/`Home`/`End` 翻页并对齐光标与滚动；
+  `→`/`l` 在已展开文件上进入首个 hunk，`←`/`h` 先收起展开文件再回到时间线，`Esc` 先清空行选区再返回时间线。
   滚动或点击 hunk 与无选区 diff 正文时同步光标、焦点与吸顶阅读位置；横向滚动保持 `overflow-x: auto` 零跳动，
   通过默认透明滑块与 `:hover` / `data-h-scrolling` 仅在悬停或横滚时显露滚动条。
   键盘匹配排除 `AltGraph`，保证需要 AltGr 输入 `[` / `]` 的键盘布局可用。

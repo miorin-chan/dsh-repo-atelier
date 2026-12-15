@@ -557,6 +557,187 @@ test('ChangeTree moves through rows and hunk headers as one vertical list', asyn
   })
 })
 
+test('ChangeTree reads gap rows as stops beside hunk headers and expands one with Enter', async () => {
+  await withHarness(async harness => {
+    const { ChangeTree } = await loadClientModule('src/client/detail/ChangeTree.tsx', harness)
+    const groups = [{ id: 'unstaged', header: true, entries: [{ path: 'a.js', status: 'M', added: 1, deleted: 1 }] }]
+    const rows = buildNodeRows(groups)
+    const budget = budgetFolds(streamSections(groups, {}, null))
+    const control = { current: null }
+    const oid = 'a'.repeat(40)
+    const text = Array.from({ length: 60 }, (_, at) => (at === 29 ? 'new' : `l${at + 1}`)).join('\n') + '\n'
+    const reads = []
+    const api = {
+      async diff(_repo, target) {
+        return {
+          kind: 'text', path: target.path, before: true, after: true, newOid: oid, lineStaging: true, fingerprint: 'fp',
+          hunks: [{ oldStart: 27, oldLines: 7, newStart: 27, newLines: 7, lines: [' l27', ' l28', ' l29', '-old', '+new', ' l31', ' l32', ' l33'] }],
+        }
+      },
+      async file(_repo, target) {
+        reads.push(target)
+        return { kind: 'text', path: target.path, text, lines: 60, oid }
+      },
+    }
+    const staged = []
+    const expanded = []
+    let context = {}
+    const render = () => harness.mount(harness.react.createElement(ChangeTree, {
+      api,
+      repo: '/repo',
+      rev: null,
+      rows,
+      budget,
+      folds: { 'unstaged|a.js': false },
+      context,
+      canReadContent: true,
+      onSetContext(key, ranges) {
+        expanded.push([key, ranges])
+        context = { ...context, [key]: ranges }
+      },
+      split: false,
+      wrap: false,
+      revision: 0,
+      cache: new Map(),
+      initialAnchor: null,
+      onReading() {},
+      onToggleRow() {},
+      onBulkFold() {},
+      onLeave() {},
+      onStage: async target => { staged.push({ target }); return true },
+      stageDisabled: false,
+      control,
+      t,
+      locale: 'en-US',
+    }))
+    render()
+    harness.intersections[0].trigger(() => true)
+    await harness.settle()
+    assert.deepEqual(reads, [{ scope: 'worktree', path: 'a.js' }], 'an unstaged change is filled from the working tree')
+
+    const treeEl = harness.document.body.querySelector('.vcs-tree')
+    const [firstGap, lastGap] = treeEl.querySelectorAll('[data-diff-gap]')
+    const header = treeEl.querySelector('[data-diff-hunk-header]')
+    assert.notEqual(lastGap, undefined, 'the full text proves the gap after the last hunk')
+    treeEl.querySelector('.vcs-tree-group').offsetTop = 0
+    treeEl.querySelector('.vcs-tree-file').offsetTop = 28
+    firstGap.offsetTop = 44
+    header.offsetTop = 100
+    lastGap.offsetTop = 300
+
+    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), ']')
+    assert.equal(harness.document.activeElement?.dataset?.rowKey, 'unstaged|a.js')
+    harness.keyDown(harness.document.activeElement, 'j')
+    assert.equal(harness.document.activeElement, firstGap)
+    assert.equal(harness.keyDown(firstGap, 's').prevented, false, 'a gap row stages nothing')
+    harness.keyDown(harness.document.activeElement, 'j')
+    assert.equal(harness.document.activeElement, header)
+
+    // A hunk write names the hunk, not the stop: the header is the second stop
+    // but the first hunk, and the cursor stays on it after the write.
+    harness.keyDown(header, 's')
+    await harness.settle()
+    assert.equal(staged.length, 1)
+    assert.deepEqual(staged[0].target.lines.map(line => line.hunk), [0, 0])
+    harness.keyDown(harness.document.activeElement, 'j')
+    assert.equal(harness.document.activeElement, lastGap)
+
+    // Enter expands the whole run; focus keeps the stop index, now the hunk header.
+    harness.keyDown(lastGap, 'Enter')
+    assert.deepEqual(expanded, [['unstaged|a.js', [[34, 60]]]])
+    render()
+    await harness.settle()
+    assert.equal(treeEl.querySelectorAll('[data-diff-gap]').length, 1)
+    assert.equal(treeEl.querySelectorAll('[data-diff-context]').length, 27)
+    assert.notEqual(harness.document.activeElement?.attributes?.get('data-diff-hunk-header'), undefined)
+  })
+})
+
+test('ChangeTree reads a comparison again once when its full text disagrees, then says the file changed', async () => {
+  await withHarness(async harness => {
+    const { ChangeTree } = await loadClientModule('src/client/detail/ChangeTree.tsx', harness)
+    const groups = [{ id: 'unstaged', header: true, entries: [{ path: 'a.js', status: 'M', added: 1, deleted: 1 }] }]
+    const rows = buildNodeRows(groups)
+    const budget = budgetFolds(streamSections(groups, {}, null))
+    const hunk = { oldStart: 27, oldLines: 7, newStart: 27, newLines: 7, lines: [' l27', ' l28', ' l29', '-old', '+new', ' l31', ' l32', ' l33'] }
+    const text = Array.from({ length: 60 }, (_, at) => `l${at + 1}`).join('\n') + '\n'
+    const mount = async (diffOids, fileOid) => {
+      const diffs = []
+      const api = {
+        async diff(_repo, target) {
+          diffs.push(target.path)
+          const newOid = diffOids[Math.min(diffs.length, diffOids.length) - 1]
+          return { kind: 'text', path: target.path, before: true, after: true, newOid, hunks: [hunk] }
+        },
+        async file(_repo, target) {
+          return { kind: 'text', path: target.path, text, lines: 60, oid: fileOid }
+        },
+      }
+      harness.mount(harness.react.createElement(ChangeTree, {
+        api, repo: '/repo', rev: null, rows, budget, folds: { 'unstaged|a.js': false },
+        context: {}, canReadContent: true, onSetContext() {},
+        split: false, wrap: true, revision: 0, cache: new Map(), initialAnchor: null,
+        onReading() {}, onToggleRow() {}, onBulkFold() {}, onLeave() {}, control: { current: null }, t, locale: 'en-US',
+      }))
+      harness.intersections.at(-1).trigger(() => true)
+      await harness.settle()
+      await harness.settle()
+      return diffs
+    }
+    const tree = () => harness.document.body.querySelector('.vcs-tree')
+    const blocked = () => [...tree().querySelectorAll('[data-gap-blocked]')].map(node => node.attributes.get('data-gap-blocked'))
+
+    // The working tree changed between the two reads; the second comparison agrees with it.
+    const settled = await mount(['a'.repeat(40), 'b'.repeat(40)], 'b'.repeat(40))
+    assert.deepEqual(settled, ['a.js', 'a.js'], 'the comparison is read again, past its cache')
+    assert.deepEqual(blocked(), [])
+    assert.equal(tree().querySelectorAll('[data-gap-action]').length > 0, true)
+    harness.unmount()
+
+    // A second disagreement stops there.
+    const changed = await mount(['a'.repeat(40)], 'c'.repeat(40))
+    assert.deepEqual(changed, ['a.js', 'a.js'], 'only one extra read')
+    assert.deepEqual(blocked(), ['changed'])
+  })
+})
+
+test('ChangeTree explains why separate staged and unstaged comparisons of one row keep their gaps', async () => {
+  await withHarness(async harness => {
+    const { ChangeTree } = await loadClientModule('src/client/detail/ChangeTree.tsx', harness)
+    const side = { path: 'a.js', status: 'M', added: 1, deleted: 1 }
+    const groups = [{
+      id: 'merged',
+      header: true,
+      entries: [{ ...side, added: 2, deleted: 2, partiallyStaged: true, sources: { staged: side, unstaged: side } }],
+    }]
+    const rows = buildNodeRows(groups)
+    const budget = budgetFolds(streamSections(groups, {}, null))
+    const hunk = { oldStart: 27, oldLines: 7, newStart: 27, newLines: 7, lines: [' l27', ' l28', ' l29', '-old', '+new', ' l31', ' l32', ' l33'] }
+    const reads = []
+    const api = {
+      async diff(_repo, target) {
+        // Different index versions keep the two comparisons apart.
+        return { kind: 'text', path: target.path, before: true, after: true, newOid: 'a'.repeat(40), indexOid: target.scope, hunks: [hunk] }
+      },
+      async file(_repo, target) { reads.push(target); return { kind: 'missing', path: target.path } },
+    }
+    harness.mount(harness.react.createElement(ChangeTree, {
+      api, repo: '/repo', rev: null, rows, budget, folds: { 'merged|a.js': false },
+      context: {}, canReadContent: true, onSetContext() {},
+      split: false, wrap: true, revision: 0, cache: new Map(), initialAnchor: null,
+      onReading() {}, onToggleRow() {}, onBulkFold() {}, onLeave() {}, control: { current: null }, t, locale: 'en-US',
+    }))
+    harness.intersections[0].trigger(() => true)
+    await harness.settle()
+    const tree = harness.document.body.querySelector('.vcs-tree')
+    assert.equal(tree.querySelectorAll('.vcs-diff-source').length, 2)
+    const reasons = [...tree.querySelectorAll('[data-gap-blocked]')].map(node => node.attributes.get('data-gap-blocked'))
+    assert.deepEqual(reasons, ['separate', 'separate'])
+    assert.equal(tree.querySelectorAll('[data-gap-action]').length, 0)
+    assert.deepEqual(reads, [], 'no full text is read for comparisons it could not fill')
+  })
+})
+
 test('ChangeTree focuses a closed next file at the end of a diff', async () => {
   await withHarness(async harness => {
     const { ChangeTree } = await loadClientModule('src/client/detail/ChangeTree.tsx', harness)

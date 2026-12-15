@@ -9,6 +9,8 @@
  */
 
 import { isRowKey } from './detail/tree.js'
+import { CONTEXT_FILES_MAX, CONTEXT_RANGES_MAX, normalizeRanges } from './diff/context.js'
+import type { LineRange } from './diff/context.js'
 import { isActivityEntryKey, isActivityEventKey, isActivityStopKey } from './history/activity-model.js'
 import { stashSha } from './stash.js'
 
@@ -87,6 +89,8 @@ export interface PanelState {
   collapsed: Record<string, boolean>
   /** Folded change-tree keys. */
   folds: Record<string, boolean>
+  /** Unchanged new-side line ranges expanded in each file's comparison, by row key. */
+  context: Record<string, LineRange[]>
   /** The reading position in the change tree. */
   anchor: ReadingAnchor | null
   /** Whether the diff renders split rather than unified. */
@@ -143,6 +147,7 @@ export function defaultState(): PanelState {
     dirs: {},
     collapsed: {},
     folds: {},
+    context: {},
     anchor: null,
     split: false,
     wrap: true,
@@ -199,6 +204,22 @@ function booleanKeys(value: unknown): Record<string, boolean> {
   return result
 }
 
+/**
+ * Copy the expanded ranges of row keys that address a current row, merged
+ * and bounded so a stored state cannot grow past what one node shows.
+ */
+function contextRanges(value: unknown): Record<string, LineRange[]> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return {}
+  const files = Object.entries(value).flatMap(([key, ranges]): [string, LineRange[]][] => {
+    if (!isRowKey(key) || !Array.isArray(ranges)) return []
+    const pairs = ranges.filter((range): range is LineRange => Array.isArray(range) && range.length === 2
+      && range.every(line => typeof line === 'number'))
+    const merged = normalizeRanges(pairs).slice(-CONTEXT_RANGES_MAX)
+    return merged.length === 0 ? [] : [[key, merged]]
+  })
+  return Object.fromEntries(files.slice(-CONTEXT_FILES_MAX))
+}
+
 /** Whether a value names a timeline node: a worktree, a commit, or a stash. */
 export function isNode(value: unknown): value is string {
   return value === WORKTREE
@@ -238,6 +259,7 @@ export function sanitizeState(raw: unknown): PanelState {
   state.dirs = trueKeys(stored.dirs)
   state.collapsed = trueKeys(stored.collapsed)
   state.folds = booleanKeys(stored.folds)
+  state.context = contextRanges(stored.context)
   state.anchor = anchorOrNull(stored.anchor)
   state.split = stored.split === true
   // Line wrap, merged staging, and two columns are the defaults; only an explicit `false` turns them off.
@@ -302,20 +324,20 @@ export function preferredNode(
 /**
  * The state patch that moves the selection to another node.
  *
- * Reading position and fold choices describe one node's diff stream, and
+ * Reading position, fold choices, and expanded context describe one node's diff stream, and
  * commit-group folders belong to one commit, so they reset with the node.
  * Working-tree folders persist across nodes.
  */
 export function nodePatch(state: PanelState, node: string, chosen: boolean): Partial<PanelState> {
   if (state.node === node) return chosen === state.nodeChosen ? {} : { nodeChosen: chosen }
   if ((worktreePath(state.node) ?? state.repo) !== (worktreePath(node) ?? state.repo)) {
-    return { node, nodeChosen: chosen, anchor: null, folds: {}, collapsed: {}, dirs: {} }
+    return { node, nodeChosen: chosen, anchor: null, folds: {}, context: {}, collapsed: {}, dirs: {} }
   }
   const collapsed: Record<string, boolean> = {}
   for (const key of Object.keys(state.collapsed ?? {})) {
     if (!REVISION_DIR_PREFIX.test(key)) collapsed[key] = true
   }
-  return { node, nodeChosen: chosen, anchor: null, folds: {}, collapsed }
+  return { node, nodeChosen: chosen, anchor: null, folds: {}, context: {}, collapsed }
 }
 
 /** The storage key for one Session. */

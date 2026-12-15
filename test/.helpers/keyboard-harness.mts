@@ -77,6 +77,24 @@ export class FakeElement {
 
   select() {}
 
+  /** Dispatch a click that bubbles through `onClick` props, as `HTMLElement.click()` does. */
+  click() {
+    let stopped = false
+    const event = {
+      detail: 0,
+      target: this,
+      currentTarget: this,
+      preventDefault() {},
+      stopPropagation() { stopped = true },
+    }
+    for (let cursor = this; cursor !== null && cursor !== undefined && !stopped; cursor = cursor.parentElement) {
+      if (typeof cursor.props?.onClick === 'function') {
+        event.currentTarget = cursor
+        cursor.props.onClick(event)
+      }
+    }
+  }
+
   scrollIntoView() {}
 
   getAttribute(name) {
