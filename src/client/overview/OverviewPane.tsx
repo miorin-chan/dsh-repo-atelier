@@ -168,6 +168,12 @@ const onRepoControl = (element: unknown, row: unknown) => findAncestor(element, 
 const repoKey = (path: string) => `repo:${path}`
 
 /**
+ * Whether the in-sync group is open. A fold the user chose remembers the
+ * repository that was current then, which would otherwise reopen the group.
+ */
+type QuietGroup = { open: true } | { open: false; foldedFor: string | null }
+
+/**
  * Repositories whose sync/fetch, or the overview read it starts, is running. That
  * read belongs to the operation, so a row's icon keeps turning until the line it
  * showed is replaced and the counts it settled are back. A failed or skipped fetch
@@ -244,7 +250,7 @@ export function OverviewPane({
   const [filter, setFilter] = useState<FilterId | null>(null)
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
-  const [quietOpen, setQuietOpen] = useState(false)
+  const [quietGroup, setQuietGroup] = useState<QuietGroup>({ open: false, foldedFor: null })
   const [cursor, setCursor] = useState<string | null>(null)
   useLayoutEffect(() => {
     if (turnFilter) { setQuery(''); setCursor(null); setFilter(null) }
@@ -282,13 +288,23 @@ export function OverviewPane({
   // Follow the sync control when its row moves to another section.
   const focusedControl = inList && hasClass(focused, 'vcs-sync') ? '.vcs-sync' : undefined
   const focusedControlKey = focusedControl === undefined ? undefined : rowKeyOf(focused)
-  const quietExpanded = quietOpen || quiet.some(view => {
+  const foldedFor = quietGroup.open ? null : quietGroup.foldedFor
+  const quietExpanded = quietGroup.open || quiet.some(view => {
     const key = repoKey(view.path)
-    return key === currentKey || key === cursor || key === focusedKey
+    return (key === currentKey && key !== foldedFor) || key === cursor || key === focusedKey
   })
   useLayoutEffect(() => {
-    if (quietExpanded && !quietOpen) setQuietOpen(true)
-  }, [quietExpanded, quietOpen])
+    if (quietExpanded && !quietGroup.open) setQuietGroup({ open: true })
+  }, [quietExpanded, quietGroup.open])
+  // Another current repository may reopen the group as usual.
+  useLayoutEffect(() => {
+    setQuietGroup(group => group.open || group.foldedFor === null ? group : { open: false, foldedFor: null })
+  }, [currentKey])
+  const foldQuiet = () => {
+    // Clear a cursor on a folded row first: it would open the group again.
+    setCursor(key => quiet.some(view => repoKey(view.path) === key) ? null : key)
+    setQuietGroup({ open: false, foldedFor: currentKey })
+  }
 
   const shownPointers = (view: RepositoryView) => collapsed.has(view.path) ? [] : view.list.filter(pointer => !narrowed || pointerOn(pointer))
   const repositoryStop = (path: string, expandable = false): NavigationRow => ({ key: repoKey(path), path, expandable })
@@ -868,14 +884,21 @@ export function OverviewPane({
             repositoryRow(entry, { status: 'pending' }),
             <PendingPointers key={`pending:${entry.path}`} />,
           ]),
-          ...(quiet.length === 0 ? [] : quietExpanded ? [
-            heading('overview.quietTitle', quiet.length),
-            ...quiet.map(quietRow),
-          ] : [
-            <button key="quiet-summary" type="button" className="vcs-overview-quiet" onClick={() => { setQuietOpen(true) }}>
-              <b>{formatPlural(t, 'overview.quiet', quiet.length, locale)}</b>
-              <span>{quiet.map(view => view.relativePath.split('/').at(-1)).join(' · ')}</span>
+          // One button folds and unfolds the group, so focus stays on it either way.
+          ...(quiet.length === 0 ? [] : [
+            <button key="quiet-toggle" type="button" aria-expanded={quietExpanded}
+              className={quietExpanded ? 'vcs-overview-section vcs-overview-quiet-heading' : 'vcs-overview-quiet'}
+              onClick={() => { if (quietExpanded) foldQuiet(); else setQuietGroup({ open: true }) }}>
+              {quietExpanded ? (
+                <>{formatPlural(t, 'overview.quietTitle', quiet.length, locale)}<Chevron open /></>
+              ) : (
+                <>
+                  <b>{formatPlural(t, 'overview.quiet', quiet.length, locale)}</b>
+                  <span>{quiet.map(view => view.relativePath.split('/').at(-1)).join(' · ')}</span>
+                </>
+              )}
             </button>,
+            ...(quietExpanded ? quiet.map(quietRow) : []),
           ]),
           data.status === 'ready' && rows.length === 0 && narrowed ? <p key="empty" className="vcs-note">{t('overview.empty')}</p> : null,
         ]}

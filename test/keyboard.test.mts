@@ -2463,6 +2463,42 @@ test('restoring an open overview expands the current quiet group and sets its cu
   })
 })
 
+test('the in-sync heading folds its group on the same button and holds the fold while the current repository stays', async () => {
+  const alpha = tileRepo(tileAlpha, [tilePointer('topic', tileTopic, { ahead: 2, unique: 2 })])
+  const beta = tileRepo(tileBeta, [])
+  await withGitPanel([alpha, beta], { panelState: { tiled: false, overview: true, repo: tileBeta } }, async ({ harness, body }) => {
+    const q = selector => body.querySelector(selector)
+    const row = () => q(`[data-overview-key="repo:${tileBeta}"]`)
+    const heading = q('.vcs-overview-quiet-heading')
+    assert.ok(row(), 'the current in-sync repository opens the group')
+    assert.equal(heading.attributes.get('aria-expanded'), 'true')
+    assert.match(textOf(heading), /^overview\.quietTitle\.one/u)
+
+    heading.focus()
+    harness.keyClick(heading)
+    await harness.settle()
+    assert.equal(row(), null, 'folding hides the in-sync rows, the current one included')
+    const summary = q('.vcs-overview-quiet')
+    assert.equal(summary, heading, 'the heading turns into the summary in place')
+    assert.equal(summary.attributes.get('aria-expanded'), 'false')
+    assert.match(textOf(summary), /overview\.quiet\.one/u)
+    assert.equal(harness.document.activeElement, summary, 'focus stays on the toggle')
+    assert.equal(q('.vcs-overview-quiet-heading'), null)
+    harness.mouseClick(q(`[data-overview-key="repo:${tileAlpha}"]`))
+    await harness.settle()
+    assert.equal(q('.vcs-root').attributes.get('data-overview-drawer'), undefined)
+    assert.equal(row(), null, 'switching to a repository that needs attention keeps the fold')
+
+    summary.focus()
+    harness.keyClick(summary)
+    await harness.settle()
+    assert.equal(q('.vcs-overview-quiet-heading'), summary)
+    assert.equal(summary.attributes.get('aria-expanded'), 'true')
+    assert.ok(row())
+    assert.equal(harness.document.activeElement, summary)
+  })
+})
+
 test('a drawer closes when selecting either another repository or the current repository', async () => {
   const alpha = tileRepo(tileAlpha, [])
   const beta = tileRepo(tileBeta, [tilePointer('topic', tileTopic, { ahead: 2, unique: 2 })])
