@@ -3805,7 +3805,9 @@ button.vcs-file-mark:hover::after {
   grid-column: auto;
 }
 
-.vcs-overview-quiet {
+/* Both list-end summaries: quiet repositories folded into one row, and the repositories discovery left out. */
+.vcs-overview-quiet,
+.vcs-overview-unlisted {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -3823,17 +3825,22 @@ button.vcs-file-mark:hover::after {
   cursor: pointer;
 }
 
-.vcs-overview-quiet b {
+:is(.vcs-overview-quiet, .vcs-overview-unlisted) b {
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
 }
 
-.vcs-overview-quiet span {
+:is(.vcs-overview-quiet, .vcs-overview-unlisted) span {
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The hint is the way out, so it wraps instead of losing its end. */
+.vcs-overview-unlisted span {
+  white-space: normal;
 }
 
 .vcs-overview-resizer {

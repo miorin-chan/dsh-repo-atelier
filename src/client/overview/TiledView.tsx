@@ -72,6 +72,9 @@ export interface TiledViewProps {
   onSyncMenu: (target: Extract<SyncMenuOpenRequest, { scope: 'repository' }>, point: MenuPoint, restore: () => void) => void
   onPointerActions: (pointer: PointerView, point: { clientX: number, clientY: number }, element: HTMLElement | null) => void
   onDirectAction: (pointer: PointerView, action: TileDirectAction['action'], restore: () => void) => void
+  /** Discovery stopped at a limit, so some repositories have no column. */
+  unlisted: boolean
+  onManageRepositories: (restoreFocus: () => void) => void
   control: Ref<TiledControl | null>
   t: Translate
   locale?: string
@@ -452,7 +455,7 @@ interface ActionOrigin {
 export function TiledView({
   columns, overviewData, fetchUpdates, cwd, currentRepo, expanded, filter, focus, narrow, inFlight, notices,
   onFocusPointer, onOpenTimeline, onExpand, onCollapse, onSync, onSyncMenu, onPointerActions, onDirectAction,
-  control, t, locale,
+  unlisted, onManageRepositories, control, t, locale,
 }: TiledViewProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const actionOriginRef = useRef<ActionOrigin | null>(null)
@@ -610,6 +613,20 @@ export function TiledView({
             </section>
           )
         })}
+        {/* The columns end where discovery stopped, as a spine that opens the discovery rules. */}
+        {unlisted ? (
+          <button
+            type="button"
+            className="vcs-tile-column vcs-tile-spine vcs-tile-unlisted"
+            title={t('overview.unlistedHint')}
+            onClick={event => {
+              const button = event.currentTarget
+              onManageRepositories(() => { button.focus({ preventScroll: true }) })
+            }}
+          >
+            <span className="vcs-tile-spine-name">{t('overview.unlisted')}</span>
+          </button>
+        ) : null}
       </div>
       {focusedView !== null || notice !== undefined ? (
         <div className="vcs-tile-actionbar" role="region" aria-label={t('tile.selected')}>

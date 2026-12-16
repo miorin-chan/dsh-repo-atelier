@@ -43,6 +43,8 @@ export interface OverviewControl {
 export interface OverviewPaneProps {
   data: OverviewData
   repositories: readonly RepositoryInfo[]
+  /** Discovery stopped at a limit, so some repositories are not in `repositories`. */
+  unlisted: boolean
   views: readonly RepositoryView[]
   cwd: string | null
   currentRepo: string | null
@@ -229,7 +231,7 @@ function PendingPointers() {
 }
 
 export function OverviewPane({
-  data, repositories, views, cwd, currentRepo, selected, width, onResize, onSelectRepository, onSelectPointer, onPointerActions,
+  data, repositories, unlisted, views, cwd, currentRepo, selected, width, onResize, onSelectRepository, onSelectPointer, onPointerActions,
   allRepositories, onSelectAll, onManageRepositories, writes, notices, fetchUpdates, onSync, onSyncMenu, onBatchSyncMenu,
   batchSyncing, batchAction, batchSyncResult, onBatchSync, control, t, locale,
   turnGraphs = [], turnFilter = false, turnRevision, onTurnFilter,
@@ -436,7 +438,8 @@ export function OverviewPane({
     const times = registered.filter(view => view.fetchedAt !== null).map(view => view.fetchedAt as number)
     const fetchText = unfetched > 0 ? formatPlural(t, 'overview.unfetched', unfetched, locale)
       : times.length > 0 ? t('overview.oldestFetch', { time: formatCommitTime(Math.min(...times) * 1000, Date.now(), locale) }) : ''
-    return [formatPlural(t, 'overview.scope', repositories.length, locale, { name: root }), fetchText].filter(Boolean).join(' · ')
+    const scope = formatPlural(t, unlisted ? 'overview.scopeUnlisted' : 'overview.scope', repositories.length, locale, { name: root })
+    return [scope, fetchText].filter(Boolean).join(' · ')
   })()
 
   const currentTag = (current: boolean) => current
@@ -875,6 +878,20 @@ export function OverviewPane({
           ]),
           data.status === 'ready' && rows.length === 0 && narrowed ? <p key="empty" className="vcs-note">{t('overview.empty')}</p> : null,
         ]}
+        {/* The list ends where discovery stopped; the way out is the discovery rules. */}
+        {unlisted ? (
+          <button
+            type="button"
+            className="vcs-overview-unlisted"
+            onClick={event => {
+              const button = event.currentTarget
+              onManageRepositories(() => { button.focus({ preventScroll: true }) })
+            }}
+          >
+            <b>{t('overview.unlisted')}</b>
+            <span>{t('overview.unlistedHint')}</span>
+          </button>
+        ) : null}
       </div>
       <PaneResizer
         className="vcs-overview-resizer"

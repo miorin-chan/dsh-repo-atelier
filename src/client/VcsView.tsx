@@ -2454,6 +2454,7 @@ export function VcsView({
           <OverviewPane
             data={overviewData}
             repositories={repositories.list}
+            unlisted={repositories.truncated}
             views={overviewViews}
             cwd={overviewCwd}
             currentRepo={allScope ? null : state.repo}
@@ -2495,7 +2496,6 @@ export function VcsView({
         {(turnGraphUnavailable || (turnFilter && availableTurnGraphs.length < turnGraphs.length)) && repositories.status === 'ready' ? (
           <p className="vcs-note" role="status">{t('turn.graphUnavailable')}</p>
         ) : null}
-        {repositories.truncated ? <p className="vcs-note">{formatPlural(t, 'repositories.truncated', repositories.list.length, locale)}</p> : null}
         {repositories.worktreesTruncated ? <p className="vcs-note">{t('repositories.worktreesTruncated')}</p> : null}
         {repositories.configError ? (
           <p className="vcs-note" role="alert">{errorMessage(t, { code: repositories.configError })}</p>
@@ -2545,6 +2545,8 @@ export function VcsView({
               onSyncMenu={(target, point, restore) => { actions.openSyncActions(target, point, { restore }) }}
               onPointerActions={openPointerActions}
               onDirectAction={(pointer, action, restore) => { requestPointerAction({ kind: 'direct', pointer, action, restore }) }}
+              unlisted={repositories.truncated}
+              onManageRepositories={restoreFocus => { setRepositoryManagement({ sessionId, restoreFocus }) }}
               control={tiledControl}
               t={t}
               locale={locale}
