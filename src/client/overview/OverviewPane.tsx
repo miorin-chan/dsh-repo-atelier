@@ -25,7 +25,8 @@ import type { BatchSyncResult } from './batchSync.js'
 import {
   byAttention, checkoutLabel, elementWithData, FILTERS, filterCounts, gauge, headline, matchesFilter, matchesSearch, relativeTo,
 } from './model.js'
-import { FILTER_KEYS, STATE_KEYS } from './labels.js'
+import { FILTER_KEYS, STATE_KEYS, UNLISTED_HINT_KEYS } from './labels.js'
+import type { DiscoveryTruncation } from '../../lib/repository-config-limits.js'
 import { repositoryRects } from './motion.js'
 
 /** Calls the panel makes into the column. */
@@ -43,8 +44,8 @@ export interface OverviewControl {
 export interface OverviewPaneProps {
   data: OverviewData
   repositories: readonly RepositoryInfo[]
-  /** Discovery stopped at a limit, so some repositories are not in `repositories`. */
-  unlisted: boolean
+  /** The bound that stopped discovery, so some repositories are not in `repositories`. */
+  unlisted: DiscoveryTruncation | null
   views: readonly RepositoryView[]
   cwd: string | null
   currentRepo: string | null
@@ -438,7 +439,7 @@ export function OverviewPane({
     const times = registered.filter(view => view.fetchedAt !== null).map(view => view.fetchedAt as number)
     const fetchText = unfetched > 0 ? formatPlural(t, 'overview.unfetched', unfetched, locale)
       : times.length > 0 ? t('overview.oldestFetch', { time: formatCommitTime(Math.min(...times) * 1000, Date.now(), locale) }) : ''
-    const scope = formatPlural(t, unlisted ? 'overview.scopeUnlisted' : 'overview.scope', repositories.length, locale, { name: root })
+    const scope = formatPlural(t, unlisted === null ? 'overview.scope' : 'overview.scopeUnlisted', repositories.length, locale, { name: root })
     return [scope, fetchText].filter(Boolean).join(' · ')
   })()
 
@@ -879,7 +880,7 @@ export function OverviewPane({
           data.status === 'ready' && rows.length === 0 && narrowed ? <p key="empty" className="vcs-note">{t('overview.empty')}</p> : null,
         ]}
         {/* The list ends where discovery stopped; the way out is the discovery rules. */}
-        {unlisted ? (
+        {unlisted !== null ? (
           <button
             type="button"
             className="vcs-overview-unlisted"
@@ -889,7 +890,7 @@ export function OverviewPane({
             }}
           >
             <b>{t('overview.unlisted')}</b>
-            <span>{t('overview.unlistedHint')}</span>
+            <span>{t(UNLISTED_HINT_KEYS[unlisted])}</span>
           </button>
         ) : null}
       </div>

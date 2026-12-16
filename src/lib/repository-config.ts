@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import type { FileSystem, FsInfo, FsTarget, FsVersion, FsWriteIntent } from '@deepseek-ai/dsh-fs'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 
-import { REPOSITORY_CONFIG_PATH_MAX } from './repository-config-limits.js'
+import { parseRepositoryLimit, REPOSITORY_CONFIG_PATH_MAX, REPOSITORY_LIMIT_DEFAULT } from './repository-config-limits.js'
+import type { RepositoryLimit } from './repository-config-limits.js'
 import { errorCode, isAbortError, isRecord, VcsError } from './errors.js'
 import { sameRepoPath, validateRelPath, validateRepoPath } from './paths.js'
 
@@ -12,10 +13,11 @@ const MAX_BYTES = 64 * 1024
 /** Backends a repository preference may name. */
 const BACKENDS = new Set(['git', 'jujutsu'])
 
-/** The discovery rules and backend preferences stored in `.dsh/vcs-panel.json`. */
+/** The discovery rules, repository limit, and backend preferences stored in `.dsh/vcs-panel.json`. */
 export interface DiscoveryRules {
   scanDirectories: readonly string[]
   repositories: readonly string[]
+  repositoryLimit: RepositoryLimit
   backends: readonly BackendPreference[]
 }
 
@@ -33,8 +35,11 @@ export interface DiscoveryConfig {
   error?: string
 }
 
-const EMPTY_RULES: DiscoveryRules = Object.freeze({
-  scanDirectories: Object.freeze([]), repositories: Object.freeze([]), backends: Object.freeze([]),
+const DEFAULT_RULES: DiscoveryRules = Object.freeze({
+  scanDirectories: Object.freeze([]),
+  repositories: Object.freeze([]),
+  repositoryLimit: REPOSITORY_LIMIT_DEFAULT,
+  backends: Object.freeze([]),
 })
 const CONFIG_INVALID = 'repository-config-invalid'
 
@@ -85,14 +90,25 @@ function readPathList(value: Record<string, unknown>, key: 'scanDirectories' | '
   return [...new Set(items)]
 }
 
+/** Read the repository limit; an absent limit is the default. */
+function readRepositoryLimit(value: unknown): RepositoryLimit {
+  if (value === undefined) return REPOSITORY_LIMIT_DEFAULT
+  const limit = parseRepositoryLimit(value)
+  if (limit === undefined) {
+    throw new VcsError(CONFIG_INVALID, 'The repository limit must be a whole number from 1 to 1000, or "unlimited".')
+  }
+  return limit
+}
+
 /** Parse the discovery rules object of `.dsh/vcs-panel.json`. */
 export function readDiscoveryRules(value: unknown): DiscoveryRules {
-  if (!isRecord(value) || Object.keys(value).some(key => !Object.hasOwn(EMPTY_RULES, key))) {
-    throw new VcsError(CONFIG_INVALID, 'The repository configuration may only contain discovery rules and backend preferences.')
+  if (!isRecord(value) || Object.keys(value).some(key => !Object.hasOwn(DEFAULT_RULES, key))) {
+    throw new VcsError(CONFIG_INVALID, 'The repository configuration may only contain discovery rules, the repository limit, and backend preferences.')
   }
   return {
     scanDirectories: readPathList(value, 'scanDirectories'),
     repositories: readPathList(value, 'repositories'),
+    repositoryLimit: readRepositoryLimit(value.repositoryLimit),
     backends: readBackends(value.backends),
   }
 }
@@ -125,11 +141,11 @@ export async function loadDiscoveryConfig(
   try {
     const target = await configTarget(fs, cwd, signal)
     info = await fs.stat(target, signal)
-    if (info === undefined) return { rules: EMPTY_RULES, revision: 'absent' }
-    if (info.type !== 'file') return { rules: EMPTY_RULES, revision: 'invalid', error: CONFIG_INVALID }
+    if (info === undefined) return { rules: DEFAULT_RULES, revision: 'absent' }
+    if (info.type !== 'file') return { rules: DEFAULT_RULES, revision: 'invalid', error: CONFIG_INVALID }
     bytes = await fs.readBytes(target, signal, MAX_BYTES)
     if ((await fs.stat(target, signal))?.version !== info.version) {
-      return { rules: EMPTY_RULES, revision: 'invalid', error: 'repository-config-conflict' }
+      return { rules: DEFAULT_RULES, revision: 'invalid', error: 'repository-config-conflict' }
     }
     const revision = createHash('sha256').update(info.version).update('\0').update(bytes).digest('hex')
     const rules = readDiscoveryRules(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
@@ -138,7 +154,7 @@ export async function loadDiscoveryConfig(
     if (signal?.aborted || isAbortError(error)) throw error
     const code = errorCode(error)
     return {
-      rules: EMPTY_RULES,
+      rules: DEFAULT_RULES,
       revision: 'invalid',
       error: code === 'repository-path-unavailable' ? code : CONFIG_INVALID,
     }
@@ -157,6 +173,7 @@ export async function writeDiscoveryConfig(
   const text = `${JSON.stringify({
     scanDirectories: rules.scanDirectories,
     repositories: rules.repositories,
+    ...(rules.repositoryLimit === REPOSITORY_LIMIT_DEFAULT ? {} : { repositoryLimit: rules.repositoryLimit }),
     ...(rules.backends.length === 0 ? {} : { backends: rules.backends }),
   }, null, 2)}\n`
   if (Buffer.byteLength(text) > MAX_BYTES) {

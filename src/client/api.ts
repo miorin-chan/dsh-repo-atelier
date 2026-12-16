@@ -27,6 +27,7 @@ import type {
   RepositoryConfigDescription as RepositoryConfigAnswer,
   RepositorySource,
 } from '../lib/repositories.js'
+import type { DiscoveryTruncation, RepositoryLimit } from '../lib/repository-config-limits.js'
 import type { StageSummary } from '../lib/stage-history.js'
 import type { StashBlockInfo, StashCheck, StashDetailAnswer, StashEntry, StashMode, StashPaths, StashRequest, StashResult } from '../lib/stash-types.js'
 import type { FileEntry, StatusBranch, StatusGroups as LibStatusGroups } from '../lib/status.js'
@@ -175,11 +176,20 @@ export interface RepositoryInfo {
   worktrees?: WorktreeInfo[]
 }
 
+/** The discovery configuration one save writes; the Host validates every field. */
+export interface RepositoryConfigRules {
+  scanDirectories: string[]
+  repositories: string[]
+  repositoryLimit: RepositoryLimit
+  backends: Array<{ path: string; vcs: string }>
+}
+
 /** The repositories a Session may show. */
 export interface RepositoriesAnswer {
   repositories: RepositoryInfo[]
   cwd: string
-  truncated: boolean
+  /** The bound that stopped discovery before it listed every repository. */
+  truncation: DiscoveryTruncation | null
   worktreesTruncated: boolean
   /** Set when the discovery configuration could not be read. */
   configError?: string
@@ -459,12 +469,7 @@ export interface Api {
   /** Explicitly look for repositories outside the current discovery rules. */
   repositoryScan(signal?: AbortSignal): Promise<RepositoryScanAnswer>
   /** Persist one discovery configuration. */
-  saveRepositoryConfig(
-    revision: string,
-    scanDirectories: string[],
-    repositories: string[],
-    backends: Array<{ path: string; vcs: string }>,
-  ): Promise<RepositoryConfigAnswer>
+  saveRepositoryConfig(revision: string, rules: RepositoryConfigRules): Promise<RepositoryConfigAnswer>
   /** Branch facts and the working-tree groups. */
   status(repo: string, signal?: AbortSignal, options?: { readOnly?: boolean }): Promise<StatusData>
   /** Direct children of one untracked directory. */
@@ -707,8 +712,8 @@ export function createApi(sessionId: string, options: ApiOptions = {}): Api {
       return get('/api/vcs.repository-scan', {}, signal)
     },
 
-    saveRepositoryConfig(revision, scanDirectories, repositories, backends) {
-      return post('/api/vcs.repository-config', { revision, scanDirectories, repositories, backends })
+    saveRepositoryConfig(revision, rules) {
+      return post('/api/vcs.repository-config', { revision, ...rules })
     },
 
     status(repo, signal, { readOnly = false } = {}) {

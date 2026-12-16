@@ -523,6 +523,7 @@ export function createHandlers(ctx: HandlersContext, {
       revision: body.revision,
       scanDirectories: body.scanDirectories,
       repositories: body.repositories,
+      repositoryLimit: body.repositoryLimit,
       backends: body.backends,
     }, request.signal)
     watchHub.repositoryConfigChanged(sessionId, origin)

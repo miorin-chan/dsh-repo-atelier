@@ -5469,7 +5469,8 @@ test('the overview gear opens repository management with an empty drawer and ref
     await harness.settle()
     assert.equal(posts.length, 0)
     assert.match(textOf(dialog()), /missing\/repo.*repositoryConfig.unavailable/u)
-    assert.ok(textOf(dialog()).indexOf('repositoryConfig.path') < textOf(dialog()).indexOf('missing/repo'))
+    assert.ok(textOf(dialog()).indexOf('missing/repo') < textOf(dialog()).indexOf('repositoryConfig.path'),
+      'configured rules come before the form that adds one')
     harness.keyClick(button('repositoryConfig.remove'))
     assert.doesNotMatch(textOf(dialog()), /missing\/repo/u)
 
@@ -5493,7 +5494,7 @@ test('the overview gear opens repository management with an empty drawer and ref
     pendingSave.resolve()
     await harness.settle()
     assert.deepEqual(posts, [{
-      sessionId, revision: 'one', scanDirectories: ['deep/path'], repositories: [],
+      sessionId, revision: 'one', scanDirectories: ['deep/path'], repositories: [], repositoryLimit: 50,
       backends: [{ path: '.', vcs: 'jujutsu' }],
     }])
     assert.match(textOf(dialog()), /error.repositoryConfigConflict/u)
@@ -5530,7 +5531,7 @@ test('the overview gear opens repository management with an empty drawer and ref
     submit()
     await harness.settle()
     assert.deepEqual(posts[1], {
-      sessionId, revision: 'two', scanDirectories: [], repositories: ['deep/path/repo'], backends: [],
+      sessionId, revision: 'two', scanDirectories: [], repositories: ['deep/path/repo'], repositoryLimit: 50, backends: [],
     })
     assert.equal(dialog(), null)
     assert.equal(textOf(trigger), 'repo')
@@ -5557,9 +5558,82 @@ test('the overview gear opens repository management with an empty drawer and ref
     submit()
     await harness.settle()
     assert.deepEqual(posts[2], {
-      sessionId, revision: 'three', scanDirectories: [], repositories: ['deep/path/repo'],
+      sessionId, revision: 'three', scanDirectories: [], repositories: ['deep/path/repo'], repositoryLimit: 50,
       backends: [{ path: 'deep/path/repo', vcs: 'git' }],
     })
+  })
+})
+
+test('repository management offers the load limit, keeps a hand-written count, and says where discovery stopped', async () => {
+  await withHarness({ width: 700 }, async harness => {
+  const sessionId = 'session-repository-limit'
+  const repo = { path: '/workspace/plugins/one', name: 'one', vcs: 'git', capabilities: GIT_CAPABILITIES, sources: [{ kind: 'directory', path: 'plugins' }] }
+  const posts = []
+  let truncation = 'repository-limit'
+  let config = { scanDirectories: [{ path: 'plugins', available: true }], repositories: [], repositoryLimit: 80, backends: [], revision: 'one' }
+  const response = data => ({ ok: true, status: 200, async json() { return data } })
+  globalThis.fetch = async (url, options) => {
+    const parsed = new URL(url, 'http://127.0.0.1')
+    if (parsed.pathname === '/api/vcs.repository-config' && options.method === 'POST') {
+      const data = JSON.parse(options.body)
+      posts.push(data)
+      config = { ...config, repositoryLimit: data.repositoryLimit, revision: 'two' }
+      truncation = 'directory-limit'
+      return response(config)
+    }
+    switch (parsed.pathname) {
+      case '/api/vcs.repositories': return response({ repositories: [repo], cwd: '/workspace', truncation })
+      case '/api/vcs.overview': return overviewResponse([tileRepo(repo.path, [])], '/workspace')
+      case '/api/vcs.repository-config': return response(config)
+      case '/api/vcs.status': return response({ repo, vcs: 'git', capabilities: GIT_CAPABILITIES,
+        branch: { name: 'main', unborn: true }, groups: { staged: [], unstaged: [], untracked: [] }, total: 0 })
+      case '/api/vcs.log': return response({ commits: [] })
+      default: assert.fail(`Unexpected route ${parsed.pathname}`)
+    }
+  }
+    const { VcsView } = await loadClientModule('src/client/VcsView.tsx', harness)
+    const { document, react } = harness
+    const q = selector => document.body.querySelector(selector)
+    const dialog = () => q('[role="dialog"]')
+    const limit = () => q('[id="vcs-repository-config-limit"]')
+    harness.mount(react.createElement(VcsView, { sessionId, t }))
+    await harness.settle()
+    harness.keyClick(q('.vcs-repo-button'))
+    await harness.settle()
+    assert.match(textOf(q('.vcs-overview-scope')), /^overview\.scopeUnlisted\./u)
+    assert.match(textOf(q('.vcs-overview-unlisted')), /overview\.unlisted.*overview\.unlistedRepositoryLimit/u)
+
+    harness.keyClick(q('.vcs-overview-unlisted'))
+    await harness.settle()
+    assert.ok(dialog(), 'the list end opens repository management')
+    assert.match(textOf(dialog().querySelector('.vcs-repository-count')), /^\(1\+\)$/u)
+    assert.match(textOf(dialog()), /repositoryConfig\.repositoryLimitReached/u)
+    assert.ok(textOf(dialog()).indexOf('repositoryConfig.limit') < textOf(dialog()).indexOf('repositoryConfig.discovered'),
+      'the limit sits above the list it bounds')
+    assert.equal(limit().props.value, '80')
+    assert.deepEqual(limit().children.map(option => option.props.value),
+      ['50', '80', '100', '200', '500', 'unlimited'], 'a hand-written count stays selectable in order')
+
+    // Values the Host would reject never reach the draft.
+    for (const value of ['0', '1001', '2.5', 'abc', '']) {
+      limit().props.onChange({ target: { value } })
+      await harness.settle()
+      assert.equal(limit().props.value, '80', value)
+      assert.equal(dialog().querySelector('[type="submit"]').props.disabled, true, value)
+    }
+    assert.match(textOf(dialog()), /repositoryConfig\.limitHint/u)
+    limit().props.onChange({ target: { value: 'unlimited' } })
+    await harness.settle()
+    assert.match(textOf(dialog()), /repositoryConfig\.limitUnlimitedHint/u)
+    assert.equal(dialog().querySelector('[type="submit"]').props.disabled, false)
+    dialog().props.onSubmit({ preventDefault() {} })
+    await harness.settle()
+    assert.deepEqual(posts, [{
+      sessionId, revision: 'one', scanDirectories: ['plugins'], repositories: [], repositoryLimit: 'unlimited', backends: [],
+    }])
+    assert.equal(dialog(), null)
+    assert.match(textOf(q('.vcs-overview-unlisted')), /overview\.unlistedDirectoryLimit/u,
+      'a raised limit that still stops at the directory bound advises narrowing instead')
   })
 })
 

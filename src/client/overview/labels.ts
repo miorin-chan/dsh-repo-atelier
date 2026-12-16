@@ -2,6 +2,7 @@
 
 import type { FilterId, PointerState } from './model.js'
 import type { OverviewOperation } from '../../lib/overview.js'
+import type { DiscoveryTruncation } from '../../lib/repository-config-limits.js'
 
 export const BOOKMARK_CONFLICT_KEY = 'overview.operation.bookmarkConflict'
 
@@ -38,4 +39,10 @@ export const FILTER_KEYS: Readonly<Record<FilterId, string>> = Object.freeze({
   merged: 'overview.state.merged',
   stash: 'overview.state.stash',
   op: 'overview.state.op',
+})
+
+/** What the overview's list end advises for each bound that stopped discovery. */
+export const UNLISTED_HINT_KEYS: Readonly<Record<DiscoveryTruncation, string>> = Object.freeze({
+  'repository-limit': 'overview.unlistedRepositoryLimit',
+  'directory-limit': 'overview.unlistedDirectoryLimit',
 })

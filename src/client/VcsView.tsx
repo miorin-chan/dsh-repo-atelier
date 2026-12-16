@@ -67,6 +67,8 @@ import { CommitDialog } from './CommitDialog.jsx'
 import { StashDialog } from './StashDialog.jsx'
 import { WorktreeDialog } from './WorktreeDialog.jsx'
 import { RepositoryConfigDialog } from './RepositoryConfigDialog.jsx'
+import { parseDiscoveryTruncation } from '../lib/repository-config-limits.js'
+import type { DiscoveryTruncation } from '../lib/repository-config-limits.js'
 import { useRepoActions } from './useRepoActions.js'
 import { useVcsWatch } from './useVcsWatch.js'
 import { useElementWidth } from './useElementWidth.js'
@@ -143,7 +145,7 @@ interface HistoryLog {
 interface RepositoryListingState {
   status: string
   list: RepositoryInfo[]
-  truncated: boolean
+  truncation: DiscoveryTruncation | null
   worktreesTruncated: boolean
   error: ApiFailure | null
   cwd?: string | null
@@ -317,7 +319,7 @@ export function VcsView({
   const [clientId] = useState(() => globalThis.crypto.randomUUID?.()
     ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''))
   const api = useMemo(() => createApi(sessionId, { clientId }), [clientId, sessionId])
-  const [repositories, setRepositories] = useState<RepositoryListingState>({ status: 'loading', list: [], truncated: false, worktreesTruncated: false, error: null })
+  const [repositories, setRepositories] = useState<RepositoryListingState>({ status: 'loading', list: [], truncation: null, worktreesTruncated: false, error: null })
   const [repositoryManagement, setRepositoryManagement] = useState<RepositoryManagement | null>(null)
   const [turnGraphs, setTurnGraphs] = useState<TurnGraphs>([])
   const [turnFilter, setTurnFilter] = useState(false)
@@ -1233,7 +1235,7 @@ export function VcsView({
         ...previous, timelineScope: resolveTimelineScope(previous.timelineScope, list.length),
       }, list.length))
       setRepositories({
-        status: 'ready', list, truncated: answer?.truncated === true, worktreesTruncated: answer?.worktreesTruncated === true,
+        status: 'ready', list, truncation: parseDiscoveryTruncation(answer?.truncation), worktreesTruncated: answer?.worktreesTruncated === true,
         error: null, cwd: typeof answer?.cwd === 'string' ? answer.cwd : null,
         configError: typeof answer?.configError === 'string' ? answer.configError : null,
       })
@@ -1261,7 +1263,7 @@ export function VcsView({
       const failure = failureOf(error)
       if (failure.name === 'AbortError' || controller.signal.aborted) return
       if (foreground) {
-        setRepositories({ status: 'error', list: [], truncated: false, worktreesTruncated: false, error: failure })
+        setRepositories({ status: 'error', list: [], truncation: null, worktreesTruncated: false, error: failure })
         setRefreshing(null)
       }
     }).finally(() => {
@@ -1462,7 +1464,7 @@ export function VcsView({
     activityDetailCache.current.clear()
     setState(restored)
     setSettledStatusKey(null)
-    setRepositories({ status: 'loading', list: [], truncated: false, worktreesTruncated: false, error: null })
+    setRepositories({ status: 'loading', list: [], truncation: null, worktreesTruncated: false, error: null })
     clearRepoReadState()
     setNotices(new Map())
     setFetchUpdates(new Map())
@@ -2454,7 +2456,7 @@ export function VcsView({
           <OverviewPane
             data={overviewData}
             repositories={repositories.list}
-            unlisted={repositories.truncated}
+            unlisted={repositories.truncation}
             views={overviewViews}
             cwd={overviewCwd}
             currentRepo={allScope ? null : state.repo}
@@ -2545,7 +2547,7 @@ export function VcsView({
               onSyncMenu={(target, point, restore) => { actions.openSyncActions(target, point, { restore }) }}
               onPointerActions={openPointerActions}
               onDirectAction={(pointer, action, restore) => { requestPointerAction({ kind: 'direct', pointer, action, restore }) }}
-              unlisted={repositories.truncated}
+              unlisted={repositories.truncation}
               onManageRepositories={restoreFocus => { setRepositoryManagement({ sessionId, restoreFocus }) }}
               control={tiledControl}
               t={t}
@@ -2672,12 +2674,14 @@ export function VcsView({
           api={api}
           cwd={repositories.cwd}
           repositories={repositories.list}
+          truncation={repositories.truncation}
           onCancel={closeRepositoryManagement}
           onSaved={() => {
             closeRepositoryManagement()
             refresh('repositories')
           }}
           t={t}
+          locale={locale}
         />
       ) : null}
       <RefActionsMenu

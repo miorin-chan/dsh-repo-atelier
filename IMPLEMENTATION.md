@@ -14,10 +14,10 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 
 | 路由 | 查询参数 | 应答字段 |
 | --- | --- | --- |
-| `GET /api/vcs.repositories` | `sessionId` | `cwd`、`repositories[]`（`path`、`name`、`enclosing`、`vcs`、`availableVcs`、`capabilities`、`sources[]`、`worktrees[]` 含 `path`、`name`、`head`、Git 的 `branch`，以及 `primary?`、`locked?`、`inUse?`、`canRemove?`、`canForget?`）、`truncated`、`worktreesTruncated`、`configError?` |
-| `GET /api/vcs.repository-config` | `sessionId` | `revision`、`scanDirectories[]`、`repositories[]`（条目含 `path`、`available`）、`backends[]`（条目含 `path`、`vcs`、`available`）、`error?` |
+| `GET /api/vcs.repositories` | `sessionId` | `cwd`、`repositories[]`（`path`、`name`、`enclosing`、`vcs`、`availableVcs`、`capabilities`、`sources[]`、`worktrees[]` 含 `path`、`name`、`head`、Git 的 `branch`，以及 `primary?`、`locked?`、`inUse?`、`canRemove?`、`canForget?`）、`truncation`（`repository-limit`、`directory-limit` 或 `null`）、`worktreesTruncated`、`configError?` |
+| `GET /api/vcs.repository-config` | `sessionId` | `revision`、`scanDirectories[]`、`repositories[]`（条目含 `path`、`available`）、`repositoryLimit`（1–1,000 的整数或 `"unlimited"`）、`backends[]`（条目含 `path`、`vcs`、`available`）、`error?` |
 | `GET /api/vcs.repository-preview` | `sessionId`、`path`、`kind`（`directory` 或 `repository`） | `repositories[]`（相对 `path`、`name`、`vcs`、`availableVcs`）、`truncated` |
-| `POST /api/vcs.repository-config` | JSON `{ sessionId, revision, scanDirectories, repositories, backends? }`（两个路径数组，以及 `{ path, vcs }` 偏好数组） | 同配置 GET |
+| `POST /api/vcs.repository-config` | JSON `{ sessionId, revision, scanDirectories, repositories, repositoryLimit?, backends? }`（两个路径数组、仓库上限，以及 `{ path, vcs }` 偏好数组；省略的上限按默认 50 保存） | 同配置 GET |
 | `GET /api/vcs.repository-scan` | `sessionId` | `{ roots: [{path, vcs}], truncated }`，路径相对会话目录；仅由设置中的扫描按钮触发 |
 | `GET /api/vcs.overview` | `sessionId`、`repo?`（至多一个，须是已发现的仓库） | NDJSON：先 `scope`（`cwd`、`repositories`），每个仓库读完一行 `repository`（`OverviewRepository`）或 `error`（`path`、`error.code`），最后 `done`；见[全景读取](#全景读取) |
 | `GET /api/vcs.activity` | `sessionId`、`until?`（含该秒）、`limit?` | `ActivityAnswer`：`entries[]`、`next`、`failures[]`；见[全部仓库活动读取](#全部仓库活动读取) |
@@ -743,7 +743,7 @@ type TurnSummary = {
 
 | 项目 | 上限 | 执行位置 |
 | --- | --- | --- |
-| 单会话初始仓库根 / 附加工作树数 | 各 50 | Host `discoverRepositories` / `groupRepositories` |
+| 单会话初始仓库根 / 附加工作树数 | 默认 50，可配置为 1–1,000 或不限 / 50 | Host `discoverRepositories` / `groupRepositories` |
 | 全景：每仓库检出 / 指针 | 51 / 2,000 | Host `overview.js` |
 | 手动扫描：未登记仓库的列举深度 / 列举次数 / 仓库数 | 6 层 / 20,000 / 50 | Host `overview.js` |
 | 贮藏列表（全景、历史首页与全部仓库）/ 检查及冲突路径 / 存放说明 | 200 条 / 50 条 / 1,000 字符 | Host `stash.js` / `stash-ops.js` / `handlers.js` |

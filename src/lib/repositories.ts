@@ -18,14 +18,12 @@ import { isAbortError, VcsError } from './errors.js'
 import { isPathWithin, repositoryName, sameRepoPath, validateRelPath } from './paths.js'
 import type { BackendPreference, DiscoveryConfig, DiscoveryRules } from './repository-config.js'
 import { loadDiscoveryConfig, readDiscoveryRules, writeDiscoveryConfig } from './repository-config.js'
+import { DIRECTORY_CHECK_MAX, REPOSITORY_LIMIT_DEFAULT } from './repository-config-limits.js'
+import type { DiscoveryTruncation, RepositoryLimit } from './repository-config-limits.js'
 import { VCS_MARKERS } from './vcs/index.js'
-
-/** Most repositories one session is offered. */
-export const REPOSITORY_MAX = 50
 
 /** Directories that are never worth one lstat each during discovery. */
 const REPOSITORY_SCAN_IGNORED = new Set(['.git', '.jj', 'node_modules'])
-const CANDIDATE_MAX = 1000
 
 /** How far the upward marker walk may go before giving up. */
 const ENCLOSING_MAX_DEPTH = 64
@@ -63,10 +61,10 @@ export interface SessionRepository {
   availableVcs?: string[]
 }
 
-/** The repositories one session may open, plus what truncated the list. */
+/** The repositories one session may open, plus the bound that stopped the list early. */
 export interface RepositoryListing {
   repositories: DiscoveredRepository[]
-  truncated: boolean
+  truncation: DiscoveryTruncation | null
   cwd: string
   configError?: string
 }
@@ -88,6 +86,7 @@ export interface ConfigBackendEntry {
 export interface RepositoryConfigDescription {
   scanDirectories: ConfigPathEntry[]
   repositories: ConfigPathEntry[]
+  repositoryLimit: RepositoryLimit
   backends: ConfigBackendEntry[]
   revision: string
   error?: string
@@ -112,6 +111,7 @@ export interface SaveRepositoryConfigBody {
   revision: unknown
   scanDirectories: unknown
   repositories: unknown
+  repositoryLimit: unknown
   backends: unknown
 }
 
@@ -120,7 +120,7 @@ interface RepositoryScan {
   add(path: string, available: string[], source: RepositorySource, enclosing?: boolean): void
   inspect(path: string, source: RepositorySource): Promise<boolean>
   scan(target: FsTarget, source: RepositorySource): Promise<void>
-  result(): { repositories: DiscoveredRepository[]; truncated: boolean }
+  result(): { repositories: DiscoveredRepository[]; truncation: DiscoveryTruncation | null }
 }
 
 /** The path lists a save validates before it writes them. */
@@ -265,16 +265,17 @@ function collectRepositories(
   ctx: Context,
   signal: AbortSignal,
   prefer: (path: string) => string | undefined,
+  limit: RepositoryLimit,
 ): RepositoryScan {
   const entries = new Map<string, DiscoveredRepository>()
   let checked = 0
-  let truncated = false
+  let truncation: DiscoveryTruncation | null = null
 
   function add(path: string, available: string[], source: RepositorySource, enclosing = false) {
     const previous = entries.get(path)
     if (previous !== undefined) {
       if (!previous.sources.some(item => item.kind === source.kind && item.path === source.path)) previous.sources.push(source)
-    } else if (entries.size < REPOSITORY_MAX) {
+    } else if (limit === 'unlimited' || entries.size < limit) {
       entries.set(path, {
         path,
         name: repositoryName(path),
@@ -284,13 +285,13 @@ function collectRepositories(
         sources: [source],
       })
     } else {
-      truncated = true
+      truncation ??= 'repository-limit'
     }
   }
 
   async function inspect(path: string, source: RepositorySource): Promise<boolean> {
-    if (checked === CANDIDATE_MAX) {
-      truncated = true
+    if (checked === DIRECTORY_CHECK_MAX) {
+      truncation ??= 'directory-limit'
       return false
     }
     checked += 1
@@ -305,7 +306,7 @@ function collectRepositories(
     }
   }
 
-  return { add, inspect, scan, result: () => ({ repositories: [...entries.values()], truncated }) }
+  return { add, inspect, scan, result: () => ({ repositories: [...entries.values()], truncation }) }
 }
 
 /** Enumerate candidates for the picker. */
@@ -315,7 +316,7 @@ export async function discoverRepositories(ctx: Context, cwd: string, signal: Ab
   const canonicalCwd = fs.processPath(cwdTarget)
   const { rules, error } = await loadDiscoveryConfig(fs, cwdTarget, signal)
   const prefer = backendPreferences(rules.backends, canonicalCwd)
-  const list = collectRepositories(ctx, signal, prefer)
+  const list = collectRepositories(ctx, signal, prefer, rules.repositoryLimit)
   const enclosing = await enclosingRepository(ctx, canonicalCwd, signal, prefer)
   if (enclosing !== undefined) list.add(enclosing.path, enclosing.availableVcs, { kind: 'default' }, true)
 
@@ -408,6 +409,7 @@ async function describeConfig(
   return {
     scanDirectories: await describe(rules.scanDirectories, false),
     repositories: await describe(rules.repositories, true),
+    repositoryLimit: rules.repositoryLimit,
     backends,
     revision,
     ...error && { error },
@@ -441,17 +443,18 @@ export async function previewRepositoryConfig(
   if (target === undefined) throw unavailablePath()
   const base = fs.processPath(cwdTarget)
   const { rules } = await loadDiscoveryConfig(fs, cwdTarget, signal)
-  const list = collectRepositories(ctx, signal, backendPreferences(rules.backends, base))
+  // A preview lists what one path adds; it stays at the default bound whatever the saved limit is.
+  const list = collectRepositories(ctx, signal, backendPreferences(rules.backends, base), REPOSITORY_LIMIT_DEFAULT)
   const source: RepositorySource = { kind, path: rel }
   await list.inspect(fs.processPath(target), source)
   if (kind === 'directory') await list.scan(target, source)
-  const { repositories, truncated } = list.result()
+  const { repositories, truncation } = list.result()
   if (kind === 'repository' && repositories.length === 0) throw unavailablePath()
   return {
     repositories: repositories.map(({ path: repoPath, name, vcs, availableVcs }) => ({
       path: relative(base, repoPath).split(sep).join('/'), name, vcs, availableVcs,
     })),
-    truncated,
+    truncated: truncation !== null,
   }
 }
 
@@ -460,13 +463,13 @@ export async function saveRepositoryConfig(
   ctx: Context,
   cwd: string,
   sessionId: string | null,
-  { revision, scanDirectories, repositories, backends }: SaveRepositoryConfigBody,
+  { revision, scanDirectories, repositories, repositoryLimit, backends }: SaveRepositoryConfigBody,
   signal: AbortSignal,
 ): Promise<RepositoryConfigDescription> {
   if (typeof revision !== 'string' || !Array.isArray(scanDirectories) || !Array.isArray(repositories)) {
     throw new VcsError('repository-config-invalid', 'The repository configuration requires a revision and both path lists.')
   }
-  const rules = readDiscoveryRules({ scanDirectories, repositories, backends })
+  const rules = readDiscoveryRules({ scanDirectories, repositories, repositoryLimit, backends })
   const fs = ctx.fs
   const target = await requireCwdTarget(fs, cwd, signal)
   const current = await loadDiscoveryConfig(fs, target, signal)

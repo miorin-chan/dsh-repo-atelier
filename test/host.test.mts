@@ -21,6 +21,9 @@ import { tmpdir } from 'node:os'
 
 import { apply, createHandlers, createTurnTracker, normalizeConfig } from '../index.js'
 import { OVERVIEW_GRAPH_MAX } from '../lib/overview.js'
+import {
+  DIRECTORY_CHECK_MAX, parseDiscoveryTruncation, parseRepositoryLimit, REPOSITORY_LIMIT_DEFAULT,
+} from '../lib/repository-config-limits.js'
 import { createFetchSchedule } from '../lib/fetch-schedule.js'
 import { GitBackend } from '../lib/vcs/git.js'
 import { parseGitWorktrees } from '../lib/worktrees.js'
@@ -258,7 +261,7 @@ test('repositories lists the enclosing repository and one-level children only', 
   )
   assert.equal(status, 200)
   assert.equal(body.cwd, mainPath)
-  assert.equal(body.truncated, false)
+  assert.equal(body.truncation, null)
   assert.deepEqual(
     body.repositories.map(repo => [basename(repo.path), repo.enclosing]),
     [['main', true], ['nested', false]],
@@ -283,7 +286,7 @@ test('repositories is empty rather than an error when the cwd is not in a reposi
   assert.equal(status, 200)
   assert.deepEqual(body.repositories, [])
   assert.equal(body.cwd, plainPath)
-  assert.equal(body.truncated, false)
+  assert.equal(body.truncation, null)
 })
 
 const REPOSITORY_CONFIG_ROUTE = '/api/vcs.repository-config'
@@ -794,7 +797,7 @@ test('configured directory discovery is shallow, merges sources, and authorizes 
   f.writeConfig({ scanDirectories: ['plugins'], repositories: ['plugins/one', 'plugins/archive/two'] })
   const listing = await f.get('/api/vcs.repositories')
   assert.deepEqual(repositoryPaths(listing), [f.workspace, f.gitRepo, f.deeperRepo].sort())
-  assert.equal(listing.body.truncated, false)
+  assert.equal(listing.body.truncation, null)
   const discovered = listing.body.repositories.find(repo => repo.path === f.gitRepo)
   assert.equal(discovered.vcs, 'git')
   assert.ok(discovered.sources.some(source => source.kind === 'directory' && source.path === 'plugins'))
@@ -835,6 +838,87 @@ test('configured directory discovery is shallow, merges sources, and authorizes 
     assert.equal(response.body.error.code, 'not-a-repo')
   }
   assert.equal(git(f.gitRepo, ['branch', '--show-current']), 'main')
+})
+
+test('repository limits parse counts in range and "unlimited", and nothing else', () => {
+  for (const value of [1, REPOSITORY_LIMIT_DEFAULT, DIRECTORY_CHECK_MAX, 'unlimited']) assert.equal(parseRepositoryLimit(value), value)
+  for (const value of [0, -1, DIRECTORY_CHECK_MAX + 1, 2.5, Number.NaN, Infinity, '100', 'Unlimited', null, true, [], {}]) {
+    assert.equal(parseRepositoryLimit(value), undefined, String(value))
+  }
+  for (const value of ['repository-limit', 'directory-limit']) assert.equal(parseDiscoveryTruncation(value), value)
+  for (const value of [undefined, null, true, false, 'limit', 1]) assert.equal(parseDiscoveryTruncation(value), null)
+})
+
+test('the configured repository limit bounds discovery, round-trips through a save, and rejects other values', async t => {
+  const f = repositoryDiscoveryFixture(t)
+  const many = ['r1', 'r2', 'r3', 'r4', 'r5'].map(name => join(f.workspace, 'many', name))
+  for (const path of many) initRepo(path)
+  const all = [f.workspace, ...many].sort()
+
+  // The enclosing repository takes the first slot; scan order fills the rest.
+  f.writeConfig({ scanDirectories: ['many'], repositoryLimit: 3 })
+  const limited = await f.get('/api/vcs.repositories')
+  assert.equal(limited.body.repositories.length, 3)
+  assert.ok(limited.body.repositories.some(repo => repo.path === f.workspace))
+  assert.equal(limited.body.truncation, 'repository-limit')
+  assert.equal((await f.get(REPOSITORY_CONFIG_ROUTE)).body.repositoryLimit, 3)
+
+  f.writeConfig({ scanDirectories: ['many'], repositoryLimit: 'unlimited' })
+  const unlimited = await f.get('/api/vcs.repositories')
+  assert.deepEqual(repositoryPaths(unlimited), all)
+  assert.equal(unlimited.body.truncation, null)
+
+  f.writeConfig({ scanDirectories: ['many'] })
+  const config = await f.get(REPOSITORY_CONFIG_ROUTE)
+  assert.equal(config.body.repositoryLimit, REPOSITORY_LIMIT_DEFAULT)
+  assert.deepEqual(repositoryPaths(await f.get('/api/vcs.repositories')), all)
+
+  const saved = await f.post(REPOSITORY_CONFIG_ROUTE, {
+    revision: config.body.revision, scanDirectories: ['many'], repositories: [], repositoryLimit: 'unlimited',
+  })
+  assert.equal(saved.status, 200)
+  assert.equal(saved.body.repositoryLimit, 'unlimited')
+  assert.deepEqual(JSON.parse(await readFile(f.configPath, 'utf8')), {
+    scanDirectories: ['many'], repositories: [], repositoryLimit: 'unlimited',
+  })
+
+  // The default is the absence of the field, so saving it back leaves no trace.
+  const reset = await f.post(REPOSITORY_CONFIG_ROUTE, {
+    revision: saved.body.revision, scanDirectories: ['many'], repositories: [], repositoryLimit: REPOSITORY_LIMIT_DEFAULT,
+  })
+  assert.equal(reset.status, 200)
+  assert.deepEqual(JSON.parse(await readFile(f.configPath, 'utf8')), { scanDirectories: ['many'], repositories: [] })
+
+  const before = await readFile(f.configPath, 'utf8')
+  for (const repositoryLimit of [0, -1, DIRECTORY_CHECK_MAX + 1, 2.5, '100', 'none', null]) {
+    const rejected = await f.post(REPOSITORY_CONFIG_ROUTE, {
+      revision: reset.body.revision, scanDirectories: ['many'], repositories: [], repositoryLimit,
+    })
+    assert.equal(rejected.status, 400, String(repositoryLimit))
+    assert.equal(rejected.body.error.code, 'repository-config-invalid')
+    assert.equal(await readFile(f.configPath, 'utf8'), before)
+  }
+
+  // A hand-written invalid limit makes the whole file unusable, like any other invalid rule.
+  f.writeConfig({ scanDirectories: ['many'], repositoryLimit: 0 })
+  const invalid = await f.get(REPOSITORY_CONFIG_ROUTE)
+  assert.equal(invalid.body.error, 'repository-config-invalid')
+  assert.equal(invalid.body.repositoryLimit, REPOSITORY_LIMIT_DEFAULT)
+  const fallback = await f.get('/api/vcs.repositories')
+  assert.deepEqual(repositoryPaths(fallback), [f.workspace])
+  assert.equal(fallback.body.configError, 'repository-config-invalid')
+})
+
+test('the directory-check bound stops discovery whatever the repository limit is', async t => {
+  const f = repositoryDiscoveryFixture(t)
+  const wide = join(f.workspace, 'wide')
+  for (let index = 0; index <= DIRECTORY_CHECK_MAX; index += 1) mkdirSync(join(wide, `d${index}`), { recursive: true })
+  for (const repositoryLimit of [REPOSITORY_LIMIT_DEFAULT, 'unlimited']) {
+    f.writeConfig({ scanDirectories: ['wide'], repositoryLimit })
+    const listing = await f.get('/api/vcs.repositories')
+    assert.deepEqual(repositoryPaths(listing), [f.workspace], String(repositoryLimit))
+    assert.equal(listing.body.truncation, 'directory-limit', String(repositoryLimit))
+  }
 })
 
 test('a session uses its own discovery file and never inherits a parent config', async t => {

@@ -855,10 +855,24 @@ select.vcs-dialog-input {
 }
 
 .vcs-repository-scope {
+  display: flex;
   flex-shrink: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  gap: 4px;
+  min-width: 0;
   white-space: nowrap;
+}
+
+.vcs-repository-scope > span:first-child {
+  flex: none;
+}
+
+/* Right-to-left overflow puts the ellipsis before the path, so its last folders stay visible. */
+.vcs-repository-scope-path {
+  min-width: 0;
+  overflow: hidden;
+  direction: rtl;
+  text-align: left;
+  text-overflow: ellipsis;
 }
 
 .vcs-repository-body {
@@ -872,9 +886,22 @@ select.vcs-dialog-input {
 .vcs-repository-editor {
   display: flex;
   flex-direction: column;
-  padding: 0 0 14px;
+  padding: 14px 0;
   margin-bottom: 14px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  border-block: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.vcs-repository-limit {
+  display: flex;
+  flex-direction: column;
+}
+
+.vcs-repository-limit .vcs-repository-hint {
+  margin: 6px 0 0;
+}
+
+.vcs-repository-discovered .vcs-repository-truncated {
+  margin: 2px 8px 0;
 }
 
 .vcs-repository-kind-switch {

@@ -40,6 +40,7 @@ The DeepSeek Harness interface is shown in Chinese.
   Click a repository to read its timeline, even while its pointers are still loading, or click a pointer to jump to it.
   The gear in the overview header opens **Manage repositories**, where you preview and add a folder of repositories
   or register a specific nested repository, and pick Git or Jujutsu for a repository that carries both markers.
+  **Load limit** there caps how many repositories the panel reads (50 by default, up to 500 or no limit).
   Discovery rules are saved relative to the session directory in `.dsh/vcs-panel.json`.
   Use **Scan for unlisted repositories** in **Manage repositories** to look
   for additional repositories under the session folder.

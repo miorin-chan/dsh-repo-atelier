@@ -22,7 +22,8 @@ import { repositorySync, tileDirectActions, writeReason } from './directActions.
 import type { TileDirectAction } from './directActions.js'
 import type { FilterId, LaneStep, PointerView, RepositoryView, Skeleton } from './model.js'
 import { elementWithData, FILTERS, LOUD_STATES, matchesFilter, STATE_RANK } from './model.js'
-import { STATE_KEYS, FILTER_KEYS } from './labels.js'
+import { STATE_KEYS, FILTER_KEYS, UNLISTED_HINT_KEYS } from './labels.js'
+import type { DiscoveryTruncation } from '../../lib/repository-config-limits.js'
 import { arrows, fetchNote, headlineText, KindGlyph, pointerFacts, useSyncing } from './OverviewPane.jsx'
 import type { OverviewData } from './useOverview.js'
 import { reducedMotion, repositoryRects } from './motion.js'
@@ -72,8 +73,8 @@ export interface TiledViewProps {
   onSyncMenu: (target: Extract<SyncMenuOpenRequest, { scope: 'repository' }>, point: MenuPoint, restore: () => void) => void
   onPointerActions: (pointer: PointerView, point: { clientX: number, clientY: number }, element: HTMLElement | null) => void
   onDirectAction: (pointer: PointerView, action: TileDirectAction['action'], restore: () => void) => void
-  /** Discovery stopped at a limit, so some repositories have no column. */
-  unlisted: boolean
+  /** The bound that stopped discovery, so some repositories have no column. */
+  unlisted: DiscoveryTruncation | null
   onManageRepositories: (restoreFocus: () => void) => void
   control: Ref<TiledControl | null>
   t: Translate
@@ -614,11 +615,11 @@ export function TiledView({
           )
         })}
         {/* The columns end where discovery stopped, as a spine that opens the discovery rules. */}
-        {unlisted ? (
+        {unlisted !== null ? (
           <button
             type="button"
             className="vcs-tile-column vcs-tile-spine vcs-tile-unlisted"
-            title={t('overview.unlistedHint')}
+            title={t(UNLISTED_HINT_KEYS[unlisted])}
             onClick={event => {
               const button = event.currentTarget
               onManageRepositories(() => { button.focus({ preventScroll: true }) })

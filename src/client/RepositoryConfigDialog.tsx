@@ -1,7 +1,8 @@
 /**
  * The repository discovery dialog: the configured scan directories and
- * repository paths, the discovered repositories with their backend choices,
- * and one preview before a path is added.
+ * repository paths, the add form with one preview before a path is added, the
+ * repository limit, and the discovered repositories with their backend choices.
+ * What is configured comes first; the limit sits beside the list it bounds.
  *
  * The Host owns validation, revision checks, and persistence; this component
  * only edits a draft and reports the save outcome.
@@ -11,13 +12,16 @@ import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 
-import { REPOSITORY_CONFIG_PATH_MAX } from '../lib/repository-config-limits.js'
+import {
+  DIRECTORY_CHECK_MAX, parseRepositoryLimit, REPOSITORY_CONFIG_PATH_MAX, REPOSITORY_LIMIT_DEFAULT,
+} from '../lib/repository-config-limits.js'
+import type { DiscoveryTruncation, RepositoryLimit } from '../lib/repository-config-limits.js'
 import { failureOf } from './api.js'
 import type {
   Api, ApiFailure, RepositoryConfigAnswer, RepositoryConfigPath, RepositoryInfo, RepositoryPreviewAnswer, RepositoryScanAnswer, RepositorySource,
 } from './api.js'
 import { Dialog, DialogSelect, DialogTextInput } from './Dialog.jsx'
-import { errorMessage } from './format.js'
+import { errorMessage, formatCount, formatPlural } from './format.js'
 import { SegmentedControl, StateDot } from './primitives.js'
 import { Button, Chevron } from './ui.jsx'
 
@@ -37,8 +41,18 @@ interface BackendPreference {
 interface ConfigDraft {
   scanDirectories: RepositoryConfigPath[]
   repositories: RepositoryConfigPath[]
+  repositoryLimit: RepositoryLimit
   backends: BackendPreference[]
 }
+
+/** The limits the dialog offers; a saved count outside them is offered as well. */
+const REPOSITORY_LIMIT_CHOICES: readonly RepositoryLimit[] = [REPOSITORY_LIMIT_DEFAULT, 100, 200, 500, 'unlimited']
+
+/** What the discovered list says about each bound that stopped discovery. */
+const TRUNCATION_KEYS: Readonly<Record<DiscoveryTruncation, string>> = Object.freeze({
+  'repository-limit': 'repositoryConfig.repositoryLimitReached',
+  'directory-limit': 'repositoryConfig.directoryLimitReached',
+})
 
 /**
  * React's synthetic keyboard event carries `isComposing` at runtime although
@@ -134,6 +148,8 @@ function ConfigEntries({ title, entries, disabled, onRemove, t }: ConfigEntriesP
 interface RepositorySourcesProps {
   cwd: string | null | undefined
   repositories: readonly RepositoryInfo[]
+  /** The bound that stopped discovery; the count then reads `N+` and the reason follows. */
+  truncation: DiscoveryTruncation | null
   backends: readonly BackendPreference[]
   disabled: boolean
   onChange: (path: string, vcs: string) => void
@@ -141,17 +157,19 @@ interface RepositorySourcesProps {
 }
 
 /** The discovered-repository list with its backend choices. */
-function RepositorySources({ cwd, repositories, backends, disabled, onChange, t }: RepositorySourcesProps) {
+function RepositorySources({ cwd, repositories, truncation, backends, disabled, onChange, t, locale }: RepositorySourcesProps & { locale?: string }) {
   const [expanded, setExpanded] = useState(false)
   if (repositories.length === 0) return null
   const root = cwd?.replaceAll('\\', '/').replace(/\/+$/u, '')
+  const count = `${formatCount(repositories.length, locale)}${truncation === null ? '' : '+'}`
   return (
     <section className="vcs-repository-section vcs-repository-discovered">
       <Button variant="ghost" size="sm" className="vcs-repository-disclosure" aria-expanded={expanded}
         aria-controls="vcs-repository-sources" onClick={() => setExpanded(value => !value)}>
-        <span>{t('repositoryConfig.discovered')} <span className="vcs-repository-count">({repositories.length})</span></span>
+        <span>{t('repositoryConfig.discovered')} <span className="vcs-repository-count">({count})</span></span>
         <Chevron open={expanded} />
       </Button>
+      {truncation === null ? null : <p className="vcs-repository-hint vcs-repository-truncated">{t(TRUNCATION_KEYS[truncation])}</p>}
       <ul id="vcs-repository-sources" hidden={!expanded}>
         {repositories.map(repository => {
           const path = repository.path.replaceAll('\\', '/')
@@ -187,13 +205,16 @@ export interface RepositoryConfigDialogProps {
   api: Api
   cwd: string | null | undefined
   repositories: readonly RepositoryInfo[]
+  /** The bound that stopped the saved discovery, so `repositories` is incomplete. */
+  truncation: DiscoveryTruncation | null
   onCancel: () => void
   onSaved: () => void
   t: Translate
+  locale?: string
 }
 
 /** Edit the rules for this session root. The Host owns validation and revision checks. */
-export function RepositoryConfigDialog({ api, cwd, repositories, onCancel, onSaved, t }: RepositoryConfigDialogProps) {
+export function RepositoryConfigDialog({ api, cwd, repositories, truncation, onCancel, onSaved, t, locale }: RepositoryConfigDialogProps) {
   const headingRef = useRef<HTMLHeadingElement | null>(null)
   const pathRef = useRef<HTMLInputElement | null>(null)
   const scanButtonRef = useRef<HTMLButtonElement | null>(null)
@@ -230,6 +251,7 @@ export function RepositoryConfigDialog({ api, cwd, repositories, onCancel, onSav
       setDraft({
         scanDirectories: result.scanDirectories,
         repositories: result.repositories,
+        repositoryLimit: parseRepositoryLimit(result.repositoryLimit) ?? REPOSITORY_LIMIT_DEFAULT,
         // The Host reports availability beside each choice; the write carries
         // only the preference itself.
         backends: Array.isArray(result.backends) ? result.backends.map(({ path, vcs }) => ({ path, vcs })) : [],
@@ -249,11 +271,18 @@ export function RepositoryConfigDialog({ api, cwd, repositories, onCancel, onSav
   const configError = config?.error ? { code: config.error } : null
   const editable = draft !== null && configError === null && !conflict
   const editing = editable && !saving
+  const savedLimit = parseRepositoryLimit(config?.repositoryLimit) ?? REPOSITORY_LIMIT_DEFAULT
   const changed = config !== null && draft !== null && (
     !sameEntries(draft.scanDirectories, config.scanDirectories)
     || !sameEntries(draft.repositories, config.repositories)
+    || draft.repositoryLimit !== savedLimit
     || !sameBackends(draft.backends, config.backends ?? [])
   )
+  // A count written by hand stays selectable; counts ascend and no limit comes last.
+  const limitChoices = [...new Set([...REPOSITORY_LIMIT_CHOICES, savedLimit])]
+    .sort((a, b) => (a === 'unlimited' ? 1 : b === 'unlimited' ? -1 : a - b))
+  const limitLabel = (limit: RepositoryLimit) => limit === 'unlimited' ? t('repositoryConfig.limitUnlimited')
+    : formatPlural(t, limit === REPOSITORY_LIMIT_DEFAULT ? 'repositoryConfig.limitDefault' : 'repositoryConfig.limitCount', limit, locale)
   const property = kind === 'directory' ? 'scanDirectories' : 'repositories'
   const duplicate = draft?.[property]?.some(entry => entry.path === relativePath)
   const canPreview = editing && relativePath !== '' && !duplicate && !previewing
@@ -372,6 +401,12 @@ export function RepositoryConfigDialog({ api, cwd, repositories, onCancel, onSav
     pathRef.current?.focus()
   }
 
+  const setLimit = (value: string) => {
+    const limit = parseRepositoryLimit(value === 'unlimited' ? value : Number(value))
+    if (limit === undefined) return
+    setDraft(previous => (previous === null ? previous : { ...previous, repositoryLimit: limit }))
+  }
+
   const setBackend = (backendPath: string, vcs: string) => {
     setDraft(previous => (
       previous === null ? previous : {
@@ -396,12 +431,12 @@ export function RepositoryConfigDialog({ api, cwd, repositories, onCancel, onSav
     setSaving(true)
     setSaveError(null)
     try {
-      const result = await api.saveRepositoryConfig(
-        config.revision,
-        draft.scanDirectories.map(entry => entry.path),
-        draft.repositories.map(entry => entry.path),
-        draft.backends.map(({ path, vcs }) => ({ path, vcs })),
-      )
+      const result = await api.saveRepositoryConfig(config.revision, {
+        scanDirectories: draft.scanDirectories.map(entry => entry.path),
+        repositories: draft.repositories.map(entry => entry.path),
+        repositoryLimit: draft.repositoryLimit,
+        backends: draft.backends.map(({ path, vcs }) => ({ path, vcs })),
+      })
       if (!controller.signal.aborted) {
         if (result.error) setSaveError({ code: result.error })
         else onSaved()
@@ -419,11 +454,28 @@ export function RepositoryConfigDialog({ api, cwd, repositories, onCancel, onSav
       <h3 ref={headingRef} className="vcs-dialog-title" id="vcs-repository-config-title" tabIndex={-1} data-autofocus="">
         {t('repositoryConfig.manage')}
       </h3>
-      {cwd ? <p className="vcs-dialog-text vcs-repository-scope" title={cwd}>{t('repositoryConfig.scope', { path: cwd })}</p> : null}
+      {/* The folder name is the part that tells sessions apart, so a long path loses its start. */}
+      {cwd ? (
+        <p className="vcs-dialog-text vcs-repository-scope" title={cwd}>
+          <span>{t('repositoryConfig.scopeLabel')}</span>
+          <span className="vcs-repository-scope-path"><bdi>{cwd}</bdi></span>
+        </p>
+      ) : null}
       <div className="vcs-repository-body">
         {config === null && loadError === null ? (
           <p className="vcs-dialog-busy" role="status"><StateDot state="ongoing" size={12} />{t('repositoryConfig.loading')}</p>
         ) : null}
+        {draft === null || configError ? null : (
+          <>
+            {draft.scanDirectories.length === 0 && draft.repositories.length === 0 ? (
+              <p className="vcs-repository-empty">{t('repositoryConfig.none')}</p>
+            ) : null}
+            <ConfigEntries title={t('repositoryConfig.directories')} entries={draft.scanDirectories} disabled={!editing}
+              onRemove={removedPath => remove('scanDirectories', removedPath)} t={t} />
+            <ConfigEntries title={t('repositoryConfig.repositories')} entries={draft.repositories} disabled={!editing}
+              onRemove={removedPath => remove('repositories', removedPath)} t={t} />
+          </>
+        )}
         {editable ? (
           <section className="vcs-repository-editor">
             <span className="vcs-dialog-label">{t('repositoryConfig.addRule')}</span>
@@ -487,18 +539,21 @@ export function RepositoryConfigDialog({ api, cwd, repositories, onCancel, onSav
           </section>
         ) : null}
         {draft === null || configError ? null : (
-          <>
-            {draft.scanDirectories.length === 0 && draft.repositories.length === 0 ? (
-              <p className="vcs-repository-empty">{t('repositoryConfig.none')}</p>
-            ) : null}
-            <ConfigEntries title={t('repositoryConfig.directories')} entries={draft.scanDirectories} disabled={!editing}
-              onRemove={removedPath => remove('scanDirectories', removedPath)} t={t} />
-            <ConfigEntries title={t('repositoryConfig.repositories')} entries={draft.repositories} disabled={!editing}
-              onRemove={removedPath => remove('repositories', removedPath)} t={t} />
-          </>
+          <section className="vcs-repository-section vcs-repository-limit">
+            <label className="vcs-dialog-label" htmlFor="vcs-repository-config-limit">{t('repositoryConfig.limit')}</label>
+            <DialogSelect id="vcs-repository-config-limit" disabled={!editing} value={String(draft.repositoryLimit)}
+              aria-describedby="vcs-repository-config-limit-hint" onChange={event => { setLimit(event.target.value) }}>
+              {limitChoices.map(limit => <option key={limit} value={String(limit)}>{limitLabel(limit)}</option>)}
+            </DialogSelect>
+            <p id="vcs-repository-config-limit-hint" className="vcs-repository-hint">
+              {draft.repositoryLimit === 'unlimited'
+                ? t('repositoryConfig.limitUnlimitedHint', { limit: formatCount(DIRECTORY_CHECK_MAX, locale) })
+                : t('repositoryConfig.limitHint')}
+            </p>
+          </section>
         )}
-        <RepositorySources cwd={cwd} repositories={repositories} backends={draft?.backends ?? []}
-          disabled={!editing} onChange={setBackend} t={t} />
+        <RepositorySources cwd={cwd} repositories={repositories} truncation={truncation} backends={draft?.backends ?? []}
+          disabled={!editing} onChange={setBackend} t={t} locale={locale} />
       </div>
       {editable ? (
         <section id="vcs-repository-scan-results" className="vcs-repository-section vcs-repository-scan-results"
