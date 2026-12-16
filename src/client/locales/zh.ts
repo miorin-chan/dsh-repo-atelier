@@ -93,7 +93,6 @@ const dictionary: LocaleDict = Object.freeze({
   "repositoryConfig.none": "还没有额外的发现规则。",
   "repositoryConfig.unavailable": "路径已失效",
   "repositoryConfig.removePath": "移除 {path}",
-  "repositoryConfig.remove": "移除",
   "repositoryConfig.discovered": "已发现的仓库",
   "repositoryConfig.sourceDirectory": "扫描目录：{path}",
   "repositoryConfig.sourceRepository": "登记路径：{path}",

@@ -1880,7 +1880,12 @@ test('tiled direct actions wait for another repository’s status and share the 
     assert.equal(harness.keyDown(selected, 'Tab').prevented, false)
     const merge = action('merge')
     const buttons = bar().querySelectorAll('.vcs-button')
-    assert.deepEqual(buttons.map(textOf), ['branch.push', 'tile.mergeInto:{"name":"main"}', 'tile.actions', 'tile.openTimeline ↵'])
+    assert.deepEqual(buttons.map(button => textOf(button) || button.attributes.get('aria-label')),
+      ['branch.push', 'tile.mergeInto:{"name":"main"}', 'tile.actions', 'tile.openTimeline ↵'])
+    const actions = buttons[2]
+    assert.equal(textOf(actions), '', 'the full menu opens from an icon button')
+    assert.equal(actions.attributes.get('aria-haspopup'), 'menu')
+    assert.equal(actions.attributes.get('title'), 'tile.actions')
     assert.equal(textOf(body.querySelector('.vcs-state-position')), '1/1')
 
     merge.focus()
@@ -5396,8 +5401,10 @@ test('the overview gear opens repository management with an empty drawer and ref
     const body = document.body
     const q = selector => body.querySelector(selector)
     const dialog = () => q('[role="dialog"]')
+    // Text buttons match their text, icon-only buttons their accessible name.
     const button = key => {
-      const control = dialog().querySelectorAll('[type="button"]').find(item => textOf(item) === key)
+      const control = dialog().querySelectorAll('[type="button"]')
+        .find(item => textOf(item) === key || item.attributes.get('aria-label') === key)
       assert.ok(control, key)
       return control
     }
@@ -5458,20 +5465,23 @@ test('the overview gear opens repository management with an empty drawer and ref
     const scanButtons = dialog().querySelectorAll('[type="button"]').filter(control =>
       control.attributes.get('aria-label')?.includes('repositoryConfig.addScannedPath'))
     assert.equal(scanButtons.length, 50)
+    assert.equal(textOf(scanButtons[0]), '', 'each scanned row adds with an icon button')
+    assert.equal(scanButtons[0].attributes.get('title'), scanButtons[0].attributes.get('aria-label'))
     assert.equal(document.activeElement, scanButtons[0], 'focus moves from Scan to the first available result')
     harness.keyClick(scanButtons[0])
     await harness.settle()
     assert.equal(document.activeElement, scanButtons[1], 'focus moves to the next result')
-    const removeScanned = dialog().querySelectorAll('[type="button"]').find(control =>
-      control.attributes.get('aria-label')?.includes('unlisted/repo-0') && textOf(control) === 'repositoryConfig.remove')
-    assert.ok(removeScanned)
+    const removeScanned = button(t('repositoryConfig.removePath', { path: 'unlisted/repo-0' }))
     harness.keyClick(removeScanned)
     await harness.settle()
     assert.equal(posts.length, 0)
     assert.match(textOf(dialog()), /missing\/repo.*repositoryConfig.unavailable/u)
     assert.ok(textOf(dialog()).indexOf('missing/repo') < textOf(dialog()).indexOf('repositoryConfig.path'),
       'configured rules come before the form that adds one')
-    harness.keyClick(button('repositoryConfig.remove'))
+    const removeMissing = button(t('repositoryConfig.removePath', { path: 'missing/repo' }))
+    assert.equal(textOf(removeMissing), '', 'removing a rule is an icon button')
+    assert.equal(removeMissing.attributes.get('title'), removeMissing.attributes.get('aria-label'), 'its tooltip names the path')
+    harness.keyClick(removeMissing)
     assert.doesNotMatch(textOf(dialog()), /missing\/repo/u)
 
     change('path', './deep/path/')
@@ -5481,6 +5491,8 @@ test('the overview gear opens repository management with an empty drawer and ref
     assert.match(textOf(dialog()), /deep\/path\/repo/u)
     assert.match(textOf(dialog()), /repositoryConfig.previewTruncated/u)
     assert.match(textOf(dialog().querySelector('[role="status"]')), /repositoryConfig.previewResult.*\(1\)/u)
+    assert.equal(textOf(button('repositoryConfig.add')), '', 'adding a rule is an icon button')
+    assert.equal(button('repositoryConfig.add').attributes.get('title'), 'repositoryConfig.add')
     harness.keyClick(button('repositoryConfig.add'))
     await harness.settle()
     assert.match(textOf(dialog().querySelector('[role="status"]')), /repositoryConfig.addedDraft.*deep\/path/u)

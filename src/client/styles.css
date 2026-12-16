@@ -1028,13 +1028,10 @@ select.vcs-dialog-input {
   color: var(--dsw-alias-state-error-primary);
 }
 
-.vcs-button.vcs-repository-remove {
-  flex: none;
-  max-width: 50%;
-  height: auto;
-  min-height: 24px;
+.vcs-repository-section li .vcs-button-icon {
+  width: 24px;
+  height: 24px;
   color: var(--dsw-alias-label-secondary);
-  white-space: normal;
 }
 
 .vcs-button.vcs-repository-disclosure {
@@ -1101,6 +1098,15 @@ select.vcs-dialog-input {
   width: 14px;
   height: 14px;
   flex: none;
+}
+
+/* An icon-only `Button`: square, named by its `aria-label` and the matching tooltip. */
+.vcs-button.vcs-button-icon {
+  flex: none;
+  justify-content: center;
+  width: 28px;
+  min-width: 0;
+  padding-inline: 0;
 }
 
 .vcs-arrow {

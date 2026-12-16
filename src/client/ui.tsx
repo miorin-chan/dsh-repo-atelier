@@ -730,6 +730,14 @@ export function PlusIcon() {
 }
 
 /**
+ * Cross for taking an entry out of a list, from DSH's `close-outline` icon
+ * (symbol `dsw-icon-close-outline-regular`, read from the DSH 0.3.0-rc.3 web client).
+ */
+export function RemoveIcon() {
+  return <Icon><path d="M2.5 2.5L13.5 13.5M13.5 2.5L2.5 13.5" stroke="currentColor" /></Icon>
+}
+
+/**
  * Three dots for a row's actions menu, from DSH's `ellipsis-outline` icon
  * (`@deepseek-ai/dsh-client-ui-primitives` 0.2.2-rc.5, symbol `dsw-icon-ellipsis-outline-regular`).
  */

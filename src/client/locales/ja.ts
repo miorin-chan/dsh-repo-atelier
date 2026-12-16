@@ -93,7 +93,6 @@ const dictionary: LocaleDict = Object.freeze({
   "repositoryConfig.none": "追加ルールはありません。",
   "repositoryConfig.unavailable": "パスを利用できません",
   "repositoryConfig.removePath": "{path} を削除",
-  "repositoryConfig.remove": "削除",
   "repositoryConfig.discovered": "検出されたリポジトリ",
   "repositoryConfig.sourceDirectory": "スキャン対象: {path}",
   "repositoryConfig.sourceRepository": "登録済みパス: {path}",

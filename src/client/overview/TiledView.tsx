@@ -16,7 +16,7 @@ import { COMMIT_ACTION_META } from '../commit.js'
 import { formatCount, formatPlural } from '../format.js'
 import { isContextMenuKey } from '../keys.js'
 import { resolveColor } from '../history/layout.js'
-import { Button, OpenRepositoryIcon, SyncButton } from '../ui.jsx'
+import { Button, MoreIcon, OpenRepositoryIcon, SyncButton } from '../ui.jsx'
 import type { MenuPoint, Notice, RepoWrite, SyncMenuOpenRequest } from '../useRepoActions.js'
 import { repositorySync, tileDirectActions, writeReason } from './directActions.js'
 import type { TileDirectAction } from './directActions.js'
@@ -435,7 +435,8 @@ function ActionBar({ pointer, view, cwd, directActions, stashOps, onOpen, onActi
           )
         })}
         {hasActions ? (
-          <Button variant="outline" size="sm" onClick={event => { onActions(event.currentTarget) }}>{t('tile.actions')}</Button>
+          <Button variant="outline" size="sm" className="vcs-button-icon" icon={<MoreIcon />} aria-haspopup="menu"
+            aria-label={t('tile.actions')} title={t('tile.actions')} onClick={event => { onActions(event.currentTarget) }} />
         ) : null}
         <Button variant="primary" size="sm" onClick={onOpen}>
           {t('tile.openTimeline')} <kbd aria-hidden="true">↵</kbd>

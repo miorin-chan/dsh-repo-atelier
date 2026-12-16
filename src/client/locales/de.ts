@@ -95,7 +95,6 @@ const dictionary: LocaleDict = Object.freeze({
   "repositoryConfig.none": "Keine zusätzlichen Regeln.",
   "repositoryConfig.unavailable": "Pfad nicht verfügbar",
   "repositoryConfig.removePath": "{path} entfernen",
-  "repositoryConfig.remove": "Entfernen",
   "repositoryConfig.discovered": "Gefundene Repositorys",
   "repositoryConfig.sourceDirectory": "Suchverzeichnis: {path}",
   "repositoryConfig.sourceRepository": "Registrierter Pfad: {path}",

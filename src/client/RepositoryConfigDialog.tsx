@@ -23,7 +23,7 @@ import type {
 import { Dialog, DialogSelect, DialogTextInput } from './Dialog.jsx'
 import { errorMessage, formatCount, formatPlural } from './format.js'
 import { SegmentedControl, StateDot } from './primitives.js'
-import { Button, Chevron } from './ui.jsx'
+import { Button, Chevron, PlusIcon, RemoveIcon } from './ui.jsx'
 
 /** The kind of discovery rule the dialog adds. */
 type RuleKind = 'directory' | 'repository'
@@ -130,15 +130,16 @@ function ConfigEntries({ title, entries, disabled, onRemove, t }: ConfigEntriesP
     <section className="vcs-repository-section">
       <h4>{title}</h4>
       <ul>
-        {entries.map(entry => (
-          <li key={entry.path}>
-            <div><code>{entry.path}</code>{entry.available ? null : <small className="vcs-repository-unavailable">{t('repositoryConfig.unavailable')}</small>}</div>
-            <Button variant="ghost" size="sm" className="vcs-repository-remove" disabled={disabled}
-              aria-label={t('repositoryConfig.removePath', { path: entry.path })} onClick={() => onRemove(entry.path)}>
-              {t('repositoryConfig.remove')}
-            </Button>
-          </li>
-        ))}
+        {entries.map(entry => {
+          const label = t('repositoryConfig.removePath', { path: entry.path })
+          return (
+            <li key={entry.path}>
+              <div><code>{entry.path}</code>{entry.available ? null : <small className="vcs-repository-unavailable">{t('repositoryConfig.unavailable')}</small>}</div>
+              <Button variant="ghost" size="sm" className="vcs-button-icon" disabled={disabled} icon={<RemoveIcon />}
+                aria-label={label} title={label} onClick={() => onRemove(entry.path)} />
+            </li>
+          )
+        })}
       </ul>
     </section>
   )
@@ -522,9 +523,8 @@ export function RepositoryConfigDialog({ api, cwd, repositories, truncation, onC
               <Button variant="outline" size="sm" aria-disabled={!canPreview} onClick={checkPath}>
                 {t('repositoryConfig.preview')}
               </Button>
-              <Button variant="outline" size="sm" disabled={!canAdd} onClick={add}>
-                {t('repositoryConfig.add')}
-              </Button>
+              <Button variant="outline" size="sm" className="vcs-button-icon" disabled={!canAdd} icon={<PlusIcon />}
+                aria-label={t('repositoryConfig.add')} title={t('repositoryConfig.add')} onClick={add} />
             </div>
             {ruleLimitReached ? <p className="vcs-dialog-text">{t('repositoryConfig.ruleLimit', { limit: REPOSITORY_CONFIG_PATH_MAX })}</p> : null}
             {duplicate ? <p className="vcs-dialog-text">{t('repositoryConfig.duplicate')}</p> : null}
@@ -580,18 +580,22 @@ export function RepositoryConfigDialog({ api, cwd, repositories, truncation, onC
           {scan.status === 'error' ? <p className="vcs-dialog-error" role="alert">{errorMessage(t, scan.error)}</p> : null}
           {scanMatches.length > 0 ? (
             <ul aria-label={t('repositoryConfig.unlistedFound')}>
-              {scanMatches.map(root => (
-                <li key={root.path}>
-                  <code>{root.path}</code>
-                  <Button variant="outline" size="sm" disabled={!editing || scanCapacity < 1}
-                    ref={button => {
-                      if (button === null) scanAddButtons.current.delete(root.path)
-                      else scanAddButtons.current.set(root.path, button)
-                    }}
-                    aria-label={t('repositoryConfig.addScannedPath', { path: root.path })}
-                    onClick={() => { addScanned([root.path]) }}>{t('repositoryConfig.add')}</Button>
-                </li>
-              ))}
+              {scanMatches.map(root => {
+                const label = t('repositoryConfig.addScannedPath', { path: root.path })
+                return (
+                  <li key={root.path}>
+                    <code>{root.path}</code>
+                    <Button variant="ghost" size="sm" className="vcs-button-icon" disabled={!editing || scanCapacity < 1}
+                      icon={<PlusIcon />}
+                      ref={button => {
+                        if (button === null) scanAddButtons.current.delete(root.path)
+                        else scanAddButtons.current.set(root.path, button)
+                      }}
+                      aria-label={label} title={label}
+                      onClick={() => { addScanned([root.path]) }} />
+                  </li>
+                )
+              })}
             </ul>
           ) : null}
         </section>
