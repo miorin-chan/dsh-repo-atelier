@@ -47,6 +47,7 @@ import { createTurnChangesDefinition, turnChangedFiles, turnChanges } from './tu
 import type { TrackedTurn } from './turn.js'
 import { GitBranchIcon, TurnTailChanges } from './TurnTail.jsx'
 import { scriptRuns } from './script-runs.js'
+import pluginStyles from './styles.css'
 
 /**
  * The panel's locale namespace.
@@ -305,7 +306,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => {
     const style = document.createElement('style')
     style.dataset.plugin = 'dsh-repo-atelier'
-    style.textContent = atelierStyles(DSH_TOKEN_PREFIX)
+    style.textContent = `${atelierStyles(DSH_TOKEN_PREFIX)}\n${pluginStyles}`
     document.head.appendChild(style)
     return () => { style.remove() }
   }, 'dsh-repo-atelier: styles')

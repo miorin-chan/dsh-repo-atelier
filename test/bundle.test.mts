@@ -186,13 +186,14 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.match(styles[0].textContent, /\.vcs-root/)
     assert.match(styles[0].textContent, /\.vcs-diff-body/)
     assert.match(styles[0].textContent, /\.vcs-graph/)
+    assert.match(styles[0].textContent, /\[data-turn-tail\] \[data-changed-files\] \{\s*display: none !important;/u)
     assert.match(styles[0].textContent, /\.vcs-turn-banner/)
     assert.match(styles[0].textContent, /\.vcs-turn-stat/)
     assert.match(styles[0].textContent, /\.vcs-turn-popout/)
     assert.match(styles[0].textContent, /\.vcs-tab-title/)
     assert.match(styles[0].textContent, /\.vcs-tab-icon/)
     assert.match(styles[0].textContent, /\[data-script='alphabetic'\]:lang\(zh\)/)
-    assert.doesNotMatch(styles[0].textContent, /data-surface/u)
+    assert.doesNotMatch(styles[0].textContent, /data-surface|--atelier-/u)
 
     // The fold that publishes "this Turn changed files" has no view target.
     assert.equal(definitions.length, 1)
@@ -548,6 +549,11 @@ test('the panel shortcut opens the page, collapses the Sidebar, and reveals it a
 test('the changed-files card stays hidden by style, never by unregistering the recorder', () => {
   const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
   assert.doesNotMatch(patch, /workspace-changes/u)
+  const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
+  assert.match(css, /\[data-turn-tail\] \[data-changed-files\] \{\s*display: none !important;/u)
+  assert.match(css, /\.vcs-turn-banner:focus-visible \{[^}]*var\(--dsw-focus-ring-color, var\(--dsw-alias-state-business-primary\)\)/u)
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.vcs-turn-banner,\s*\.vcs-turn-popout \{\s*transition: none;/u)
+  assert.doesNotMatch(css, /--atelier-/u)
 })
 
 test('SidebarVcsView passes visible and bumps focusRequest on visibility transitions even at revision 0', () => {

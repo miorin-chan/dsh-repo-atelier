@@ -74,7 +74,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   宿主 DOM 标记变更时仅退化为重新显示原卡片。
 - **原语、主题与词条**：`apply` 先把宿主模块表里的 `@deepseek-ai/dsh-client-ui-primitives`（`try/catch` 可
   选读取）交给 `provideAtelierPrimitives`，并以 `provideAtelierTokenPrefix('--dsw-')` 让内联颜色解析到 DSH 主题；
-  样式以 `atelierStyles('--dsw-')` 注入单个 `<style data-plugin="dsh-repo-atelier">`。
+  样式把 `atelierStyles('--dsw-')` 与插件自有的 [styles.css](src/client/styles.css)（轮末横幅、
+  页签标题与隐藏宿主改动卡片规则）拼入单个 `<style data-plugin="dsh-repo-atelier">`。
   `vcs` 命名空间注册的是 Repo Atelier 词条与插件入口文案（[entry-locales.ts](src/client/entry-locales.ts)：
   引导卡片、快捷键与轮末横幅）合并后的八语字典；未知 locale 跟随宿主回退到英文。
   插件列表展示名与描述位于 `locale/*.json`。
@@ -107,12 +108,9 @@ DSH 类型包只以 `import type` 使用：服务声明集中在 `src/dsh.d.ts`�
 中声明 `@deepseek-ai/dsh-client-ui-renderer`）。
 类型包版本由[版本同步工具](scripts/sync-types.mts)钉到运行中的 DSH 与 cordis。
 
-## 保留的标识与待办
+## 保留的标识
 
 改名前就存在的持久标识原样保留，原因见[产品设计](DESIGN.md#品牌名与保留的标识)：
 插件行 ID `dsh-vcs-panel`（`cordis.patch.yml`）、右侧栏页签类型与轮末条目 ID `dsh-vcs-panel`、
 页签种类 `vcs`、快捷键 ID `vcs.view.*`、词条命名空间 `vcs`、仓库配置 `.dsh/vcs-panel.json`、
 `sessionStorage` 键前缀 `vcs:` 与 DOM 类名前缀 `vcs-`。
-
-插件自有界面（轮末横幅、页签标题）的样式，以及隐藏宿主改动卡片的规则，仍写在 Repo Atelier 的样式表里，
-拆分时为了让注入的样式文本逐字节不变而保留；它们应迁到插件自己的样式里。
