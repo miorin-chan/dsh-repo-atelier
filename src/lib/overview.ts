@@ -19,7 +19,7 @@
 import { lstat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 
 import { outputTooLarge, VcsError } from './errors.js'
 import type { GitRunner } from './git.js'
@@ -291,7 +291,7 @@ function leftRight(stdout: string): [number, number] | null {
 
 /** What one Git overview read needs from its caller. */
 export interface GitOverviewOptions {
-  ctx: Context
+  ctx: AtelierHost
   git: GitRunner
   root: string
   registered: boolean
@@ -317,7 +317,7 @@ export async function readGitVersion(git: GitRunner, cwd: string, signal: AbortS
 
 /** Count changed entries and find an unfinished operation in one checkout. */
 async function occupancy(
-  ctx: Context,
+  ctx: AtelierHost,
   git: GitRunner,
   path: string,
   signal: AbortSignal,
@@ -658,7 +658,7 @@ export interface UnlistedRoots {
  * directory with a listed repository, is left out.
  */
 export async function findUnlistedRepositories(
-  ctx: Context,
+  ctx: AtelierHost,
   git: GitRunner,
   cwd: string,
   listed: { commons: readonly string[], roots: readonly string[] },

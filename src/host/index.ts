@@ -28,12 +28,14 @@
 import type { ConnectionFetchMethod } from '@deepseek-ai/dsh-client-connection'
 import type { Context } from '@deepseek-ai/cordis'
 
+import { createDshHost, dshTurns } from '../lib/dsh-host.js'
 import { createHandlers } from '../lib/handlers.js'
 import type { VcsRouteHandlers } from '../lib/handlers.js'
 import { createTurnTracker } from '../lib/turns.js'
 import { createBackends } from '../lib/vcs/index.js'
 import { createWatchHub } from '../lib/watch.js'
 
+export { createDshHost, dshTurns } from '../lib/dsh-host.js'
 export { createHandlers } from '../lib/handlers.js'
 export { createTurnTracker } from '../lib/turns.js'
 
@@ -112,14 +114,16 @@ export function apply(ctx: Context, config: unknown): void {
   const lifetime = new AbortController()
   ctx.effect(() => () => lifetime.abort(), 'dsh-vcs-panel: lifetime')
 
-  const backends = createBackends(ctx)
-  const turnTracker = createTurnTracker(ctx, { backends, signal: lifetime.signal })
+  const base = createDshHost(ctx)
+  const backends = createBackends(base)
+  const turnTracker = createTurnTracker(ctx, base, { backends, signal: lifetime.signal })
   ctx.effect(() => turnTracker.attach(), 'dsh-vcs-panel: turn heads')
+  const host = { ...base, turns: dshTurns(ctx, turnTracker) }
 
-  const watchHub = createWatchHub(ctx, { signal: lifetime.signal })
+  const watchHub = createWatchHub(host, { signal: lifetime.signal })
   ctx.effect(() => watchHub.attach(), 'dsh-vcs-panel: refresh signals')
 
-  const handlers = createHandlers(ctx, { backends, turnTracker, watchHub, signal: lifetime.signal })
+  const handlers = createHandlers(host, { backends, watchHub, signal: lifetime.signal })
 
   for (const [path, byMethod] of ROUTES) {
     ctx.effect(

@@ -9,14 +9,13 @@
 
 import { join } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
-import type { FsTarget } from '@deepseek-ai/dsh-fs'
+import type { AtelierHost, AtelierFsTarget } from './host.js'
 
 import { abortError, badRequest, VcsError } from './errors.js'
 
 /** Resolve a live directory through the Host filesystem capability. */
 export async function canonicalDirectory(
-  ctx: Context,
+  ctx: AtelierHost,
   path: string,
   signal?: AbortSignal,
 ): Promise<string | null> {
@@ -35,11 +34,11 @@ export async function canonicalDirectory(
  * inside the canonical repository root.
  */
 export async function containPath(
-  ctx: Context,
+  ctx: AtelierHost,
   root: string,
   rel: string,
   signal?: AbortSignal,
-): Promise<FsTarget> {
+): Promise<AtelierFsTarget> {
   let repoTarget
   try {
     repoTarget = await ctx.fs.resolve(root, { signal })

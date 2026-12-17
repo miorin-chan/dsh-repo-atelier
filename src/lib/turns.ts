@@ -15,6 +15,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 
+import type { AtelierHost } from './host.js'
+
 import { abortError } from './errors.js'
 import { findEnclosingRepository } from './repositories.js'
 import { createBackends } from './vcs/index.js'
@@ -202,7 +204,8 @@ function onAgentEvent<K extends keyof AgentLifecycleEvents>(
 /** Create the Host tracker that records each turn's active repository head. */
 export function createTurnTracker(
   ctx: Context,
-  { backends = createBackends(ctx), signal }: TurnTrackerOptions = {},
+  host: AtelierHost,
+  { backends = createBackends(host), signal }: TurnTrackerOptions = {},
 ): TurnTracker {
   const bySession = new Map<Session, TurnRecorder>()
   const byId = new Map<string, TurnRecorder>()
@@ -214,7 +217,7 @@ export function createTurnTracker(
 
   /** Read the enclosing repository's head for one working directory. */
   async function readEnclosingHead(cwd: string, readSignal: AbortSignal): Promise<TurnRecord> {
-    const enclosing = await findEnclosingRepository(ctx, cwd, readSignal)
+    const enclosing = await findEnclosingRepository(host, cwd, readSignal)
     const backend = enclosing?.vcs === undefined ? undefined : backends.get(enclosing.vcs)
     return enclosing === null || typeof backend?.head !== 'function'
       ? { head: null, root: null }

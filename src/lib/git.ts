@@ -6,7 +6,7 @@
  * deterministic.
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 
 import { CommandRunner } from './command.js'
 
@@ -32,7 +32,7 @@ const CLEAR_LOCAL_GIT_ENV = Object.fromEntries([
  * git itself does; `--no-ext-diff` is added by each comparison call site.
  */
 export class GitRunner extends CommandRunner {
-  constructor(ctx: Context) {
+  constructor(ctx: AtelierHost) {
     super(ctx, {
       command: 'git',
       args: ['-c', 'core.quotepath=false'],

@@ -1,8 +1,6 @@
 import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
-import type { Session } from '@deepseek-ai/dsh-session'
-import type { FsTarget } from '@deepseek-ai/dsh-fs'
+import type { AtelierHost, AtelierFsTarget } from './host.js'
 
 import type { CommandResult } from './command.js'
 import { VcsError } from './errors.js'
@@ -22,7 +20,7 @@ export type RecheckTarget = () => Promise<void>
 const METADATA = /^\.(?:git|jj|dsh)(?:[. ]*)$/iu
 
 /** A new checkout may go inside the session or immediately beside its authorized repository. */
-export async function newWorktreePath(ctx: Context, cwd: string, root: string, raw: string, signal: AbortSignal): Promise<string> {
+export async function newWorktreePath(ctx: AtelierHost, cwd: string, root: string, raw: string, signal: AbortSignal): Promise<string> {
   const absolute = isAbsolute(raw)
   const local = absolute ? raw.slice(parse(raw).root.length).replaceAll('\\', '/') : raw
   const sibling = !absolute && local.startsWith('../') && !local.slice(3).includes('/')
@@ -47,7 +45,7 @@ export async function newWorktreePath(ctx: Context, cwd: string, root: string, r
 }
 
 /** Recheck an absent destination before handing it to a native command that accepts empty directories. */
-export async function requireAbsentDestination(ctx: Context, path: string, signal: AbortSignal): Promise<void> {
+export async function requireAbsentDestination(ctx: AtelierHost, path: string, signal: AbortSignal): Promise<void> {
   const parent = dirname(path)
   const target = await ctx.fs.resolve(parent, { signal })
   if (!sameRepoPath(parent, ctx.fs.processPath(target)) || (await ctx.fs.lstat(parent, undefined, signal))?.type !== 'directory') {
@@ -58,24 +56,16 @@ export async function requireAbsentDestination(ctx: Context, path: string, signa
   }
 }
 
-// Optional service contracts inspected on the installed Host. Keep the plugin's original required services.
-interface OptionalSessionServices {
-  workingDirectory?: { get(session: Session): string }
-}
-
-/** Project roots and current directories of all live Sessions. */
-export async function worktreeSessionDirectories(ctx: Context, signal: AbortSignal): Promise<FsTarget[]> {
-  const host = ctx as Context & OptionalSessionServices
-  const workingDirectory = typeof ctx.get === 'function' ? ctx.get('workingDirectory') as OptionalSessionServices['workingDirectory'] : host.workingDirectory
-  const paths = new Set(ctx.sessions.list().flatMap(session => [session.header.cwd, workingDirectory?.get(session)]))
-  const directories: FsTarget[] = []
-  for (const path of paths) {
-    if (path !== undefined) directories.push(await ctx.fs.resolve(path, { signal }))
+/** Directories live scopes occupy: project roots and current directories. */
+export async function worktreeSessionDirectories(ctx: AtelierHost, signal: AbortSignal): Promise<AtelierFsTarget[]> {
+  const directories: AtelierFsTarget[] = []
+  for (const path of new Set(ctx.scopes.directories())) {
+    directories.push(await ctx.fs.resolve(path, { signal }))
   }
   return directories
 }
 
-export async function worktreeInUse(ctx: Context, path: string, directories: readonly FsTarget[], signal: AbortSignal): Promise<boolean> {
+export async function worktreeInUse(ctx: AtelierHost, path: string, directories: readonly AtelierFsTarget[], signal: AbortSignal): Promise<boolean> {
   if (directories.length === 0) return false
   const target = await ctx.fs.resolve(path, { signal })
   return directories.some(directory => ctx.fs.contains(target, directory))
@@ -83,7 +73,7 @@ export async function worktreeInUse(ctx: Context, path: string, directories: rea
 
 /** Check disk entries without following checkout symlinks into another directory. */
 export async function checkWorktreeFiles(
-  ctx: Context, path: string, metadata: ReadonlySet<string>, checkFile: (path: string) => void, signal: AbortSignal,
+  ctx: AtelierHost, path: string, metadata: ReadonlySet<string>, checkFile: (path: string) => void, signal: AbortSignal,
 ): Promise<void> {
   const root = await ctx.fs.resolve(path, { signal })
   const pending = [{ target: root, prefix: '' }]
@@ -117,7 +107,7 @@ export async function checkWorktreeFiles(
 export async function runWorktreeMutation(
   options: {
     recheck: RecheckTarget
-    absent?: { ctx: Context; path: string }
+    absent?: { ctx: AtelierHost; path: string }
     changed: WorktreeChange
     run: () => Promise<CommandResult>
     verify: (result: CommandResult | undefined) => Promise<'ok' | 'partial' | 'failed'>

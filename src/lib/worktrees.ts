@@ -2,7 +2,7 @@
 
 import { isAbsolute } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 
 import { canonicalDirectory } from './contain.js'
 import { outputTooLarge } from './errors.js'
@@ -90,7 +90,7 @@ export async function gitCommonDirAt(
  * Resolve candidates from Git's list, never from the browser's requested path.
  */
 export async function* discoverGitWorktrees(
-  ctx: Context,
+  ctx: AtelierHost,
   git: GitRunner,
   root: string,
   signal: AbortSignal | undefined,

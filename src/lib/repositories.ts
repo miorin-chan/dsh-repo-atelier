@@ -11,8 +11,7 @@
 
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
-import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
+import type { AtelierHost, AtelierFileSystem, AtelierFsTarget } from './host.js'
 
 import { isAbortError, VcsError } from './errors.js'
 import { isPathWithin, repositoryName, sameRepoPath, validateRelPath } from './paths.js'
@@ -119,7 +118,7 @@ export interface SaveRepositoryConfigBody {
 interface RepositoryScan {
   add(path: string, available: string[], source: RepositorySource, enclosing?: boolean): void
   inspect(path: string, source: RepositorySource): Promise<boolean>
-  scan(target: FsTarget, source: RepositorySource): Promise<void>
+  scan(target: AtelierFsTarget, source: RepositorySource): Promise<void>
   result(): { repositories: DiscoveredRepository[]; truncation: DiscoveryTruncation | null }
 }
 
@@ -127,7 +126,7 @@ interface RepositoryScan {
 const CONFIG_PATH_KEYS = ['scanDirectories', 'repositories'] as const
 
 /** Canonicalize a path through the filesystem capability. */
-async function canonicalPath(ctx: Context, path: string, signal: AbortSignal): Promise<string | undefined> {
+async function canonicalPath(ctx: AtelierHost, path: string, signal: AbortSignal): Promise<string | undefined> {
   const target = await resolveTarget(ctx.fs, path, signal)
   return target === undefined ? undefined : ctx.fs.processPath(target)
 }
@@ -151,7 +150,7 @@ function backendPreferences(
 }
 
 /** Which registered backend marks this directory as a repository root. */
-export async function markersAt(ctx: Context, directory: string, signal: AbortSignal): Promise<string[]> {
+export async function markersAt(ctx: AtelierHost, directory: string, signal: AbortSignal): Promise<string[]> {
   const available: string[] = []
   for (const marker of VCS_MARKERS) {
     try {
@@ -174,7 +173,7 @@ function effectiveBackend(available: readonly string[], preferred: string | unde
 
 /** The nearest enclosing repository root, walking up from the working directory. */
 async function enclosingRepository(
-  ctx: Context,
+  ctx: AtelierHost,
   canonicalCwd: string,
   signal: AbortSignal,
   prefer: (path: string) => string | undefined = () => undefined,
@@ -200,7 +199,7 @@ async function enclosingRepository(
  * child directories. Returns `null` when the directory is outside any
  * repository or cannot be resolved.
  */
-export async function findEnclosingRepository(ctx: Context, cwd: string, signal: AbortSignal): Promise<EnclosingRepository | null> {
+export async function findEnclosingRepository(ctx: AtelierHost, cwd: string, signal: AbortSignal): Promise<EnclosingRepository | null> {
   const cwdTarget = await resolveTarget(ctx.fs, cwd, signal)
   if (cwdTarget === undefined) return null
   const canonicalCwd = ctx.fs.processPath(cwdTarget)
@@ -210,7 +209,7 @@ export async function findEnclosingRepository(ctx: Context, cwd: string, signal:
 }
 
 /** Resolve one absolute path, reporting an absent target as undefined. */
-async function resolveTarget(fs: FileSystem, path: string, signal: AbortSignal): Promise<FsTarget | undefined> {
+async function resolveTarget(fs: AtelierFileSystem, path: string, signal: AbortSignal): Promise<AtelierFsTarget | undefined> {
   try {
     return await fs.resolve(path, { signal })
   } catch (error) {
@@ -220,14 +219,14 @@ async function resolveTarget(fs: FileSystem, path: string, signal: AbortSignal):
 }
 
 /** Resolve the session working directory, failing when it is unavailable. */
-async function requireCwdTarget(fs: FileSystem, cwd: string, signal: AbortSignal): Promise<FsTarget> {
+async function requireCwdTarget(fs: AtelierFileSystem, cwd: string, signal: AbortSignal): Promise<AtelierFsTarget> {
   const target = await resolveTarget(fs, cwd, signal)
   if (target === undefined) throw new VcsError('no-cwd', 'The session working directory is not available.')
   return target
 }
 
 /** Resolve one configured directory, requiring a contained live directory. */
-async function resolveDirectory(fs: FileSystem, cwd: FsTarget, path: string, signal: AbortSignal): Promise<FsTarget | undefined> {
+async function resolveDirectory(fs: AtelierFileSystem, cwd: AtelierFsTarget, path: string, signal: AbortSignal): Promise<AtelierFsTarget | undefined> {
   const target = await resolveTarget(fs, join(fs.processPath(cwd), path), signal)
   if (target === undefined || !fs.contains(cwd, target)) return undefined
   try {
@@ -245,7 +244,7 @@ function directChild(parent: string, path: string): boolean {
 }
 
 /** Enumerate the child directories of one scanned directory. */
-async function* childDirectories(fs: FileSystem, parent: FsTarget, signal: AbortSignal): AsyncGenerator<string> {
+async function* childDirectories(fs: AtelierFileSystem, parent: AtelierFsTarget, signal: AbortSignal): AsyncGenerator<string> {
   let entries
   try {
     entries = await fs.listDir(parent, signal)
@@ -262,7 +261,7 @@ async function* childDirectories(fs: FileSystem, parent: FsTarget, signal: Abort
 
 /** Count marker checks across all scan directories and bound the visible list. */
 function collectRepositories(
-  ctx: Context,
+  ctx: AtelierHost,
   signal: AbortSignal,
   prefer: (path: string) => string | undefined,
   limit: RepositoryLimit,
@@ -300,7 +299,7 @@ function collectRepositories(
     return true
   }
 
-  async function scan(target: FsTarget, source: RepositorySource) {
+  async function scan(target: AtelierFsTarget, source: RepositorySource) {
     for await (const path of childDirectories(ctx.fs, target, signal)) {
       if (!await inspect(path, source)) break
     }
@@ -310,7 +309,7 @@ function collectRepositories(
 }
 
 /** Enumerate candidates for the picker. */
-export async function discoverRepositories(ctx: Context, cwd: string, signal: AbortSignal): Promise<RepositoryListing> {
+export async function discoverRepositories(ctx: AtelierHost, cwd: string, signal: AbortSignal): Promise<RepositoryListing> {
   const fs = ctx.fs
   const cwdTarget = await requireCwdTarget(fs, cwd, signal)
   const canonicalCwd = fs.processPath(cwdTarget)
@@ -338,7 +337,7 @@ export async function discoverRepositories(ctx: Context, cwd: string, signal: Ab
 
 /** Check repository eligibility without listing candidates or trusting the browser. */
 export async function resolveSessionRepository(
-  ctx: Context,
+  ctx: AtelierHost,
   cwd: string,
   query: string,
   signal: AbortSignal,
@@ -364,8 +363,8 @@ export async function resolveSessionRepository(
 
 /** Whether a repository sits directly under or at one configured discovery path. */
 async function matchesConfiguredPath(
-  fs: FileSystem,
-  cwdTarget: FsTarget,
+  fs: AtelierFileSystem,
+  cwdTarget: AtelierFsTarget,
   path: string,
   rules: DiscoveryRules,
   signal: AbortSignal,
@@ -383,8 +382,8 @@ async function matchesConfiguredPath(
 
 /** Describe one discovery configuration with each entry's current availability. */
 async function describeConfig(
-  ctx: Context,
-  cwdTarget: FsTarget,
+  ctx: AtelierHost,
+  cwdTarget: AtelierFsTarget,
   { rules, revision, error }: DiscoveryConfig,
   signal: AbortSignal,
 ): Promise<RepositoryConfigDescription> {
@@ -417,7 +416,7 @@ async function describeConfig(
 }
 
 /** Read the discovery configuration for the panel's editor. */
-export async function repositoryConfig(ctx: Context, cwd: string, signal: AbortSignal): Promise<RepositoryConfigDescription> {
+export async function repositoryConfig(ctx: AtelierHost, cwd: string, signal: AbortSignal): Promise<RepositoryConfigDescription> {
   const target = await requireCwdTarget(ctx.fs, cwd, signal)
   return describeConfig(ctx, target, await loadDiscoveryConfig(ctx.fs, target, signal), signal)
 }
@@ -429,7 +428,7 @@ function unavailablePath(): VcsError {
 
 /** Preview what one configured directory or repository would add. */
 export async function previewRepositoryConfig(
-  ctx: Context,
+  ctx: AtelierHost,
   cwd: string,
   kind: string | null,
   path: string | null,
@@ -460,7 +459,7 @@ export async function previewRepositoryConfig(
 
 /** Save the discovery configuration the panel edited. */
 export async function saveRepositoryConfig(
-  ctx: Context,
+  ctx: AtelierHost,
   cwd: string,
   sessionId: string | null,
   { revision, scanDirectories, repositories, repositoryLimit, backends }: SaveRepositoryConfigBody,

@@ -7,7 +7,7 @@
  * that knows the field names.
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 
 import { CommandRunner } from './command.js'
 import { isBinaryDiff } from './diff.js'
@@ -152,7 +152,7 @@ export const JJ_SNAPSHOT_TEMPLATE = 'commit_id'
  * writes the working-copy commit.
  */
 export class JujutsuRunner extends CommandRunner {
-  constructor(ctx: Context) {
+  constructor(ctx: AtelierHost) {
     super(ctx, {
       command: 'jj',
       args: ['--color=never', '--no-pager'],

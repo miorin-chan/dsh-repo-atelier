@@ -1,6 +1,6 @@
 /** Attribute recorded turn changes to the graphs that this session can open. */
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 import { isPathWithin } from './paths.js'
 import { markersAt } from './repositories.js'
 
@@ -22,7 +22,7 @@ const MAX_FILES = 500
 const MAX_DEPTH = 64
 
 export async function recommendTurnRepositories(
-  ctx: Context, cwd: string, files: readonly { path?: string }[], repositories: readonly GraphRepository[], signal: AbortSignal,
+  ctx: AtelierHost, cwd: string, files: readonly { path?: string }[], repositories: readonly GraphRepository[], signal: AbortSignal,
 ): Promise<TurnRepository[]> {
   const roots = new Map<string, GraphRepository>()
   for (const repo of repositories) {

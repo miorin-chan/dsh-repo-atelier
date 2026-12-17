@@ -4,7 +4,7 @@ import { lstat, mkdtemp, open, realpath, rename, rmdir, unlink } from 'node:fs/p
 import type { FileHandle } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 import type { GitRunner } from './git.js'
 import { abortError, errorCode, VcsError } from './errors.js'
 import { isFullSha, sameRepoPath } from './paths.js'
@@ -126,7 +126,7 @@ async function readBacklink(pointer: FileHandle, info: BigIntStats): Promise<str
  * outside a checkout or a registered linked worktree.
  */
 async function indexLocation(
-  ctx: Context,
+  ctx: AtelierHost,
   git: GitRunner,
   root: string,
   signal: AbortSignal,
@@ -262,7 +262,7 @@ function hasConflicts(entries: Map<string, IndexEntry>): boolean {
  * authorize publication.
  */
 export async function historyState(
-  ctx: Context,
+  ctx: AtelierHost,
   git: GitRunner,
   root: string,
   signal: AbortSignal,
@@ -347,7 +347,7 @@ async function removeIfPresent(
  * and publication.
  */
 export async function withIndexTransaction<T>(
-  ctx: Context,
+  ctx: AtelierHost,
   git: GitRunner,
   root: string,
   signal: AbortSignal,
@@ -428,7 +428,7 @@ export async function withIndexTransaction<T>(
       try {
         await action()
       } catch {
-        try { ctx.logger?.warn?.(`dsh-vcs-panel: could not clean up ${description}`) } catch {}
+        try { ctx.logger?.warn?.(`could not clean up ${description}`) } catch {}
       }
     }
     const currentLock = lock

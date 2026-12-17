@@ -7,8 +7,7 @@
  * every command has a deadline and a bound on captured stdout.
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-import type { SubprocessHandle, SubprocessOutcome } from '@deepseek-ai/dsh-subprocess'
+import type { AtelierHost, AtelierSubprocessHandle } from './host.js'
 
 import { abortError, outputTooLarge, timeoutError, VcsError } from './errors.js'
 
@@ -75,9 +74,9 @@ export class CommandRunner {
   #env: NodeJS.ProcessEnv
 
   /** The Host context this runner starts commands through. */
-  declare readonly ctx: Context
+  declare readonly ctx: AtelierHost
 
-  constructor(ctx: Context, { command, args = [], env = {} }: CommandOptions) {
+  constructor(ctx: AtelierHost, { command, args = [], env = {} }: CommandOptions) {
     this.ctx = ctx
     this.#command = command
     this.#prefixArgs = args
@@ -122,7 +121,7 @@ export class CommandRunner {
       ? deadline
       : AbortSignal.any([options.signal, deadline])
 
-    let handle: SubprocessHandle
+    let handle: AtelierSubprocessHandle
     try {
       handle = this.ctx.subprocess.spawn({
         argv: [executable, ...this.#prefixArgs, ...args],
@@ -149,7 +148,7 @@ export class CommandRunner {
       throw new VcsError('internal', `The ${this.#command} command could not be started.`)
     }
 
-    let outcome: SubprocessOutcome
+    let outcome: Awaited<AtelierSubprocessHandle['done']>
     try {
       outcome = await handle.done
     } catch {

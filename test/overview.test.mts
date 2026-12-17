@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { join, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 
-import { createHandlers } from '../index.js'
+import { createHandlers } from './.helpers/dsh-host.mts'
 import {
   countStatusEntries, parseGitVersion, parseRefRecords, parseTrack, UNLISTED_REPOSITORY_MAX, unpublishedCounts, versionAtLeast,
 } from '../lib/overview.js'

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 import type { GitRunner } from './git.js'
 import { withIndexTransaction, historyState, sameHead, stageHistoryError } from './index-transaction.js'
 import type {
@@ -204,14 +204,14 @@ async function restoreEntries(
 
 /** In-memory history for the lifetime of one Git backend. A record stores only changed entries. */
 export class StageHistory {
-  readonly ctx: Context
+  readonly ctx: AtelierHost
   readonly git: GitRunner
   #trees = new Map<string, TreeHistory>()
   #bytes = 0
   #sequence = 0
   #replaying = new Set<string>()
 
-  constructor(ctx: Context, git: GitRunner) {
+  constructor(ctx: AtelierHost, git: GitRunner) {
     this.ctx = ctx
     this.git = git
   }

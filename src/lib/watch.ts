@@ -1,7 +1,6 @@
 import { resolve } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
-import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import type { AtelierActivityEvent, AtelierHost, AtelierTurnSummary } from './host.js'
 
 import { canonicalDirectory } from './contain.js'
 import { errorMessage, VcsError } from './errors.js'
@@ -9,8 +8,6 @@ import { isPathWithin, sameRepoPath } from './paths.js'
 import { resolveSessionRepository } from './repositories.js'
 import type { ReadFlight } from './read-flight.js'
 import { createReadFlight } from './read-flight.js'
-import type { WorkspaceChangeSummary } from './turns.js'
-import { isTurnNumber, MUTATION_TOOLS, workspaceChangesService } from './turns.js'
 import type { VcsStatus } from './vcs/index.js'
 import type { FileWatches } from './watch-files.js'
 import { createFileWatches } from './watch-files.js'
@@ -22,7 +19,6 @@ const TURN_MAX = 16
 const ACTIVITY = 'activity'
 const MUTATION_MAX = 128
 const COALESCE_MS = 100
-const SESSION_EVENTS = new Set(['tool/call', 'tool/result', 'workspace/changes', 'turn/end'])
 const encoder = new TextEncoder()
 
 /** One authenticated panel watching its session's repositories. */
@@ -69,34 +65,18 @@ interface TurnObservation {
   activitySent?: boolean
   unknown: boolean
   seq?: number
-  summary?: WorkspaceChangeSummary | null
+  summary?: AtelierTurnSummary | null
 }
 
-/** What one live Session has queued for the refresh hub. */
+/** What one live scope has queued for the refresh hub. */
 interface SessionState {
-  session: Session
+  scope: string
   turns: Map<number, TurnObservation>
   controller: AbortController
   signal: AbortSignal
   timer: ReturnType<typeof setTimeout> | undefined
   running: boolean
   queued?: boolean
-}
-
-/** The session events this hub reads. `workspace/changes` is appended by the
- * Host service this plugin observes but is declared outside the session
- * package's published event map. Internal shape, verified against DSH
- * 0.2.2-rc.5. */
-interface ObservedEvent {
-  type?: string
-  seq?: number
-  data?: {
-    turn?: number
-    name?: string
-    callId?: string
-    arguments?: string
-    message?: { isError?: boolean, source?: { callId?: string } }
-  }
 }
 
 /** One client opening the refresh stream. */
@@ -125,7 +105,7 @@ export interface WatchHub {
   readonly signal: AbortSignal
   /** Open one authenticated invalidation stream. */
   open(options: WatchOpenOptions): Promise<Response>
-  /** Subscribe to Session lifecycle events. */
+  /** Subscribe to the host's activity signals. */
   attach(): () => void
   /** Account for one write in flight and return its finisher. */
   beginWrite(repo: WatchedRepository, signal: AbortSignal, shared?: boolean): Promise<WriteFinish>
@@ -148,26 +128,14 @@ export function watchClientId(value: unknown): string | undefined {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/u.test(value) ? value : undefined
 }
 
-/** The absolute path one tool call named, from its raw arguments. */
-function callPath(raw: unknown, cwd: string): string | null {
-  if (typeof raw !== 'string' || raw.length > 131_072) return null
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    const path = typeof parsed === 'object' && parsed !== null && 'path' in parsed ? parsed.path : undefined
-    return typeof path === 'string' && path !== '' && !path.includes('\0') ? resolve(cwd, path) : null
-  } catch {
-    return null
-  }
-}
-
 /** One Server-Sent Events frame. */
 function sse(event: string, body: unknown): Uint8Array {
   return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(body)}\n\n`)
 }
 
-/** Bridge filesystem and Session changes to authenticated, bounded invalidation streams. */
+/** Bridge filesystem and activity changes to authenticated, bounded invalidation streams. */
 export function createWatchHub(
-  ctx: Context,
+  ctx: AtelierHost,
   { signal, files = createFileWatches() }: WatchHubOptions = {},
 ): WatchHub {
   const streams = new Set<WatchStream>()
@@ -226,12 +194,12 @@ export function createWatchHub(
     }
   }
 
-  function sessionState(session: Session): SessionState {
-    let state = sessions.get(session.id)
+  function sessionState(scope: string): SessionState {
+    let state = sessions.get(scope)
     if (state === undefined) {
       const controller = new AbortController()
-      state = { session, turns: new Map(), controller, signal: AbortSignal.any([controller.signal, lifetime.signal]), timer: undefined, running: false }
-      sessions.set(session.id, state)
+      state = { scope, turns: new Map(), controller, signal: AbortSignal.any([controller.signal, lifetime.signal]), timer: undefined, running: false }
+      sessions.set(scope, state)
     }
     return state
   }
@@ -251,8 +219,7 @@ export function createWatchHub(
     if (!turn.workspaceChanged || turn.seq === undefined) return
     // The installed recorder publishes the event before inserting its summary.
     // Look it up at flush time, after append and storage have both completed.
-    const workspace = workspaceChangesService(ctx)
-    turn.summary = workspace?.summary?.(state.session.id, turn.seq)
+    turn.summary = ctx.turns?.summary?.(state.scope, turn.seq)
   }
 
   async function canSnapshot(stream: WatchStream, root: string, signal: AbortSignal): Promise<boolean> {
@@ -269,7 +236,7 @@ export function createWatchHub(
   }
 
   async function flushTurns(state: SessionState): Promise<void> {
-    const currentStreams = [...streams].filter(stream => stream.sessionId === state.session.id)
+    const currentStreams = [...streams].filter(stream => stream.sessionId === state.scope)
     for (const turn of state.turns.values()) {
       if (!turn.workspaceChanged && !turn.unknown && turn.paths.size === 0) continue
       loadSummary(state, turn)
@@ -289,7 +256,7 @@ export function createWatchHub(
             turn.snapshots.add(root)
             await streamRepo.backend.snapshot?.(root, state.signal)
           } catch (error) {
-            if (!state.signal.aborted) ctx.logger?.warn?.(`dsh-vcs-panel: changed-turn snapshot: ${errorMessage(error)}`)
+            if (!state.signal.aborted) ctx.logger?.warn?.(`changed-turn snapshot: ${errorMessage(error)}`)
           }
           if (state.signal.aborted) return
           for (const target of streams) {
@@ -312,7 +279,7 @@ export function createWatchHub(
   }
 
   function scheduleTurns(state: SessionState | undefined): void {
-    if (state === undefined || state.signal.aborted || ![...streams].some(stream => stream.sessionId === state.session.id && stream.repo !== null)) return
+    if (state === undefined || state.signal.aborted || ![...streams].some(stream => stream.sessionId === state.scope && stream.repo !== null)) return
     if (state.running) {
       state.queued = true
       return
@@ -334,80 +301,76 @@ export function createWatchHub(
     state.timer.unref?.()
   }
 
-  function observe(session: Session, event: SessionEvent): void {
-    // The Host appends `workspace/changes` beside the typed session events; the
-    // observed shape above states the fields this hub reads.
-    const { type, data, seq } = event as unknown as ObservedEvent
-    const turnNumber = data?.turn
-    if (!SESSION_EVENTS.has(type ?? '') || typeof session?.id !== 'string' || typeof session.header?.cwd !== 'string'
-      || !isTurnNumber(turnNumber) || lifetime.signal.aborted) return
-    if (type === 'tool/call' && (!MUTATION_TOOLS.has(data?.name ?? '') || data?.callId === undefined)) return
-    if (type === 'tool/result' && !sessions.has(session.id)) return
+  function observe(event: Exclude<AtelierActivityEvent, { kind: 'scope-disposed' }>): void {
+    const { scope, turn: turnNumber } = event
+    if (lifetime.signal.aborted) return
+    if (event.kind === 'mutation-result' && !sessions.has(scope)) return
 
-    const state = sessionState(session)
+    const state = sessionState(scope)
     let turn = state.turns.get(turnNumber)
     if (turn === undefined) {
-      if (type === 'tool/result') return
+      if (event.kind === 'mutation-result') return
       turn = { calls: new Map(), paths: new Set(), snapshots: new Set(), ended: false, workspaceChanged: false, unknown: false }
       state.turns.set(turnNumber, turn)
       const oldest = state.turns.keys().next().value
       if (state.turns.size > TURN_MAX && oldest !== undefined) state.turns.delete(oldest)
     }
 
-    if (type === 'tool/call') {
-      if (turn.calls.size < MUTATION_MAX) turn.calls.set(String(data?.callId), callPath(data?.arguments, session.header.cwd))
+    if (event.kind === 'mutation-call') {
+      if (turn.calls.size < MUTATION_MAX) turn.calls.set(event.call, event.path)
       return
     }
-    if (type === 'tool/result') {
-      const id = data?.message?.source?.callId
-      if (id === undefined || !turn.calls.has(String(id))) return
-      const path = turn.calls.get(String(id))
-      turn.calls.delete(String(id))
-      if (data?.message?.isError === true) return
+    if (event.kind === 'mutation-result') {
+      const id = event.call
+      if (id === undefined || !turn.calls.has(id)) return
+      const path = turn.calls.get(id)
+      turn.calls.delete(id)
+      if (event.failed) return
       if (path === null || path === undefined || turn.paths.size >= MUTATION_MAX) turn.unknown = true
       else turn.paths.add(path)
-    } else if (type === 'workspace/changes') {
+    } else if (event.kind === 'workspace-changed') {
       turn.workspaceChanged = true
       turn.workspaceSent = false
-      turn.seq = seq
+      turn.seq = event.seq
     } else {
       turn.ended = true
       turn.calls.clear()
     }
 
-    if (type !== 'turn/end') {
+    if (event.kind !== 'turn-end') {
       for (const stream of streams) {
-        if (stream.sessionId !== session.id) continue
+        if (stream.sessionId !== scope) continue
         const streamRepo = stream.repo
         if (streamRepo === null) stream.invalidate([REPOSITORIES])
-        else if (type === 'tool/result' && streamRepo.vcs === 'git' && stream.roots.some(root => relevant(turn, stream, root))) {
+        else if (event.kind === 'mutation-result' && streamRepo.vcs === 'git' && stream.roots.some(root => relevant(turn, stream, root))) {
           stream.invalidate([WORKING])
         }
       }
     }
-    if (turn.ended || type === 'workspace/changes') scheduleTurns(state)
+    if (turn.ended || event.kind === 'workspace-changed') scheduleTurns(state)
   }
 
-  function forget(session: Session): void {
-    const state = sessions.get(session.id)
+  function forget(scope: string): void {
+    const state = sessions.get(scope)
     if (state !== undefined) {
       state.controller.abort()
       if (state.timer !== undefined) clearTimeout(state.timer)
-      sessions.delete(session.id)
+      sessions.delete(scope)
     }
     for (const stream of streams) {
-      if (stream.sessionId === session.id) stream.close()
+      if (stream.sessionId === scope) stream.close()
     }
   }
 
   function attach(): () => void {
-    const offEvent = ctx.on?.('session/event', observe)
-    const offSession = ctx.on?.('session/disposed', forget)
+    const off = ctx.activity?.subscribe(event => {
+      if (event.kind === 'scope-disposed') forget(event.scope)
+      else observe(event)
+    })
     return () => {
-      offEvent?.()
-      offSession?.()
+      off?.()
       lifetime.abort()
-      for (const state of [...sessions.values()]) forget(state.session)
+      for (const state of [...sessions.values()]) forget(state.scope)
     }
   }
 

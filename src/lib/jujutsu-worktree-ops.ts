@@ -1,6 +1,6 @@
 import { basename, join } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 
 import { badRequest, outputTooLarge, VcsError } from './errors.js'
 import { GitRunner } from './git.js'
@@ -30,7 +30,7 @@ export async function supportsJjWorkspaceRemove(runner: JujutsuRunner, cwd: stri
 }
 
 export async function createJjWorkspace(
-  ctx: Context, runner: JujutsuRunner, root: string, common: string, request: WorktreeCreate, signal: AbortSignal, recheck: RecheckTarget, changed: WorktreeChange,
+  ctx: AtelierHost, runner: JujutsuRunner, root: string, common: string, request: WorktreeCreate, signal: AbortSignal, recheck: RecheckTarget, changed: WorktreeChange,
 ): Promise<void> {
   if (request.mode !== undefined) throw badRequest('Jujutsu workspaces take a parent revision instead of a Git checkout mode.')
   const { path, revision, name = basename(path) } = request
@@ -69,7 +69,7 @@ export async function createJjWorkspace(
 
 /** Native forget and remove both unlink the Git worktree when colocated. */
 async function checkColocatedWorkspace(
-  ctx: Context, runner: JujutsuRunner, common: string, tree: Worktree, signal: AbortSignal,
+  ctx: AtelierHost, runner: JujutsuRunner, common: string, tree: Worktree, signal: AbortSignal,
 ): Promise<string | null> {
   const marker = await ctx.fs.lstat(join(tree.path, '.git'), undefined, signal)
   if (marker === undefined) return null
@@ -108,7 +108,7 @@ async function checkColocatedWorkspace(
   return gitDir
 }
 
-async function requireSnapshottedFiles(ctx: Context, runner: JujutsuRunner, cwd: string, colocated: boolean, signal: AbortSignal): Promise<void> {
+async function requireSnapshottedFiles(ctx: AtelierHost, runner: JujutsuRunner, cwd: string, colocated: boolean, signal: AbortSignal): Promise<void> {
   const readOnly = ['--ignore-working-copy', '--at-op=@']
   const options = { cwd, signal }
   const [files, sparse] = await Promise.all([
@@ -129,7 +129,7 @@ async function requireSnapshottedFiles(ctx: Context, runner: JujutsuRunner, cwd:
 }
 
 export async function deleteJjWorkspace(
-  ctx: Context, runner: JujutsuRunner, root: string, common: string, tree: Worktree, action: 'remove' | 'forget',
+  ctx: AtelierHost, runner: JujutsuRunner, root: string, common: string, tree: Worktree, action: 'remove' | 'forget',
   signal: AbortSignal, recheck: RecheckTarget, changed: WorktreeChange,
 ): Promise<void> {
   const [jjDirectory, repoLink] = await Promise.all([

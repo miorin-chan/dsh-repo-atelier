@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathS
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-import { createHandlers } from '../index.js'
+import { createHandlers } from './.helpers/dsh-host.mts'
 import { createFakeFs, createFakeSubprocess, GIT_TEST_ENV } from './.helpers/host-harness.mts'
 
 const env = { ...process.env, ...GIT_TEST_ENV }

@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
-import type { FileSystem, FsInfo, FsTarget, FsVersion, FsWriteIntent } from '@deepseek-ai/dsh-fs'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { AtelierFileSystem, AtelierFsInfo, AtelierFsTarget, AtelierFsVersion, AtelierFsWriteIntent } from './host.js'
 
 import { parseRepositoryLimit, REPOSITORY_CONFIG_PATH_MAX, REPOSITORY_LIMIT_DEFAULT } from './repository-config-limits.js'
 import type { RepositoryLimit } from './repository-config-limits.js'
@@ -31,7 +30,7 @@ export interface BackendPreference {
 export interface DiscoveryConfig {
   rules: DiscoveryRules
   revision: string
-  version?: FsVersion
+  version?: AtelierFsVersion
   error?: string
 }
 
@@ -114,7 +113,7 @@ export function readDiscoveryRules(value: unknown): DiscoveryRules {
 }
 
 /** Resolve the configuration file's target, refusing links and escapes. */
-async function configTarget(fs: FileSystem, cwd: FsTarget, signal?: AbortSignal): Promise<FsTarget> {
+async function configTarget(fs: AtelierFileSystem, cwd: AtelierFsTarget, signal?: AbortSignal): Promise<AtelierFsTarget> {
   const directory = join(fs.processPath(cwd), '.dsh')
   const path = join(directory, 'vcs-panel.json')
   const info = await fs.lstat(directory, {}, signal)
@@ -132,12 +131,12 @@ async function configTarget(fs: FileSystem, cwd: FsTarget, signal?: AbortSignal)
 
 /** Read the discovery configuration for one session working directory. */
 export async function loadDiscoveryConfig(
-  fs: FileSystem,
-  cwd: FsTarget,
+  fs: AtelierFileSystem,
+  cwd: AtelierFsTarget,
   signal?: AbortSignal,
 ): Promise<DiscoveryConfig> {
   let bytes: Uint8Array
-  let info: FsInfo | undefined
+  let info: AtelierFsInfo | undefined
   try {
     const target = await configTarget(fs, cwd, signal)
     info = await fs.stat(target, signal)
@@ -163,8 +162,8 @@ export async function loadDiscoveryConfig(
 
 /** Write the discovery configuration, guarded by the revision the caller read. */
 export async function writeDiscoveryConfig(
-  fs: FileSystem,
-  cwd: FsTarget,
+  fs: AtelierFileSystem,
+  cwd: AtelierFsTarget,
   current: DiscoveryConfig,
   rules: DiscoveryRules,
   sessionId: string | null,
@@ -180,12 +179,12 @@ export async function writeDiscoveryConfig(
     throw new VcsError(CONFIG_INVALID, 'The repository configuration exceeds the size limit.')
   }
   const target = await configTarget(fs, cwd, signal)
-  const expected: FsWriteIntent = current.version === undefined
+  const expected: AtelierFsWriteIntent = current.version === undefined
     ? { kind: 'createIfAbsent' }
     : { kind: 'replaceIfVersion', version: current.version }
   try {
     await fs.writeText(target, text, expected, signal, {
-      mode: 'workspace-write', workspaceRoot: fs.processPath(cwd), sessionId: sessionId === null ? undefined : sessionId as SessionId,
+      mode: 'workspace-write', workspaceRoot: fs.processPath(cwd), scope: sessionId === null ? undefined : sessionId,
     })
   } catch (error) {
     if (signal?.aborted || isAbortError(error)) throw error

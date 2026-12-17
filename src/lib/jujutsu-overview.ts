@@ -2,7 +2,7 @@
 
 import { isAbsolute, join } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 
 import { canonicalDirectory } from './contain.js'
 import { VcsError } from './errors.js'
@@ -176,7 +176,7 @@ function countDots(stdout: string): number {
 }
 
 async function readWorkspaces(
-  ctx: Context, runner: JujutsuRunner, root: string, operation: string, signal: AbortSignal, read: Read,
+  ctx: AtelierHost, runner: JujutsuRunner, root: string, operation: string, signal: AbortSignal, read: Read,
 ): Promise<{ workspaces: Worktree[], commits: WorkspaceCommit[], truncated: boolean }> {
   const workspaces: Worktree[] = []
   let truncated = false
@@ -199,7 +199,7 @@ async function readWorkspaces(
 
 /** Only a Git directory actually shared with a workspace contributes FETCH_HEAD. */
 async function readColocatedFetch(
-  ctx: Context, workspaces: readonly Worktree[], read: Read, signal: AbortSignal,
+  ctx: AtelierHost, workspaces: readonly Worktree[], read: Read, signal: AbortSignal,
 ): Promise<number | null> {
   let gitDir: string | null = null
   for (const { path } of workspaces) {
@@ -222,7 +222,7 @@ async function readColocatedFetch(
 }
 
 export interface JjOverviewOptions {
-  ctx: Context
+  ctx: AtelierHost
   runner: JujutsuRunner
   root: string
   registered: boolean

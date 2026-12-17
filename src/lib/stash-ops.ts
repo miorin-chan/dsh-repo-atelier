@@ -6,7 +6,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 
 import type { RunOptions } from './command.js'
 import { outputTooLarge, StashWriteError, VcsError } from './errors.js'
@@ -52,7 +52,7 @@ async function unmergedPaths(git: GitRunner, options: RunOptions): Promise<strin
   return paths.map(line => line.slice(line.indexOf('\t') + 1))
 }
 
-async function operationState(ctx: Context, git: GitRunner, { cwd: root, signal }: RunOptions & { signal: AbortSignal }) {
+async function operationState(ctx: AtelierHost, git: GitRunner, { cwd: root, signal }: RunOptions & { signal: AbortSignal }) {
   const dir = await gitDirectory(ctx, git, root, signal)
   if (dir === null) throw checkFailed()
   const [operation, unmerged] = await Promise.all([
@@ -62,7 +62,7 @@ async function operationState(ctx: Context, git: GitRunner, { cwd: root, signal 
 }
 
 /** Find the path itself or its first non-directory ancestor without following symlinks. */
-async function worktreeObstacle(ctx: Context, path: string, root: string, signal: AbortSignal) {
+async function worktreeObstacle(ctx: AtelierHost, path: string, root: string, signal: AbortSignal) {
   const parts = path.split('/')
   if (isAbsolute(path) || path.includes('\ufffd') || parts.some(part =>
     part === '' || part === '.' || part === '..' || (process.platform === 'win32' && /[\\:]/u.test(part)))) {
@@ -84,7 +84,7 @@ async function worktreeObstacle(ctx: Context, path: string, root: string, signal
  * just the U tree. Tracked file/directory replacements remain legal.
  */
 async function incomingObstructions(
-  ctx: Context, git: GitRunner, from: string, to: string, options: RunOptions & { signal: AbortSignal },
+  ctx: AtelierHost, git: GitRunner, from: string, to: string, options: RunOptions & { signal: AbortSignal },
 ): Promise<string[]> {
   if (from === to) return []
   const added = await changedPaths(git, ['--diff-filter=A', from, to], options)
@@ -120,7 +120,7 @@ async function withIndexCopy<T>(dir: string, signal: AbortSignal, run: (env: Nod
 
 /** Shared by the preview and by writes after they enter the repository lock. */
 export async function checkStash(
-  ctx: Context, git: GitRunner, root: string, stash: StashEntry, mode: StashMode, index: boolean, signal: AbortSignal,
+  ctx: AtelierHost, git: GitRunner, root: string, stash: StashEntry, mode: StashMode, index: boolean, signal: AbortSignal,
 ): Promise<StashCheck> {
   const options = { cwd: root, signal }
   const [head, { dir, operation, unmerged }] = await Promise.all([
@@ -205,7 +205,7 @@ export async function checkStash(
 }
 
 export async function runStashOp(
-  ctx: Context, git: GitRunner, root: string, request: StashRequest, signal: AbortSignal,
+  ctx: AtelierHost, git: GitRunner, root: string, request: StashRequest, signal: AbortSignal,
 ): Promise<StashResult> {
   const options = { cwd: root, signal }
   const run = async (args: string[], failure: string) => {

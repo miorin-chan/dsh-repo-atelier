@@ -13,7 +13,7 @@
 
 import { basename, dirname, join } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 
 import { containPath } from './contain.js'
 import { CONTENT_MAX_BYTES, looksBinary } from './content.js'
@@ -130,7 +130,7 @@ async function mapLimited<T, R>(items: readonly T[], limit: number, work: (item:
 
 /** The children of one working-tree directory, unfiltered; undefined when it is not a directory. */
 async function readDirectory(
-  ctx: Context, root: string, dir: string, signal: AbortSignal,
+  ctx: AtelierHost, root: string, dir: string, signal: AbortSignal,
 ): Promise<{ entries: TreeEntry[], nested: boolean } | undefined> {
   const rel = dir.slice(0, -1)
   const target = await (rel === '' ? ctx.fs.resolve(root, { signal }) : containPath(ctx, root, rel, signal)).catch(() => undefined)
@@ -187,7 +187,7 @@ async function visibleEntries(git: GitRunner, root: string, entries: readonly Tr
 }
 
 /** One directory of a working tree. */
-async function worktreeListing(ctx: Context, git: GitRunner, root: string, dir: string, signal: AbortSignal): Promise<TreeListing> {
+async function worktreeListing(ctx: AtelierHost, git: GitRunner, root: string, dir: string, signal: AbortSignal): Promise<TreeListing> {
   if (isGitMetadataPath(dir)) return { kind: 'missing', path: dir }
   const read = await readDirectory(ctx, root, dir, signal)
   if (read === undefined) return { kind: 'missing', path: dir }
@@ -216,7 +216,7 @@ async function worktreeListing(ctx: Context, git: GitRunner, root: string, dir: 
 }
 
 /** One directory of a commit, a stash, or a working tree. */
-export function gitTree(ctx: Context, git: GitRunner, root: string, target: TreeTarget, signal: AbortSignal): Promise<TreeListing> {
+export function gitTree(ctx: AtelierHost, git: GitRunner, root: string, target: TreeTarget, signal: AbortSignal): Promise<TreeListing> {
   return target.scope === 'worktree'
     ? worktreeListing(ctx, git, root, target.path, signal)
     : revisionListing(git, root, target, signal)
@@ -269,7 +269,7 @@ const REGULAR_MODES: ReadonlySet<string> = new Set(['100644', '100755'])
  * tree is read as the editor sees it, without following a final link.
  */
 async function versionFile(
-  ctx: Context, git: GitRunner, root: string, path: string, version: TreeVersion, signal: AbortSignal,
+  ctx: AtelierHost, git: GitRunner, root: string, path: string, version: TreeVersion, signal: AbortSignal,
 ): Promise<VersionFile | null> {
   if (version.scope === 'worktree') {
     if (isGitMetadataPath(path)) return null
@@ -303,7 +303,7 @@ async function versionFile(
  * written to the object store.
  */
 export async function gitCompare(
-  ctx: Context, git: GitRunner, root: string, path: string, base: TreeVersion, version: TreeVersion, signal: AbortSignal,
+  ctx: AtelierHost, git: GitRunner, root: string, path: string, base: TreeVersion, version: TreeVersion, signal: AbortSignal,
 ): Promise<VersionComparison> {
   const [from, to] = await Promise.all([
     versionFile(ctx, git, root, path, base, signal),

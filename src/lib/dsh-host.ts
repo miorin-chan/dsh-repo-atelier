@@ -1,0 +1,153 @@
+/**
+ * The DSH side of the Repo Atelier host contract.
+ *
+ * DSH sessions become scopes, session events become agent activity, and the
+ * turn tracker plus the `workspaceChanges` service become recorded turns. The
+ * filesystem and subprocess services pass through with their semantics
+ * unchanged.
+ */
+
+import { resolve } from 'node:path'
+
+import type { Context } from '@deepseek-ai/cordis'
+import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+
+import type { AtelierActivityEvent, AtelierFileSystem, AtelierHost, AtelierTurns } from './host.js'
+import type { TurnTracker } from './turns.js'
+import { isTurnNumber, MUTATION_TOOLS, workspaceChangesService } from './turns.js'
+
+/** Prefix of every diagnostic line this plugin writes to the Host log. */
+const LOG_PREFIX = 'dsh-vcs-panel: '
+
+/** Session events that carry agent activity. */
+const ACTIVITY_EVENTS = new Set(['tool/call', 'tool/result', 'workspace/changes', 'turn/end'])
+
+/**
+ * The session event fields read here. `workspace/changes` is appended by the
+ * Host service this plugin observes but is declared outside the session
+ * package's published event map. Internal shape, verified against DSH
+ * 0.2.2-rc.5.
+ */
+interface ObservedEvent {
+  type?: string
+  seq?: number
+  data?: {
+    turn?: number
+    name?: string
+    callId?: string
+    arguments?: string
+    message?: { isError?: boolean, source?: { callId?: string } }
+  }
+}
+
+/** Optional session service inspected on the installed Host. */
+interface OptionalSessionServices {
+  workingDirectory?: { get(session: Session): string }
+}
+
+/** The absolute path one tool call named, from its raw arguments. */
+function callPath(raw: unknown, cwd: string): string | null {
+  if (typeof raw !== 'string' || raw.length > 131_072) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    const path = typeof parsed === 'object' && parsed !== null && 'path' in parsed ? parsed.path : undefined
+    return typeof path === 'string' && path !== '' && !path.includes('\0') ? resolve(cwd, path) : null
+  } catch {
+    return null
+  }
+}
+
+/** The agent activity one session event reports, if any. */
+export function activityOf(session: Session, event: SessionEvent): AtelierActivityEvent | undefined {
+  const { type, data, seq } = event as unknown as ObservedEvent
+  const turn = data?.turn
+  if (!ACTIVITY_EVENTS.has(type ?? '') || typeof session?.id !== 'string' || typeof session.header?.cwd !== 'string'
+    || !isTurnNumber(turn)) return undefined
+  const scope = session.id
+  if (type === 'tool/call') {
+    if (!MUTATION_TOOLS.has(data?.name ?? '') || data?.callId === undefined) return undefined
+    return { kind: 'mutation-call', scope, turn, call: String(data.callId), path: callPath(data.arguments, session.header.cwd) }
+  }
+  if (type === 'tool/result') {
+    const call = data?.message?.source?.callId
+    return { kind: 'mutation-result', scope, turn, call: call === undefined ? undefined : String(call), failed: data?.message?.isError === true }
+  }
+  if (type === 'workspace/changes') return { kind: 'workspace-changed', scope, turn, seq }
+  return { kind: 'turn-end', scope, turn }
+}
+
+/** DSH's filesystem service, with the write policy's scope carried as its session. */
+function dshFileSystem(fs: Context['fs']): AtelierFileSystem {
+  return {
+    resolve: (path, opts) => fs.resolve(path, opts),
+    processPath: target => fs.processPath(target as Parameters<typeof fs.processPath>[0]),
+    ...(typeof fs.processPathFromHostPath === 'function'
+      ? { processPathFromHostPath: (hostPath: string) => fs.processPathFromHostPath(hostPath) }
+      : {}),
+    contains: (parent, child) => fs.contains(parent as Parameters<typeof fs.contains>[0], child as Parameters<typeof fs.contains>[1]),
+    stat: (target, signal) => fs.stat(target as Parameters<typeof fs.stat>[0], signal),
+    lstat: (path, opts, signal) => fs.lstat(path, opts, signal),
+    readBytes: (target, signal, maxBytes) => fs.readBytes(target as Parameters<typeof fs.readBytes>[0], signal, maxBytes),
+    streamText: (target, signal) => fs.streamText(target as Parameters<typeof fs.streamText>[0], signal),
+    listDir: (target, signal) => fs.listDir(target as Parameters<typeof fs.listDir>[0], signal),
+    writeText: (target, content, expected, signal, { mode, workspaceRoot, scope }) => fs.writeText(
+      target as Parameters<typeof fs.writeText>[0],
+      content,
+      expected as Parameters<typeof fs.writeText>[2],
+      signal,
+      { mode, workspaceRoot, sessionId: scope === undefined ? undefined : scope as SessionId },
+    ),
+  }
+}
+
+/** The Repo Atelier host one DSH plugin context provides, before turns are attached. */
+export function createDshHost(ctx: Context): AtelierHost {
+  return {
+    fs: dshFileSystem(ctx.fs),
+    subprocess: ctx.subprocess,
+    scopes: {
+      get(id) {
+        const session = ctx.sessions.get(id as SessionId)
+        if (session === undefined) return undefined
+        const cwd: unknown = session?.header?.cwd
+        return { cwd: typeof cwd === 'string' ? cwd : undefined }
+      },
+      directories() {
+        const host = ctx as Context & OptionalSessionServices
+        const workingDirectory = typeof ctx.get === 'function'
+          ? ctx.get('workingDirectory') as OptionalSessionServices['workingDirectory']
+          : host.workingDirectory
+        return [...new Set(ctx.sessions.list().flatMap(session => [session.header.cwd, workingDirectory?.get(session)]))]
+          .filter(path => path !== undefined)
+      },
+    },
+    ...(typeof ctx.on === 'function'
+      ? {
+          activity: {
+            subscribe(listener: (event: AtelierActivityEvent) => void) {
+              const offEvent = ctx.on('session/event', (session: Session, event: SessionEvent) => {
+                const activity = activityOf(session, event)
+                if (activity !== undefined) listener(activity)
+              })
+              const offSession = ctx.on('session/disposed', (session: Session) => {
+                listener({ kind: 'scope-disposed', scope: session.id })
+              })
+              return () => {
+                offEvent()
+                offSession()
+              }
+            },
+          },
+        }
+      : {}),
+    logger: { warn: message => ctx.logger?.warn?.(`${LOG_PREFIX}${message}`) },
+  }
+}
+
+/** Recorded turns: heads from the plugin's tracker, change summaries from DSH's recorder. */
+export function dshTurns(ctx: Context, tracker?: TurnTracker): AtelierTurns {
+  return {
+    ...(tracker === undefined ? {} : { head: (scope: string, turn: number, signal?: AbortSignal) => tracker.read(scope, turn, signal) }),
+    summary: (scope, seq) => workspaceChangesService(ctx)?.summary(scope, seq),
+  }
+}

@@ -2,7 +2,7 @@
 
 import { isAbsolute, join, resolve } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 
 import { canonicalDirectory } from './contain.js'
 import { abortError, outputTooLarge } from './errors.js'
@@ -41,7 +41,7 @@ export function parseJjWorkspaces(stdout: string): JjWorkspaceRecord[] {
 
 /** Read a UTF-8 pointer file under `baseDir` (up to 16 KiB) and canonicalize its target directory. */
 export async function readJjPointerTarget(
-  ctx: Context,
+  ctx: AtelierHost,
   baseDir: string,
   name: string,
   signal?: AbortSignal,
@@ -63,7 +63,7 @@ export async function readJjPointerTarget(
  * relative to .jj (or an absolute path) in a regular .jj/repo file.
  */
 export async function jjCommonDirAt(
-  ctx: Context,
+  ctx: AtelierHost,
   root: string,
   signal?: AbortSignal,
 ): Promise<string | null> {
@@ -93,7 +93,7 @@ export async function readWorkspaces(
 
 /** Only a live workspace with the same store and registered name can be browsed. */
 export async function* discoverJjWorkspaces(
-  ctx: Context,
+  ctx: AtelierHost,
   runner: JujutsuRunner,
   root: string,
   signal: AbortSignal | undefined,

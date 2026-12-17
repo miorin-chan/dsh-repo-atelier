@@ -12,7 +12,7 @@
  * The routes and the client never branch on an id.
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from '../host.js'
 
 import type { ActivityRepositoryAnswer, ActivityRequest } from '../activity.js'
 import type { ContentTarget, FileContent } from '../content.js'
@@ -325,7 +325,7 @@ export const VCS_MARKERS: readonly { vcs: string, marker: string }[] = Object.fr
 ])
 
 /** Instantiate every backend once for one Host context. */
-export function createBackends(ctx: Context): BackendRegistry {
+export function createBackends(ctx: AtelierHost): BackendRegistry {
   const instances = new Map<string, VcsBackend>([
     ['jujutsu', new JujutsuBackend(ctx)],
     ['git', new GitBackend(ctx)],

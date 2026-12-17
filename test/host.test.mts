@@ -19,7 +19,8 @@ import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/pro
 import { dirname, join, basename } from 'node:path'
 import { tmpdir } from 'node:os'
 
-import { apply, createHandlers, createTurnTracker, normalizeConfig } from '../index.js'
+import { apply, normalizeConfig } from '../index.js'
+import { createHandlers, createTurnTracker } from './.helpers/dsh-host.mts'
 import { OVERVIEW_GRAPH_MAX } from '../lib/overview.js'
 import {
   DIRECTORY_CHECK_MAX, parseDiscoveryTruncation, parseRepositoryLimit, REPOSITORY_LIMIT_DEFAULT,

@@ -12,8 +12,7 @@
 
 import { basename, dirname, join } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
-import type { FsTarget } from '@deepseek-ai/dsh-fs'
+import type { AtelierHost, AtelierFsTarget } from '../host.js'
 
 import type { ActivityRepositoryAnswer, ActivityRequest } from '../activity.js'
 import { TIMEOUT_MS } from '../command.js'
@@ -171,13 +170,13 @@ async function ignoredPaths(
 /** The Git backend. */
 export class GitBackend {
   /** The Host context. */
-  declare readonly ctx: Context
+  declare readonly ctx: AtelierHost
   /** The `git` runner with its fixed safety flags. */
   declare readonly git: GitRunner
   /** In-memory staging history for this backend's lifetime. */
   declare readonly stageHistory: StageHistory
 
-  constructor(ctx: Context) {
+  constructor(ctx: AtelierHost) {
     this.ctx = ctx
     this.git = new GitRunner(ctx)
     this.stageHistory = new StageHistory(ctx, this.git)
@@ -355,7 +354,7 @@ export class GitBackend {
   }
 
   /** Use the new-file diff's LF and UTF-8 rules, including an unterminated last line. */
-  async #untrackedFileLines(repository: FsTarget, path: string, signal: AbortSignal): Promise<number> {
+  async #untrackedFileLines(repository: AtelierFsTarget, path: string, signal: AbortSignal): Promise<number> {
     const fs = this.ctx.fs
     const info = await fs.lstat(path, undefined, signal)
     if (info?.type !== 'file') return 0
@@ -504,7 +503,7 @@ export class GitBackend {
   async untrackedDiff(
     root: string,
     rel: string,
-    target: FsTarget,
+    target: AtelierFsTarget,
     signal: AbortSignal,
     allowStaging: boolean,
     git: IndexTransactionRunner = this.git,

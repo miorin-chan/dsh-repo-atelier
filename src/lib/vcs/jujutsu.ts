@@ -11,7 +11,7 @@
  * workspace. Reads of the implicit `@` can share its in-flight snapshot.
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from '../host.js'
 
 import type { CommandResult, RunOptions } from '../command.js'
 import {
@@ -105,11 +105,11 @@ export class JujutsuBackend {
   #workspaceRemove: boolean | undefined
 
   /** The Host context. */
-  declare readonly ctx: Context
+  declare readonly ctx: AtelierHost
   /** The `jj` runner. */
   declare readonly runner: JujutsuRunner
 
-  constructor(ctx: Context) {
+  constructor(ctx: AtelierHost) {
     this.ctx = ctx
     this.runner = new JujutsuRunner(ctx)
   }

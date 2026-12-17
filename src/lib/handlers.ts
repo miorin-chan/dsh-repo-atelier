@@ -17,8 +17,7 @@
 
 import { basename, dirname, isAbsolute, relative, sep } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { AtelierHost } from './host.js'
 
 import { ACTIVITY_PAGE_MAX, ACTIVITY_PAGE_SIZE, mergeActivity } from './activity.js'
 import type { ActivityFailure, ActivityRepositoryAnswer } from './activity.js'
@@ -53,8 +52,6 @@ import { STAGING_FILES_MAX, STAGING_FILES_SCOPES, STAGING_SCOPES, stagingUnsuppo
 import type { StagedLineAddress, StagingFileRequest, StagingFilesScope, StagingScope } from './staging.js'
 import { stageHistoryError } from './index-transaction.js'
 import { EMPTY_STAGE_HISTORY } from './stage-history.js'
-import type { TurnTracker } from './turns.js'
-import { workspaceChangesService } from './turns.js'
 import { recommendTurnRepositories } from './turn-repositories.js'
 import { createReadFlight } from './read-flight.js'
 import { createWatchHub, watchClientId } from './watch.js'
@@ -123,18 +120,10 @@ export interface VcsRouteHandlers {
   stageHistory: RouteHandler
 }
 
-/** The Host context plus the optional state the Host wires into the routes. */
-export interface HandlersContext extends Context {
-  /** The per-turn head recorder, also passed through the options. */
-  turnTracker?: TurnTracker
-}
-
 /** The shared state the Host hands the routes. */
 export interface CreateHandlersOptions {
   /** Backend instances by VCS id. */
   backends?: BackendRegistry
-  /** The per-turn head recorder. */
-  turnTracker?: TurnTracker
   /** The refresh-signal hub. */
   watchHub?: WatchHub
   /** Plugin lifetime for in-flight writes independently of the browser. */
@@ -282,8 +271,8 @@ function isRefName(value: unknown): value is string {
 }
 
 /** Build the route handlers bound to one host context. */
-export function createHandlers(ctx: HandlersContext, {
-  backends = createBackends(ctx), turnTracker = ctx?.turnTracker, watchHub = createWatchHub(ctx), signal: lifetime,
+export function createHandlers(ctx: AtelierHost, {
+  backends = createBackends(ctx), watchHub = createWatchHub(ctx), signal: lifetime,
 }: CreateHandlersOptions = {}): VcsRouteHandlers {
   /**
    * Resolve the session a request addresses to its working directory.
@@ -293,11 +282,11 @@ export function createHandlers(ctx: HandlersContext, {
   async function requireSession(query: URLSearchParams): Promise<RequestSession> {
     const sessionId = query.get('sessionId')
     if (sessionId === null || sessionId === '') throw badRequest('sessionId is required.')
-    const session = ctx.sessions.get(sessionId as SessionId)
-    if (session === undefined) {
+    const scope = ctx.scopes.get(sessionId)
+    if (scope === undefined) {
       throw new VcsError('no-session', 'This session is no longer available.')
     }
-    const cwd = session?.header?.cwd
+    const cwd = scope.cwd
     if (typeof cwd !== 'string' || cwd === '') {
       throw new VcsError('no-cwd', 'This session has no working directory.')
     }
@@ -1436,8 +1425,8 @@ export function createHandlers(ctx: HandlersContext, {
       throw badRequest('seq must be a non-negative integer.')
     }
 
-    const recordedHead = await turnTracker?.read?.(sessionId, turnNumber, request.signal)
-    const recordedChanges = seq === undefined ? undefined : workspaceChangesService(ctx)?.summary(sessionId, seq)
+    const recordedHead = await ctx.turns?.head?.(sessionId, turnNumber, request.signal)
+    const recordedChanges = seq === undefined ? undefined : ctx.turns?.summary?.(sessionId, seq)
     if (recordedChanges !== undefined && recordedChanges !== null) {
       if (typeof recordedChanges !== 'object') {
         throw new VcsError('internal', 'The turn summary could not be read.')
@@ -1480,7 +1469,7 @@ export function createHandlers(ctx: HandlersContext, {
   /** Write one diagnostic line to the Host log; a broken logger must not replace the answer. */
   function warn(text: string): void {
     try {
-      ctx.logger?.warn?.(`dsh-vcs-panel: ${text}`)
+      ctx.logger?.warn?.(text)
     } catch {
       // The answer still goes out.
     }

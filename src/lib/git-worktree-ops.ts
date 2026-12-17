@@ -1,6 +1,6 @@
 import { basename, join } from 'node:path'
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { AtelierHost } from './host.js'
 
 import { canonicalDirectory } from './contain.js'
 import { badRequest, outputTooLarge, VcsError } from './errors.js'
@@ -25,7 +25,7 @@ export async function gitWorktreeRegistrations(git: GitRunner, cwd: string, sign
 }
 
 export async function createGitWorktree(
-  ctx: Context, git: GitRunner, root: string, common: string, request: WorktreeCreate, signal: AbortSignal, recheck: RecheckTarget, changed: WorktreeChange,
+  ctx: AtelierHost, git: GitRunner, root: string, common: string, request: WorktreeCreate, signal: AbortSignal, recheck: RecheckTarget, changed: WorktreeChange,
 ): Promise<void> {
   const { mode = 'new', path, revision } = request
   if (mode === 'existing' && (request.name === undefined || revision !== undefined)) {
@@ -80,7 +80,7 @@ export async function createGitWorktree(
   }, signal)
 }
 
-export async function requireIdleGitWorktree(ctx: Context, gitDir: string, signal: AbortSignal): Promise<void> {
+export async function requireIdleGitWorktree(ctx: AtelierHost, gitDir: string, signal: AbortSignal): Promise<void> {
   if (await hasGitOperation(ctx, gitDir, signal)) throw new VcsError('worktree-dirty', 'Finish the Git operation in this checkout before continuing.')
 }
 
@@ -99,7 +99,7 @@ export async function durableGitCommit(git: GitRunner, cwd: string, oid: string,
 }
 
 export async function removeGitWorktree(
-  ctx: Context, git: GitRunner, root: string, tree: Worktree,
+  ctx: AtelierHost, git: GitRunner, root: string, tree: Worktree,
   signal: AbortSignal, recheck: RecheckTarget, changed: WorktreeChange,
 ): Promise<void> {
   if (tree.locked) throw new VcsError('worktree-locked', 'Unlock this Git worktree before removing it.')
