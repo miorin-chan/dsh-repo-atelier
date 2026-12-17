@@ -50,7 +50,7 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   聚合每轮最新的 `workspace/changes` 事件序号（`seq`）与成功的文件写入工具结果；
   Conversation 引擎要求 Location 数据键与定义 `kind` 完全同名，因此键固定为 `vcs-changes`。
   `conversation.chat.turnTail` 条目（`order: -10`）仅在该标志为真时经 Repo Atelier 的回合摘要表按
-  `(sessionId, turn, seq)` 读取一次 `/api/vcs.turn`，切回 Chat 直接同步渲染；缺失的轮次回退展示“打开版本管理”；
+  `(sessionId, turn, seq)` 读取一次 `/api/vcs.turn`，切回 Chat 直接同步渲染；缺失的轮次回退展示“打开版本工作台”；
   净改动文件数为 0 的轮次隐藏横幅；连接重置（`connection/reset`）时仅重拉未就绪条目。
   点击横幅通过 `ctx.sidebarRight.openTab('vcs', { params })` 把该会话的候选发给页签。
   面板只消费一次当前导航 revision，先重新发现仓库，再进入单仓库时间线或打开多仓库全景筛选。

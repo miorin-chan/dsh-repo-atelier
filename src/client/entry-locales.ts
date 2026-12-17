@@ -37,16 +37,16 @@ const en: LocaleDict = Object.freeze({
 
 /** Chinese. */
 const zh: LocaleDict = Object.freeze({
-  "turn.openHint": "打开版本管理",
+  "turn.openHint": "打开版本工作台",
   "turn.openGraph": "打开 {name} 的提交图",
   "turn.chooseGraph": "选择本轮改动的仓库提交图",
   "turn.graphPartial": "部分改动文件未能匹配到仓库",
-  "turn.openSummary": "打开版本管理（+{added} −{deleted}）",
-  "shortcut.toggle": "切换版本管理面板",
+  "turn.openSummary": "打开版本工作台（+{added} −{deleted}）",
+  "shortcut.toggle": "切换右侧栏版本工作台",
   "sidebar.guide": "工作改动、diff 与提交历史。",
-  "shortcut.overview": "切换版本管理全景",
-  "shortcut.tile": "切换版本管理平铺",
-  "shortcut.workbench": "切换版本工作台",
+  "shortcut.overview": "切换版本工作台全景",
+  "shortcut.tile": "切换版本工作台平铺",
+  "shortcut.workbench": "切换全局版本工作台",
   "workbench.navLabel": "版本工作台",
   "workbench.menuTitle": "工作区",
   "workbench.menuLabel": "选择工作区",
