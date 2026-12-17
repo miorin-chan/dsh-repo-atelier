@@ -10,12 +10,11 @@
  */
 
 import type { ReactNode } from 'react'
-import type { Translate } from './translate.js'
+import type { Translate, TurnHead, TurnSummary } from '@miorin/repo-atelier/react'
 
-import { formatCount, formatPlural, shortChangeId } from './format.js'
+import { formatCount, formatPlural, shortChangeId } from '@miorin/repo-atelier/react'
 import { turnChangedFiles } from './turn.js'
 import type { TrackedTurn } from './turn.js'
-import type { TurnHead, TurnSummary } from './turn-summary.js'
 
 /** Drawn size and class of the branch glyph. */
 export interface GitBranchIconProps {

@@ -15,12 +15,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 
-import type { AtelierHost } from './host.js'
+import type { AtelierHost, BackendRegistry, VcsHead } from './repo-atelier.js'
 
-import { abortError } from './errors.js'
-import { findEnclosingRepository } from './repositories.js'
-import { createBackends } from './vcs/index.js'
-import type { BackendRegistry, VcsHead } from './vcs/index.js'
+import { abortError, createBackends, findEnclosingRepository } from './repo-atelier.js'
 
 /**
  * One turn's recorded change summary, as the Host's `workspaceChanges` service

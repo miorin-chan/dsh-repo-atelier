@@ -19,26 +19,34 @@ import type { ShortcutCommand, ShortcutCommandId } from '@deepseek-ai/dsh-client
 import type { SidebarRightTabDefinition, UseSidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { SlotComponent, Translate } from '@deepseek-ai/dsh-client-ui-slots'
 
-import { provideAtelierPrimitives } from './primitives.js'
-import type { AtelierPrimitives } from './primitives.js'
-import { atelierStyles } from './stylesheet.jsx'
-import { ATELIER_TOKEN_PREFIX, provideAtelierTokenPrefix } from './theme.js'
-import { DICTIONARIES } from './locales.js'
+import {
+  ATELIER_TOKEN_PREFIX,
+  atelierStyles,
+  createTabTitleStore,
+  createTurnSummaryStore,
+  DICTIONARIES,
+  fallbackTabTitleSnapshot,
+  formatTabTitle,
+  provideAtelierPrimitives,
+  provideAtelierTokenPrefix,
+  RepoAtelier,
+  sendPanelCommand,
+  ViewErrorBoundary,
+} from '@miorin/repo-atelier/react'
+import type {
+  AtelierPrimitives,
+  PanelCommand,
+  PanelPresentation,
+  TabTitleSnapshot,
+  TurnGraphTarget,
+} from '@miorin/repo-atelier/react'
+import { ENTRY_DICTIONARIES } from './entry-locales.js'
 import { OVERVIEW_SHORTCUT_ID, SHORTCUT_DEFAULTS, SHORTCUT_ID, TILE_SHORTCUT_ID, mainSessionId } from './shortcuts.js'
 import type { SessionListSnapshot } from './shortcuts.js'
 import { createTurnChangesDefinition, turnChangedFiles, turnChanges } from './turn.js'
 import type { TrackedTurn } from './turn.js'
-import { createTurnSummaryStore } from './turn-summary.js'
-import type { TurnGraphTarget } from './turn-summary.js'
 import { GitBranchIcon, TurnTailChanges } from './TurnTail.jsx'
-import { VcsView } from './VcsView.jsx'
-import type { PanelPresentation } from './VcsView.jsx'
-import { sendPanelCommand } from './commands.js'
-import type { PanelCommand } from './commands.js'
 import { scriptRuns } from './script-runs.js'
-import { createTabTitleStore, fallbackTabTitleSnapshot, formatTabTitle } from './tab-title.js'
-import type { TabTitleSnapshot } from './tab-title.js'
-import { ViewErrorBoundary } from './ViewErrorBoundary.jsx'
 
 /**
  * The panel's locale namespace.
@@ -67,6 +75,17 @@ const NS = 'vcs'
  * register under), the kind pages open by, and the guide card that offers it.
  */
 const TAB_ID = 'dsh-vcs-panel'
+/** The panel's dictionaries plus the copy of this plugin's own entry points. */
+const LOCALE_DICTIONARIES = Object.freeze({
+  en: { ...DICTIONARIES.en, ...ENTRY_DICTIONARIES.en },
+  zh: { ...DICTIONARIES.zh, ...ENTRY_DICTIONARIES.zh },
+  ja: { ...DICTIONARIES.ja, ...ENTRY_DICTIONARIES.ja },
+  es: { ...DICTIONARIES.es, ...ENTRY_DICTIONARIES.es },
+  fr: { ...DICTIONARIES.fr, ...ENTRY_DICTIONARIES.fr },
+  de: { ...DICTIONARIES.de, ...ENTRY_DICTIONARIES.de },
+  ru: { ...DICTIONARIES.ru, ...ENTRY_DICTIONARIES.ru },
+  pt: { ...DICTIONARIES.pt, ...ENTRY_DICTIONARIES.pt },
+})
 /** DSH's theme publishes the panel's design tokens under this prefix. */
 const DSH_TOKEN_PREFIX = '--dsw-'
 const TAB_KIND = 'vcs'
@@ -281,7 +300,7 @@ export function apply(ctx: Context): void {
       provideAtelierTokenPrefix(ATELIER_TOKEN_PREFIX)
     }
   }, 'dsh-vcs-panel: primitives and tokens')
-  ctx.effect(() => ctx.locale.register(NS, DICTIONARIES), 'dsh-vcs-panel: locale')
+  ctx.effect(() => ctx.locale.register(NS, LOCALE_DICTIONARIES), 'dsh-vcs-panel: locale')
   ctx.effect(() => {
     const style = document.createElement('style')
     style.dataset.plugin = 'dsh-vcs-panel'
@@ -368,7 +387,7 @@ export function apply(ctx: Context): void {
 
     return (
       <ViewErrorBoundary key={props.sessionId} t={t}>
-        <VcsView
+        <RepoAtelier
           {...props}
           locale={locale}
           visible={tab.visible}

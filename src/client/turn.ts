@@ -13,7 +13,7 @@
  */
 
 import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { isRecord } from './state.js'
+import { isRecord } from '@miorin/repo-atelier/react'
 
 /**
  * Definition kind; the Engine requires the Location-data key to equal it, so

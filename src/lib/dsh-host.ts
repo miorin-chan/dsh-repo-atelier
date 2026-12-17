@@ -12,7 +12,7 @@ import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 
-import type { AtelierActivityEvent, AtelierFileSystem, AtelierHost, AtelierTurns } from './host.js'
+import type { AtelierActivityEvent, AtelierFileSystem, AtelierHost, AtelierTurns } from './repo-atelier.js'
 import type { TurnTracker } from './turns.js'
 import { isTurnNumber, MUTATION_TOOLS, workspaceChangesService } from './turns.js'
 
