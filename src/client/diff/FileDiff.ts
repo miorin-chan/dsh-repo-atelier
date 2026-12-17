@@ -23,7 +23,7 @@ import type {
   ReactNode,
   UIEvent as ReactUIEvent,
 } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '../translate.js'
 import { formatCount, formatPlural } from '../format.js'
 import { findAncestor } from '../keys.js'
 import type { ElementLike } from '../keys.js'

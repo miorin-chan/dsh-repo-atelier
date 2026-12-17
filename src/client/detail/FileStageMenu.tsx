@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useFloatingMenu } from '../useFloatingMenu.js'
 import { MoreIcon } from '../ui.jsx'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '../translate.js'
 
 /** Props of the additional whole-file action for a mixed checkbox. */
 export interface FileStageMenuProps {

@@ -19,9 +19,10 @@ import type { ShortcutCommand, ShortcutCommandId } from '@deepseek-ai/dsh-client
 import type { SidebarRightTabDefinition, UseSidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { SlotComponent, Translate } from '@deepseek-ai/dsh-client-ui-slots'
 
-import shellStyles from './styles.css'
-import diffStyles from './diff/FileDiff.css'
-import graphStyles from './history/graph.css'
+import { provideAtelierPrimitives } from './primitives.js'
+import type { AtelierPrimitives } from './primitives.js'
+import { atelierStyles } from './stylesheet.jsx'
+import { ATELIER_TOKEN_PREFIX, provideAtelierTokenPrefix } from './theme.js'
 import { DICTIONARIES } from './locales.js'
 import { OVERVIEW_SHORTCUT_ID, SHORTCUT_DEFAULTS, SHORTCUT_ID, TILE_SHORTCUT_ID, mainSessionId } from './shortcuts.js'
 import type { SessionListSnapshot } from './shortcuts.js'
@@ -39,6 +40,19 @@ import { createTabTitleStore, fallbackTabTitleSnapshot, formatTabTitle } from '.
 import type { TabTitleSnapshot } from './tab-title.js'
 import { ViewErrorBoundary } from './ViewErrorBoundary.jsx'
 
+/**
+ * The panel's locale namespace.
+ *
+ * Its key domain is the open string: pluralized copy selects one of a base
+ * key's CLDR categories at runtime (`format.ts`), so the eight dictionaries
+ * legitimately differ in which category keys they carry.
+ */
+declare module '@deepseek-ai/dsh-client-ui-slots' {
+  interface LocaleNamespaceMap {
+    vcs: string
+  }
+}
+
 declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
   interface SidebarRightTabParamsMap {
     vcs: TurnGraphTarget
@@ -53,6 +67,8 @@ const NS = 'vcs'
  * register under), the kind pages open by, and the guide card that offers it.
  */
 const TAB_ID = 'dsh-vcs-panel'
+/** DSH's theme publishes the panel's design tokens under this prefix. */
+const DSH_TOKEN_PREFIX = '--dsw-'
 const TAB_KIND = 'vcs'
 const GUIDE_ID = 'vcs'
 /** The Files card is 10 and Terminal is 20; sit directly between them. */
@@ -229,6 +245,25 @@ function registerLayoutShortcut(
   })
 }
 
+declare const require: ((specifier: string) => unknown) | undefined
+
+/**
+ * DSH's UI primitives module. The Web shell seeds
+ * `@deepseek-ai/dsh-client-ui-primitives` into its frozen module table, so the
+ * panel shares its live CSS Modules, icon sprite, and lazy Shiki highlighter
+ * without bundling a second copy; a missing or failing module leaves the
+ * panel's local fallbacks in place.
+ */
+function dshPrimitives(): AtelierPrimitives | null {
+  if (typeof require !== 'function') return null
+  try {
+    const loaded = require('@deepseek-ai/dsh-client-ui-primitives')
+    return typeof loaded === 'object' && loaded !== null ? loaded as AtelierPrimitives : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Register the Sidebar page, its guide card, the Turn-tail entry, the locale
  * dictionaries, the Turn fold, and the panel shortcut for the lifetime of this
@@ -238,11 +273,19 @@ export function apply(ctx: Context): void {
   // The renderer's slot registry is not part of this plugin's installed type
   // set; its two calls are the only slot service surface this entry uses.
   const slots = (ctx as unknown as { readonly slots: SlotRegistryFace }).slots
+  ctx.effect(() => {
+    provideAtelierPrimitives(dshPrimitives())
+    provideAtelierTokenPrefix(DSH_TOKEN_PREFIX)
+    return () => {
+      provideAtelierPrimitives(null)
+      provideAtelierTokenPrefix(ATELIER_TOKEN_PREFIX)
+    }
+  }, 'dsh-vcs-panel: primitives and tokens')
   ctx.effect(() => ctx.locale.register(NS, DICTIONARIES), 'dsh-vcs-panel: locale')
   ctx.effect(() => {
     const style = document.createElement('style')
     style.dataset.plugin = 'dsh-vcs-panel'
-    style.textContent = `${shellStyles}\n${diffStyles}\n${graphStyles}`
+    style.textContent = atelierStyles(DSH_TOKEN_PREFIX)
     document.head.appendChild(style)
     return () => { style.remove() }
   }, 'dsh-vcs-panel: styles')

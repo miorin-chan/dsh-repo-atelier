@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '../translate.js'
 import type { ActivityEntry, ActivityFailure } from '../../lib/activity.js'
 import type { RepositoryInfo } from '../api.js'
 import { errorMessage, formatCount, formatPlural, sessionRelativePath, shortSha } from '../format.js'

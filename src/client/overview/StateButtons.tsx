@@ -3,7 +3,7 @@
  * its pointers (number keys 1–7, Shift steps back), and the column order.
  */
 
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '../translate.js'
 
 import { SegmentedControl } from '../primitives.js'
 import type { TileOrder } from '../state.js'

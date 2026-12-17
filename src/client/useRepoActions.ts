@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MutableRefObject, RefObject } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from './translate.js'
 
 import {
   failureOf, type Api, type BranchOpTarget, type CommitNode, type CommitOpTarget, type FetchAnswer,

@@ -19,19 +19,6 @@ import pt from './locales/pt.js'
 export type LocaleDict = Record<string, string>
 
 /**
- * The panel's locale namespace.
- *
- * Its key domain is the open string: pluralized copy selects one of a base
- * key's CLDR categories at runtime (`format.ts`), so the eight dictionaries
- * legitimately differ in which category keys they carry.
- */
-declare module '@deepseek-ai/dsh-client-ui-slots' {
-  interface LocaleNamespaceMap {
-    vcs: string
-  }
-}
-
-/**
  * Dictionary set keyed by locale id.
  *
  * The frozen literal keeps its own keys so the Host's typed registration can

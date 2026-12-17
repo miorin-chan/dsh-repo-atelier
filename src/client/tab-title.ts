@@ -8,7 +8,7 @@
  * `fallbackTabTitleSnapshot` recovers the last view from `sessionStorage`.
  */
 
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from './translate.js'
 
 import type { RepositoryInfo, StatusData, WorktreeInfo } from './api.js'
 import { formatCount, formatPlural, shortChangeId } from './format.js'

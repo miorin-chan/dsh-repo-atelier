@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from './translate.js'
 
 import type { ApiFailure } from './api.js'
 import type { DialogConfirmValues, TagDialogRequest, TagRemotesState } from './useRepoActions.js'

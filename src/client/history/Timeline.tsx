@@ -12,7 +12,7 @@
 
 import { useMemo } from 'react'
 import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '../translate.js'
 import type { StashEntry } from '../../lib/stash-types.js'
 import { graphWidth, Graph } from './Graph.jsx'
 import type { GraphLayout } from './layout.js'

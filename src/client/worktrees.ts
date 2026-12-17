@@ -1,6 +1,6 @@
 /** The checked working copies are an ordered subset of a repository's catalog. */
 
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from './translate.js'
 
 import type {
   CommitNode, RepositoryCapabilities, RepositoryInfo, VcsRef, WorktreeInfo, WorktreeRemovalAction,

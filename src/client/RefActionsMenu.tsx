@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from './translate.js'
 
 import { branchActionMeta } from './branch.js'
 import type { BranchActionMeta } from './branch.js'

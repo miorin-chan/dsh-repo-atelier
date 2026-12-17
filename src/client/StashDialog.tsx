@@ -1,7 +1,7 @@
 /** One modal for saving, applying, recovering, or discarding a Git stash. */
 
 import { useEffect, useState } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from './translate.js'
 import type { StashCheck, StashDetail, StashRequest } from '../lib/stash-types.js'
 import { STASH_MESSAGE_MAX } from '../lib/stash-types.js'
 import type { Api, ApiFailure } from './api.js'

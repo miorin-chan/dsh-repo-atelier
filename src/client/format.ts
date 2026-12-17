@@ -6,7 +6,7 @@
  * shapes without touching the DOM.
  */
 
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from './translate.js'
 import type { BranchOpAnswer, CommitMenuAction, CommitOpAnswer } from './api.js'
 import type { BranchOpAction } from './branch.js'
 import type { SyncMode } from './sync.js'

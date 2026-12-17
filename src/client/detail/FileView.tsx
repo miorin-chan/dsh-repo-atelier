@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MutableRefObject, ReactNode } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '../translate.js'
 import type { Api, DiffTarget, TreeListing } from '../api.js'
 import { formatCount, formatPlural, shortSha, statusKey } from '../format.js'
 import { BACK, DOWN, FORWARD, UP, changeStep, findAncestor, hasAttr, isEditableTarget, movement, pageStep, rowStep, unmodified } from '../keys.js'

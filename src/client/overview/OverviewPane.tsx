@@ -8,7 +8,7 @@
 
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, Ref } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '../translate.js'
 
 import type { ApiFailure, RepositoryCapabilities, RepositoryInfo } from '../api.js'
 import { errorMessage, formatCommitTime, formatCount, formatPlural } from '../format.js'

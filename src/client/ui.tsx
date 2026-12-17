@@ -10,7 +10,7 @@
 
 import { forwardRef, useEffect, useRef } from 'react'
 import type { MouseEventHandler, PointerEvent as ReactPointerEvent, ReactNode, SVGProps } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from './translate.js'
 import type { VcsRef } from '../lib/log.js'
 
 import { formatCount } from './format.js'
@@ -18,6 +18,7 @@ import { anchorMenuPoint, isContextMenuKey } from './keys.js'
 import { Button as PrimitiveButton, type PrimitiveButtonProps } from './primitives.js'
 import { motionAt, PERIOD, REDUCED_PERIOD, segmentEasing, startTurning, stopTurning } from './turning.js'
 import type { Motion } from './turning.js'
+import { tokenVar } from './theme.js'
 
 /** Added/deleted counts in the diff colors; zero sides are left out. */
 export function LineStat({ added, deleted, locale }: { added: number; deleted: number; locale?: string }) {
@@ -640,8 +641,8 @@ export function AllRepositoriesIcon() {
   return (
     <Icon stroke="currentColor" strokeWidth="1.3">
       <rect x="5.5" y="2" width="8.5" height="7.5" rx="1.4" />
-      <rect x="3.8" y="4.2" width="8.5" height="7.5" rx="1.4" fill="var(--dsw-alias-bg-base)" />
-      <rect x="2" y="6.5" width="8.5" height="7.5" rx="1.4" fill="var(--dsw-alias-bg-base)" />
+      <rect x="3.8" y="4.2" width="8.5" height="7.5" rx="1.4" fill={tokenVar('alias-bg-base')} />
+      <rect x="2" y="6.5" width="8.5" height="7.5" rx="1.4" fill={tokenVar('alias-bg-base')} />
     </Icon>
   )
 }

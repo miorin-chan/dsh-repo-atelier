@@ -10,7 +10,7 @@
 
 import { forwardRef, useEffect, useRef } from 'react'
 import type { InputHTMLAttributes, KeyboardEvent, PointerEvent, ReactNode, Ref, SelectHTMLAttributes } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from './translate.js'
 
 import type { ApiFailure } from './api.js'
 import { errorMessage } from './format.js'

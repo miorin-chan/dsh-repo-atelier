@@ -20,7 +20,7 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, MutableRefObject, ReactNode } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '../translate.js'
 import type { Api, DiffTarget, StageRequest } from '../api.js'
 import { FileDiff, isValidDiff, MAX_RENDERED_LINES } from '../diff/FileDiff.js'
 import type {

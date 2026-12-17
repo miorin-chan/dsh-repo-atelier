@@ -10,7 +10,7 @@
 
 import { Component } from 'react'
 import type { ReactNode } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from './translate.js'
 import { recordCrash } from './crash.js'
 import { Button } from './ui.jsx'
 

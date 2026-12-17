@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '../translate.js'
 import type { Api, ContentTarget, DiffTarget, FileContent } from '../api.js'
 import { formatCount, formatPlural, shortSha } from '../format.js'
 import { Button, languageForPath, useCodeHighlighter } from '../primitives.js'

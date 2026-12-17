@@ -603,10 +603,10 @@ test('focus marks use the host focus color and leave sticky rows opaque', () => 
 
   // Every ring names the host focus color and falls back to the host's own
   // default, which the host clears for pointer input.
-  const rings = css.match(/var\(--dsw-focus-ring-color[^;]*/gu) ?? []
+  const rings = css.match(/var\(--atelier-focus-ring-color[^;]*/gu) ?? []
   assert.ok(rings.length >= 4)
   for (const ring of rings) {
-    assert.match(ring, /^var\(--dsw-focus-ring-color, var\(--dsw-alias-state-business-primary\)\)/u)
+    assert.match(ring, /^var\(--atelier-focus-ring-color, var\(--atelier-alias-state-business-primary\)\)/u)
   }
 
   // brand-primary is near black or white in the host themes; it never marks
@@ -670,7 +670,7 @@ test('long refs, menu items, and dialog selects keep single-line ellipsis and st
   // Worktree and branch menus keep the shared range toggle pinned in their top
   // header row and mark the active trigger button with a compact filter icon when narrowed.
   assert.match(css, /\.vcs-picker-header \{[\s\S]*?flex: none;/u)
-  assert.match(css, /\.vcs-picker-button\[data-filtered\] \.vcs-filter-icon \{[\s\S]*?color: var\(--dsw-alias-brand-primary\);/u)
+  assert.match(css, /\.vcs-picker-button\[data-filtered\] \.vcs-filter-icon \{[\s\S]*?color: var\(--atelier-alias-brand-primary\);/u)
   assert.match(css, /\.vcs-root\[data-narrow\] \.vcs-topbar \{[\s\S]*?column-gap: 6px;/u)
 })
 
@@ -681,7 +681,7 @@ test('expanded file card keeps opaque sticky wrapper, solid/dashed merged bars, 
   const tree = read('detail/ChangeTree.tsx')
 
   // Card sticky wrapper stays opaque over base background; non-sticky body clips bottom corners.
-  assert.match(shellCss, /\.vcs-tree-file-head-wrap \{[^}]*background: var\(--dsw-alias-bg-base\);/u)
+  assert.match(shellCss, /\.vcs-tree-file-head-wrap \{[^}]*background: var\(--atelier-alias-bg-base\);/u)
   assert.match(shellCss, /\.vcs-tree-file-head-wrap\[data-open\] > \.vcs-card-head::before \{[^}]*border-radius:/u)
   assert.match(shellCss, /\.vcs-card-body \{[\s\S]*?overflow: hidden;/u)
   // The cursor pill and the open card share one rectangle, so opening a file keeps the pill in place.
@@ -929,8 +929,8 @@ test('styles follow DSH elevation tokens, round corner shapes, and defensive run
 
   const shellCss = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
   const diffCss = readFileSync(new URL('../src/client/diff/FileDiff.css', import.meta.url), 'utf8')
-  assert.doesNotMatch(shellCss, /--dsw-alias-shadow/u)
-  assert.doesNotMatch(diffCss, /--dsw-alias-shadow/u)
+  assert.doesNotMatch(shellCss, /--atelier-alias-shadow/u)
+  assert.doesNotMatch(diffCss, /--atelier-alias-shadow/u)
 
   // Every 50% circle and 999px pill overrides DSH's global superellipse(1.5) with corner-shape: round.
   const blocks = [...shellCss.replace(/\/\*[\s\S]*?\*\//gu, '').matchAll(/([^{}]+)\{([^{}]*)\}/gu)]

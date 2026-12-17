@@ -124,13 +124,13 @@ function tFor(calls) {
 }
 
 function withTestPrimitives(primitives, run) {
-  const previous = globalThis.__DSH_TEST_PRIMITIVES__
-  globalThis.__DSH_TEST_PRIMITIVES__ = primitives
+  const previous = globalThis.__ATELIER_TEST_PRIMITIVES__
+  globalThis.__ATELIER_TEST_PRIMITIVES__ = primitives
   try {
     return run()
   } finally {
-    if (previous === undefined) delete globalThis.__DSH_TEST_PRIMITIVES__
-    else globalThis.__DSH_TEST_PRIMITIVES__ = previous
+    if (previous === undefined) delete globalThis.__ATELIER_TEST_PRIMITIVES__
+    else globalThis.__ATELIER_TEST_PRIMITIVES__ = previous
   }
 }
 

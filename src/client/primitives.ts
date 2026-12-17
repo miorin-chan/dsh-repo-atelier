@@ -1,12 +1,11 @@
 /**
- * Defensive runtime adapter for `@deepseek-ai/dsh-client-ui-primitives`.
+ * Host-provided UI primitives with local fallbacks.
  *
- * DSH seeds `@deepseek-ai/dsh-client-ui-primitives` into the Web shell's
- * frozen module table (`window.__ModuleLoader__`), so external plugins share
- * its live CSS Modules, icon sprite, and lazy Shiki highlighter without
- * bundling a second copy. Every lookup is guarded behind `try/catch` with
- * token-styled fallbacks so a future DSH release or a standalone Node test
- * degrades cleanly instead of failing to load.
+ * A host passes its own component and highlighter module through
+ * {@link provideAtelierPrimitives}, so the panel shares the host's controls,
+ * icon sprite, and code highlighter. Every export falls back to a
+ * token-styled local implementation when the host provides nothing or a
+ * member is missing.
  *
  * Written without JSX so `scripts/build.mjs` mirrors it to
  * `lib/client/primitives.js` alongside `FileDiff.ts`.
@@ -23,31 +22,43 @@ import type {
   ButtonHTMLAttributes,
   ChangeEvent,
   ComponentType,
+  CSSProperties,
   ForwardRefExoticComponent,
   InputHTMLAttributes,
   KeyboardEvent as ReactKeyboardEvent,
   ReactNode,
   RefAttributes,
 } from 'react'
-import type {
-  ButtonVariant,
-  CodeHighlighter,
-  HighlightSpan,
-  SegmentedControlOption,
-  StateDotState,
-} from '@deepseek-ai/dsh-client-ui-primitives'
 
-export type {
-  ButtonVariant,
-  CodeHighlighter,
-  HighlightSpan,
-  SegmentedControlOption,
-  StateDotState,
+/** Visual family of one button. */
+export type ButtonVariant = 'primary' | 'ghost' | 'outline' | 'toolbar'
+
+/** One styled run of highlighted code. */
+export interface HighlightSpan {
+  text: string
+  style: CSSProperties
 }
 
-declare const require: ((specifier: string) => unknown) | undefined
+/** Highlight one code text into styled lines, or undefined while the grammar loads. */
+export type CodeHighlighter = (code: string) => HighlightSpan[][] | undefined
 
-interface RuntimePrimitives {
+/** One segment of a segmented control. */
+export interface SegmentedControlOption<Value extends string> {
+  /** The value the owner receives when this segment is chosen. */
+  value: Value
+  /** Localized segment text. */
+  label: string
+  /** Whether the segment refuses selection. */
+  disabled?: boolean
+  /** Localized hover text, typically why the segment is locked. */
+  title?: string
+}
+
+/** What one state dot shows. */
+export type StateDotState = 'done' | 'warning' | 'ongoing' | 'error' | 'idle'
+
+/** The primitives a host may provide; each member is optional and checked before use. */
+export interface AtelierPrimitives {
   Button?: unknown
   Input?: unknown
   SegmentedControl?: unknown
@@ -59,27 +70,21 @@ interface RuntimePrimitives {
 }
 
 interface GlobalWithTestPrimitives {
-  __DSH_TEST_PRIMITIVES__?: RuntimePrimitives
+  __ATELIER_TEST_PRIMITIVES__?: AtelierPrimitives
 }
 
-let cachedPrimitives: RuntimePrimitives | null | undefined
+let providedPrimitives: AtelierPrimitives | null = null
 
-/** Resolve DSH's seeded UI primitives module once, or read a test override. */
-function resolvePrimitives(): RuntimePrimitives | null {
-  const override = (globalThis as GlobalWithTestPrimitives).__DSH_TEST_PRIMITIVES__
+/** Install the host's UI primitives before the panel renders; `null` restores the local fallbacks. */
+export function provideAtelierPrimitives(primitives: AtelierPrimitives | null): void {
+  providedPrimitives = primitives
+}
+
+/** The host's primitives, or a test override. */
+function resolvePrimitives(): AtelierPrimitives | null {
+  const override = (globalThis as GlobalWithTestPrimitives).__ATELIER_TEST_PRIMITIVES__
   if (override !== undefined) return override
-  if (cachedPrimitives !== undefined) return cachedPrimitives
-  if (typeof require !== 'function') {
-    cachedPrimitives = null
-    return null
-  }
-  try {
-    const loaded = require('@deepseek-ai/dsh-client-ui-primitives')
-    cachedPrimitives = typeof loaded === 'object' && loaded !== null ? (loaded as RuntimePrimitives) : null
-  } catch {
-    cachedPrimitives = null
-  }
-  return cachedPrimitives
+  return providedPrimitives
 }
 
 /**
@@ -100,7 +105,7 @@ export interface PrimitiveButtonProps extends ButtonHTMLAttributes<HTMLButtonEle
   children?: ReactNode
 }
 
-/** DSH `Button` with a token-styled native `<button>` fallback. */
+/** Host `Button` with a token-styled native `<button>` fallback. */
 export const Button = forwardRef<HTMLButtonElement, PrimitiveButtonProps>(function Button(
   { variant = 'ghost', size = 'md', icon, className, children, ...rest },
   ref,
@@ -131,7 +136,7 @@ export interface PrimitiveInputProps extends InputHTMLAttributes<HTMLInputElemen
   className?: string | undefined
 }
 
-/** DSH `Input` with a token-styled native `<input>` wrapper fallback. */
+/** Host `Input` with a token-styled native `<input>` wrapper fallback. */
 export const Input = forwardRef<HTMLInputElement, PrimitiveInputProps>(function Input(
   { icon, className, ...rest },
   ref,
@@ -239,7 +244,7 @@ function FallbackSegmentedControl<Value extends string>({
   )
 }
 
-/** DSH `SegmentedControl` with a WAI-ARIA tablist fallback. */
+/** Host `SegmentedControl` with a WAI-ARIA tablist fallback. */
 export function SegmentedControl<Value extends string>(props: PrimitiveSegmentedControlProps<Value>) {
   const RuntimeControl = resolvePrimitives()?.SegmentedControl
   if (isComponent(RuntimeControl)) {
@@ -259,7 +264,7 @@ export interface PrimitiveCheckboxProps {
   modalAutofocus?: boolean
 }
 
-/** DSH `Checkbox` with a native labeled checkbox fallback. */
+/** Host `Checkbox` with a native labeled checkbox fallback. */
 export function Checkbox({
   checked, onChange, label, disabled = false, title, className, modalAutofocus = false,
 }: PrimitiveCheckboxProps) {
@@ -295,7 +300,7 @@ export interface PrimitiveStateDotProps {
   appearance?: 'dot' | 'step'
 }
 
-/** DSH `StateDot` with a lightweight inline indicator fallback. */
+/** Host `StateDot` with a lightweight inline indicator fallback. */
 export function StateDot({ state, size, className, appearance = 'dot' }: PrimitiveStateDotProps) {
   const RuntimeDot = resolvePrimitives()?.StateDot
   if (isComponent(RuntimeDot)) {
@@ -312,7 +317,7 @@ export function StateDot({ state, size, className, appearance = 'dot' }: Primiti
   })
 }
 
-/** DSH search glyph (`IconSearchOutlineRegular`) with a matching 14px SVG fallback. */
+/** Host search glyph (`IconSearchOutlineRegular`) with a matching 14px SVG fallback. */
 export function SearchIcon({ size = 14, className }: { size?: number; className?: string }) {
   const RuntimeIcon = resolvePrimitives()?.IconSearchOutlineRegular
   if (isComponent(RuntimeIcon)) {
@@ -334,7 +339,7 @@ export function SearchIcon({ size = 14, className }: { size?: number; className?
   )
 }
 
-/** Map a filename to DSH's shared code-highlighting language id, or `undefined` in fallback mode. */
+/** Map a filename to the host's code-highlighting language id, or `undefined` in fallback mode. */
 export function languageForPath(path: unknown): string | undefined {
   if (typeof path !== 'string') return undefined
   const fn = resolvePrimitives()?.languageForPath
@@ -344,7 +349,7 @@ export function languageForPath(path: unknown): string | undefined {
 const NOOP_HIGHLIGHTER: CodeHighlighter = () => undefined
 
 /**
- * Bind DSH's shared lazy Shiki highlighter to one language, or degrade cleanly
+ * Bind the host's lazy code highlighter to one language, or degrade cleanly
  * to plain monospace text when primitives are absent.
  */
 export function useCodeHighlighter(language: string | undefined): CodeHighlighter {

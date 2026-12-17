@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from './translate.js'
 import type { ApiFailure, BranchesAnswer, WorktreeCreateMode, WorktreeCreateRequest } from './api.js'
 import { Dialog, DialogSelect, DialogTextInput } from './Dialog.jsx'
 import { errorMessage } from './format.js'

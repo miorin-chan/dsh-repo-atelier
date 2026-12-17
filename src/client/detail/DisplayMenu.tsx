@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from '../translate.js'
 import { useFloatingMenu } from '../useFloatingMenu.js'
 import { CheckIcon, DisplayOptionsIcon } from '../ui.jsx'
 

@@ -10,7 +10,7 @@
  */
 
 import type { ReactNode } from 'react'
-import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate } from './translate.js'
 
 import { formatCount, formatPlural, shortChangeId } from './format.js'
 import { turnChangedFiles } from './turn.js'
