@@ -25,14 +25,12 @@
  * runs through the injected subprocess service with fixed argv.
  */
 
-import type { ConnectionFetchMethod } from '@deepseek-ai/dsh-client-connection'
 import type { Context } from '@deepseek-ai/cordis'
 
 import { createDshHost, dshTurns } from '../lib/dsh-host.js'
-import { createHandlers } from '../lib/handlers.js'
-import type { VcsRouteHandlers } from '../lib/handlers.js'
 import { createTurnTracker } from '../lib/turns.js'
 import { createBackends } from '../lib/vcs/index.js'
+import { createAtelierRoutes } from '../lib/routes.js'
 import { createWatchHub } from '../lib/watch.js'
 
 export { createDshHost, dshTurns } from '../lib/dsh-host.js'
@@ -44,51 +42,6 @@ export { createTurnTracker } from '../lib/turns.js'
  * backend execution, and filesystem containment.
  */
 export const inject = ['connection', 'sessions', 'subprocess', 'fs']
-
-/** The methods a route can own. */
-type RouteMethod = Extract<ConnectionFetchMethod, 'GET' | 'POST'>
-
-/** Map each registered HTTP method on one path to its handler key. */
-type RouteHandlers = Readonly<Partial<Record<RouteMethod, keyof VcsRouteHandlers>>>
-
-/**
- * Connection registers each exact path once, with all methods for that path.
- * A read follows the browser request and stops when the browser leaves; a
- * write runs to completion once started, bounded only by the plugin lifetime,
- * so a closed tab never cuts a push, fast-forward, or switch short.
- */
-const ROUTES: readonly (readonly [string, RouteHandlers])[] = [
-  ['/api/vcs.repositories', { GET: 'repositories' }],
-  ['/api/vcs.repository-config', { GET: 'repositoryConfig', POST: 'saveRepositoryConfig' }],
-  ['/api/vcs.repository-preview', { GET: 'repositoryPreview' }],
-  ['/api/vcs.repository-scan', { GET: 'repositoryScan' }],
-  ['/api/vcs.overview', { GET: 'overview' }],
-  ['/api/vcs.activity', { GET: 'activity' }],
-  ['/api/vcs.watch', { GET: 'watch' }],
-  ['/api/vcs.status', { GET: 'status' }],
-  ['/api/vcs.branches', { GET: 'branches' }],
-  ['/api/vcs.remotes', { GET: 'remotes' }],
-  ['/api/vcs.untracked', { GET: 'untracked' }],
-  ['/api/vcs.diff', { GET: 'diff' }],
-  ['/api/vcs.file', { GET: 'file' }],
-  ['/api/vcs.tree', { GET: 'tree' }],
-  ['/api/vcs.tree-search', { GET: 'treeSearch' }],
-  ['/api/vcs.compare', { GET: 'compare' }],
-  ['/api/vcs.log', { GET: 'log' }],
-  ['/api/vcs.commit', { GET: 'commit' }],
-  ['/api/vcs.stash', { GET: 'stash', POST: 'stashOp' }],
-  ['/api/vcs.stash-check', { GET: 'stashCheck' }],
-  ['/api/vcs.turn', { GET: 'turn' }],
-  ['/api/vcs.fetch', { POST: 'fetch' }],
-  ['/api/vcs.sync', { POST: 'sync' }],
-  ['/api/vcs.switch', { POST: 'switchBranch' }],
-  ['/api/vcs.branch', { POST: 'branchOp' }],
-  ['/api/vcs.tag', { POST: 'tagOp' }],
-  ['/api/vcs.commit-op', { POST: 'commitOp' }],
-  ['/api/vcs.worktree', { POST: 'worktreeOp' }],
-  ['/api/vcs.stage', { POST: 'stage' }],
-  ['/api/vcs.stage-history', { POST: 'stageHistory' }],
-]
 
 /** The normalized row config. */
 export interface VcsPanelConfig {
@@ -123,28 +76,10 @@ export function apply(ctx: Context, config: unknown): void {
   const watchHub = createWatchHub(host, { signal: lifetime.signal })
   ctx.effect(() => watchHub.attach(), 'dsh-vcs-panel: refresh signals')
 
-  const handlers = createHandlers(host, { backends, watchHub, signal: lifetime.signal })
-
-  for (const [path, byMethod] of ROUTES) {
+  for (const route of createAtelierRoutes(host, { backends, watchHub, signal: lifetime.signal })) {
     ctx.effect(
-      () => ctx.connection.fetch.register({
-        path,
-        methods: Object.keys(byMethod) as RouteMethod[],
-        requestBody: 'buffered',
-        fetch: async (request: Request): Promise<Response> => {
-          const key = byMethod[request.method as RouteMethod]
-          if (key === undefined) throw new Error(`dsh-vcs-panel: no handler for ${request.method}`)
-          // Watch owns the original request for its stream lifetime; fetch cancels
-          // preflight on tab leave while keeping an admitted flight shared.
-          if (key === 'watch' || key === 'fetch') return handlers[key](request)
-          return handlers[key](new Request(request, {
-            signal: request.method === 'GET'
-              ? AbortSignal.any([request.signal, lifetime.signal])
-              : lifetime.signal,
-          }))
-        },
-      }),
-      `dsh-vcs-panel: ${path}`,
+      () => ctx.connection.fetch.register({ ...route, requestBody: 'buffered' }),
+      `dsh-vcs-panel: ${route.path}`,
     )
   }
 }
