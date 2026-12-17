@@ -1,6 +1,6 @@
 # 设计：dsh-repo-atelier
 
-本文描述 Repo Atelier 版本管理面板在 DSH 里的位置、入口与宿主集成。
+本文描述版本工作台（Repo Atelier）在 DSH 里的位置、入口与宿主集成。
 面板本身的产品理念、形态与关键决策见 `@miorin/repo-atelier` 的产品设计（`packages/repo-atelier/DESIGN.md`）。
 
 ## 要解决的问题
@@ -106,8 +106,9 @@ DSH 的会话事件被翻译成面板的代理活动：写文件类工具的调�
 
 ### 品牌名与保留的标识
 
-插件以 `@miorin/dsh-repo-atelier` 发布（0.1.7 及之前名为 `@miorin/dsh-vcs-panel`），
-插件列表标题是品牌名 Repo Atelier；右侧栏页签与引导卡片仍用功能名「版本管理」/ `VCS`，窄页签里一眼能认出用途。
+插件以 `@miorin/dsh-repo-atelier` 发布（0.1.7 及之前名为 `@miorin/dsh-vcs-panel`），插件中文名统一为「版本工作台」，
+用于插件列表、插件设置页、聚合包成员行与左侧栏全局入口；其余语言的插件列表标题保持英文品牌名 `Repo Atelier`。
+右侧栏页签与引导卡片仍用功能名「版本管理」/ `VCS`，窄页签里一眼能认出用途。
 改名前就存在的标识全部保留：插件行 ID 与页签类型 `dsh-vcs-panel`、快捷键 ID `vcs.view.*`、
 会话目录下的 `.dsh/vcs-panel.json` 与 `sessionStorage` 的 `vcs:` 键。 用户改过的键位、
 仓库配置、阅读状态与恢复的页签布局因此不需要迁移，同一 profile 也仍只能经一个包加载这一行。

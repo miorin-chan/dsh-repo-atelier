@@ -1,8 +1,8 @@
-# dsh-repo-atelier
+# 版本工作台
 
 [English](README.md) | 中文
 
-Repo Atelier：DeepSeek Harness 右侧栏里的版本管理插件。
+版本工作台（Repo Atelier）：DeepSeek Harness 里的 Git 与 Jujutsu 版本管理插件，提供会话右侧栏页签与左侧栏全局工作台。
 在右侧栏新增 `版本管理` 页签（其他语言为 `VCS`），支持 **Git** 与 **Jujutsu** 仓库的工作区改动、语法高亮 diff，
 以及带 lane 图的提交历史，并可在同一处完成 Git 分支、远程分支、标签与提交操作：检出、重命名、删除、合并到当前分支、
 把当前分支变基到另一分支、推送分支、检出或删除远程分支、把远程分支合并或拉取到当前分支、删除或推送标签，

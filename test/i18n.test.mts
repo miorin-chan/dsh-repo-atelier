@@ -41,6 +41,7 @@ test('every dictionary language has plugin metadata', () => {
     const parsed = JSON.parse(readFileSync(file, 'utf8'))
     assert.equal(typeof parsed.meta?.title, 'string', `${locale} title`)
     assert.notEqual(parsed.meta.title.trim(), '', `${locale} title`)
+    assert.equal(parsed.meta.title, locale === 'zh' ? '版本工作台' : 'Repo Atelier', `${locale} title`)
     assert.equal(typeof parsed.meta?.description, 'string', `${locale} description`)
     assert.notEqual(parsed.meta.description.trim(), '', `${locale} description`)
   }
