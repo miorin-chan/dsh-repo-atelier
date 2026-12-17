@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  BACK, canClaimFocusFrom, DOWN, FORWARD, isDiscreteActionButton, isEditableTarget,
+  BACK, canClaimFocusFrom, changeStep, DOWN, FORWARD, isDiscreteActionButton, isEditableTarget,
   isNavigationStop, isOverlayOrMenuTarget, isOverlayTarget, movement, rowStep, unmodified, UP, zoneOf,
 } from '../lib/client/keys.js'
 
@@ -17,13 +17,43 @@ test('movement maps arrows and vim keys to one direction', () => {
   assert.equal(movement({ key: 'l' }), FORWARD)
 })
 
-test('movement ignores command modifiers and keys outside the vocabulary', () => {
+test('movement ignores command modifiers, Shift, and keys outside the vocabulary', () => {
   assert.equal(movement({ key: 'j', ctrlKey: true }), null)
   assert.equal(movement({ key: 'ArrowDown', altKey: true }), null)
   assert.equal(movement({ key: 'h', metaKey: true }), null)
   assert.equal(movement({ key: 'Enter' }), null)
   assert.equal(movement({ key: 'Escape' }), null)
-  assert.equal(movement({ key: 'J' }), null)
+  // Shift selects the change stride on letters and arrows alike.
+  assert.equal(movement({ key: 'J', shiftKey: true }), null)
+  assert.equal(movement({ key: 'ArrowDown', shiftKey: true }), null)
+  assert.equal(movement({ key: 'ArrowLeft', shiftKey: true }), null)
+})
+
+test('movement reads a letter by itself, so Caps Lock keeps the line stride', () => {
+  assert.equal(movement({ key: 'J' }), DOWN)
+  assert.equal(movement({ key: 'K' }), UP)
+  assert.equal(movement({ key: 'H' }), BACK)
+  assert.equal(movement({ key: 'L' }), FORWARD)
+})
+
+test('changeStep maps Shift with up/down or j/k to one change step', () => {
+  assert.equal(changeStep({ key: 'J', shiftKey: true }), 1)
+  assert.equal(changeStep({ key: 'ArrowDown', shiftKey: true }), 1)
+  assert.equal(changeStep({ key: 'K', shiftKey: true }), -1)
+  assert.equal(changeStep({ key: 'ArrowUp', shiftKey: true }), -1)
+  // Caps Lock with Shift types a lowercase letter; Shift still decides the stride.
+  assert.equal(changeStep({ key: 'j', shiftKey: true }), 1)
+})
+
+test('changeStep rejects unshifted keys, the horizontal pair, and command modifiers', () => {
+  assert.equal(changeStep({ key: 'j' }), 0)
+  assert.equal(changeStep({ key: 'J' }), 0, 'Caps Lock alone is not Shift')
+  assert.equal(changeStep({ key: 'ArrowDown' }), 0)
+  assert.equal(changeStep({ key: 'H', shiftKey: true }), 0)
+  assert.equal(changeStep({ key: 'ArrowRight', shiftKey: true }), 0)
+  assert.equal(changeStep({ key: 'J', shiftKey: true, metaKey: true }), 0)
+  assert.equal(changeStep({ key: 'ArrowDown', shiftKey: true, ctrlKey: true }), 0)
+  assert.equal(changeStep({ key: ']', shiftKey: true }), 0)
 })
 
 test('unmodified reports the command modifiers', () => {

@@ -976,13 +976,31 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   非折行 hunk 标题以 `position: sticky; left: 0; width: 100cqi`（左右对比 `50cqi`）贴齐可视卡宽，
   避免含超长行时聚焦 hunk 将视野横向拖离行号列；空隙行同样贴齐可视卡宽。
   `↑` / `↓` 或 `j` / `k` 沿一条纵向列表移动：分组、目录、文件行与展开文件的 diff 停靠点（`data-diff-stop`：
-  hunk header 与空隙行）共用同一光标；光标按停靠点计数，暂存与刷新恢复按 hunk 计数，二者在 `ChangeTree` 里换算。
+  hunk header、空隙行，以及值为 `line` 的每一行——合并视图的行、左右分栏各侧的行、
+  折行分栏的整行容器与展开的上下文行）共用同一光标。 `diffStops` 按文档顺序收集停靠点并跳过右栏，
+  左格代表整行；点击或聚焦右格时 `stopIndexOf` 先按元素、再按同一纵坐标换算到左格的序号，
+  `SplitColumns` 在聚焦一格时给另一栏同序号的行加 `data-diff-peer-cursor`。
+  光标按停靠点计数，暂存与刷新恢复按 hunk 计数，二者在 `ChangeTree` 里换算。
+  `focusStop` 的 `reveal` 只在目标离开视口时最少量地滚动，`align` 把目标放到吸顶区下方：逐行移动与进入文件用前者，
+  离开文件到下一行、`J` / `K` 与 `End` 用后者。 `keys.ts` 的 `movement` 只认不带 Shift 的方向（字母按小写读，
+  Caps Lock 不改变步幅），`changeStep` 把 Shift 加 `↑` / `↓` 或 `j` / `k` 读成 hunk 步幅，
+  `moveChange` 只停在打开文件的 hunk header 上。
   停靠点设 `tabIndex=-1` 以便程序聚焦但仍沿用行的 roving tabindex（整棵树只占一个 Tab 停靠点）；
   空隙行上 `Enter` / `Space` 展开整段，展开后焦点留在同一序号的停靠点；在可暂存工作树中，
   `FileDiff` 经 `onRegisterHunks` / `onRegisterSelectionClear` 向 `ChangeTree` 注册 hunk 操作与选区清理回调（`FileBody`
   在合并视图多源退化时按序拼接），`s` / `u` 既作用于当前聚焦的分组/目录/文件行，也直接作用于当前聚焦的 hunk，
   并在刷新后优先恢复到同文件当前或相邻 hunk 标题；第 0 行按 `↑`/`k` 或 `[` 滚回 `scrollTop = 0` 查看提交头部；
   `[` / `]` 只按树行移动，`PageUp`/`PageDown`/`Home`/`End` 翻页并对齐光标与滚动；
+  行级操作经 `onRegisterLines` 注册：每个 `FileDiff` 交出一份 `LineCommands`（`owns` 判断元素属于哪次比较，
+  `rowOf` 读行序号，`writable` / `write` 按方向写一段行，`select` 画出键盘选区），`FileBody` 按来源顺序拼成列表。
+  一个文件可能同时画出暂存与未暂存两次比较，行序号各自从 0 开始，所以总是按元素找对应的 `LineCommands`。
+  行上的 `s` / `u` 写入前在 `lineWriteRef` 记下起点停靠点与方向，`runStage` 据此把恢复目标设为 `stop`；
+  刷新后光标先停在原序号，`registerLines` 收到另一次比较（4 秒内）时再移到从该序号起第一处仍可按同一方向写入的行。
+  `v` 模式的状态是 `rangeRef`（文件、起点序号、`SpanSide`），光标就是选区的活动端；每次按键前确认起点所在的比较仍在，
+  `select` 以 `range` 模式画出选区，写入后退出。 行号列的拖选与 `Shift+Click` 经 `onLineRange` 报告起点与终点元素，
+  `ChangeTree` 据此进入同一模式；比较重置或清空选区时 `FileDiff` 报告 `end`。 模式中滚动不同步光标。
+  文件视图的行设 `tabIndex=-1`，`FileView` 在行上处理 `j` / `k`、`J` / `K`（改动段的起点）与收起文件的键，
+  `readingLine` 优先报告聚焦的行，`onRendered` 在文件行持有焦点时把光标移到阅读行。
   `→`/`l` 在已展开文件上进入首个 hunk，`←`/`h` 先收起展开文件再回到时间线，`Esc` 先清空行选区再返回时间线。
   滚动或点击 hunk 与无选区 diff 正文时同步光标、焦点与吸顶阅读位置；横向滚动保持 `overflow-x: auto` 零跳动，
   通过默认透明滑块与 `:hover` / `data-h-scrolling` 仅在悬停或横滚时显露滚动条。

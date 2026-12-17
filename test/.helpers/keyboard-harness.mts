@@ -77,6 +77,17 @@ export class FakeElement {
     this.ownerDocument.activeElement = this
   }
 
+  /** Set an attribute outside React, as code that marks the DOM directly does; the next render replaces it. */
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value))
+    if (name.startsWith('data-')) this.dataset[datasetKey(name)] = String(value)
+  }
+
+  removeAttribute(name) {
+    this.attributes.delete(name)
+    if (name.startsWith('data-')) delete this.dataset[datasetKey(name)]
+  }
+
   blur() {
     if (this.ownerDocument.activeElement === this) {
       this.ownerDocument.activeElement = this.ownerDocument.body

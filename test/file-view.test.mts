@@ -159,6 +159,61 @@ test('FileView reads one directory at a time and marks the lines the node change
   })
 })
 
+test('FileView walks an open file by line, jumps between its changes, and folds it from a line', async () => {
+  await withHarness(async harness => {
+    const { api } = fakeApi()
+    const { state, control } = await mountFileView(harness, {
+      api, browse: { ...EMPTY_BROWSE, dirs: ['src/'], files: ['src/a.js'], cursor: 'src/a.js' },
+    })
+    await harness.settle()
+    const lines = harness.document.body.querySelectorAll('[data-file-line]')
+    assert.equal(lines.length, 5)
+    const active = () => harness.document.activeElement
+    const press = (key, extra = {}) => harness.keyDown(active(), key, extra)
+
+    // `j` / `k` step from the file row through each line and back.
+    row(harness, 'src/a.js').focus()
+    press('j')
+    assert.equal(active(), lines[0])
+    press('ArrowDown')
+    assert.equal(active(), lines[1])
+    assert.deepEqual(control.current.readingLine(), { path: 'src/a.js', line: 2 }, 'the cursor line is the reading line')
+    press('k')
+    press('k')
+    assert.equal(active(), row(harness, 'src/a.js'))
+
+    // `J` / `K` jump to where each change starts: the rewritten line, then the deletion mark.
+    press('J', { shiftKey: true })
+    assert.equal(active(), lines[1])
+    press('J', { shiftKey: true })
+    assert.equal(active(), lines[4])
+    assert.equal(press('J', { shiftKey: true }).prevented, true, 'the last change holds the cursor')
+    assert.equal(active(), lines[4])
+    press('K', { shiftKey: true })
+    assert.equal(active(), lines[1])
+    press('J')
+    assert.equal(active(), lines[2], 'Caps Lock keeps the line stride')
+
+    // Past the last line is the next row, and back up is the open file's last line.
+    press('j')
+    press('j')
+    press('j')
+    assert.equal(active(), row(harness, 'src/b.js'))
+    assert.equal(state.browse.cursor, 'src/b.js')
+    press('k')
+    assert.equal(active(), lines[4])
+    assert.equal(state.browse.cursor, 'src/a.js')
+
+    // `l` on a line does nothing; Enter folds the file and puts the cursor on its row.
+    assert.equal(press('l').prevented, true)
+    assert.equal(active(), lines[4])
+    press('Enter')
+    await harness.settle()
+    assert.deepEqual(state.browse.files, [])
+    assert.equal(active(), row(harness, 'src/a.js'))
+  })
+})
+
 test('FileView carries the reading line from another version through one comparison', async () => {
   const here = { scope: 'commit', rev: REV, root: '/repo' }
   const opened = anchor => ({ ...EMPTY_BROWSE, dirs: ['src/'], files: ['src/a.js'], cursor: 'src/a.js', anchor })

@@ -2611,6 +2611,24 @@ button.vcs-file-mark:hover::after {
   color: var(--dsw-alias-label-secondary);
 }
 
+/* A diff or full-text line is a cursor stop that spans the card, so its
+   cursor is a layer of the focus tint over the line's own add or delete fill,
+   with the thin ring while the keyboard is in use. A side-by-side row shows
+   it on both halves. */
+.vcs-tree [data-diff-stop='line']:focus,
+.vcs-tree [data-diff-peer-cursor],
+.vcs-tree .vcs-file-line:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 999px var(--vcs-cursor-fill);
+}
+
+.vcs-tree [data-diff-stop='line']:focus-visible,
+.vcs-tree .vcs-file-line:focus-visible {
+  box-shadow:
+    inset 0 0 0 var(--vcs-cursor-ring-width) var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)),
+    inset 0 0 0 999px var(--vcs-cursor-fill);
+}
+
 /* Controls ---------------------------------------------------------------- */
 
 /* Focusable aria-disabled buttons dim like disabled buttons while keeping focus and context menus. */

@@ -15,6 +15,7 @@
 
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
+  FocusEvent as ReactFocusEvent,
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
@@ -126,6 +127,56 @@ export type InteractionChange = (interacting: boolean) => void
 /** Opaque identity of the selection this comparison belongs to; compared by reference. */
 export type SelectionScope = object
 
+/** Which cells of rendered rows a span covers: one layout side, or both cells of a split row. */
+export type SpanSide = RenderSide | 'both'
+
+/** A run of rendered rows, inclusive, by their staging row positions (`data-diff-row-seq`). */
+export interface RowSpan {
+  from: number
+  to: number
+  side: SpanSide
+}
+
+/** The staging direction a line command writes. */
+export type LineDirection = 'stage' | 'unstage'
+
+/**
+ * The keyboard's access to one comparison's lines. The change tree owns the
+ * cursor and the range; the comparison knows which rows hold which changes.
+ */
+export interface LineCommands {
+  /** The comparison these commands read; a new one means the lines may have moved. */
+  readonly diff: object
+  /** The cells a keyboard cursor or range covers in this layout. */
+  readonly side: SpanSide
+  /** Whether this comparison can show a line selection at all. */
+  readonly selectable: boolean
+  /** Whether this comparison drew `element`. */
+  owns(element: unknown): boolean
+  /** The row position of one line stop; undefined for an expanded context line or another stop. */
+  rowOf(element: unknown): number | undefined
+  /** Whether a span holds a changed line this direction can write now. */
+  writable(direction: LineDirection, span: RowSpan): boolean
+  /** Write a span's changed lines in one direction; undefined when it holds none. */
+  write(direction: LineDirection, span: RowSpan): Promise<boolean> | undefined
+  /** Show a span as the line selection, or clear the selection. */
+  select(span: RowSpan | null): void
+}
+
+/** Report one comparison's line commands, or `null` on unmount. */
+export type RegisterLines = (commands: LineCommands | null) => void
+
+/**
+ * What the pointer did to the line selection: drew a range in the number
+ * column (from the row it pressed to the row it reached), or ended it.
+ */
+export type LineRangeEvent =
+  | { kind: 'pointer'; side: RenderSide; anchor: Element | null; end: Element | null }
+  | { kind: 'end' }
+
+/** Report a pointer range or the end of the selection. */
+export type LineRangeChange = (event: LineRangeEvent) => void
+
 /** One numbered line of a hunk. */
 export type HunkRow =
   | { kind: 'del'; old: number; new: undefined; text: string }
@@ -203,9 +254,12 @@ export interface HunkUi {
 /** One comparison whose fingerprint and writer make a line staging source. */
 export type ApplicableStageSource = StageSource & { onStageLines: StageLines; fingerprint: string }
 
-/** The line selection currently shown in the floating bar. */
+/**
+ * The line selection currently shown in the floating bar: drawn in the number
+ * column, across code text, or by the keyboard's range.
+ */
 export interface DiffSelection {
-  mode: 'gutter' | 'text'
+  mode: 'gutter' | 'text' | 'range'
   side: string
   keys: string[]
   top: number
@@ -324,6 +378,8 @@ export interface FileDiffProps {
   showStageState?: boolean
   onRegisterHunks?: RegisterHunks | undefined
   onRegisterSelectionClear?: RegisterSelectionClear | undefined
+  onRegisterLines?: RegisterLines | undefined
+  onLineRange?: LineRangeChange | undefined
   onInteractionChange?: InteractionChange | undefined
   selectionScope?: SelectionScope
   /** The full text that fills the gaps between hunks, when this comparison can show it. */
@@ -334,6 +390,35 @@ export interface FileDiffProps {
 
 /** Maximum rendered lines per comparison. */
 export const MAX_RENDERED_LINES = 5000
+
+/**
+ * The attributes of one line's keyboard stop. Every rendered line is a stop
+ * beside the hunk headers and gap rows; the change tree focuses it by script,
+ * so it stays out of the `Tab` order.
+ */
+const LINE_STOP = { 'data-diff-stop': 'line', tabIndex: -1 } as const
+
+/** The attribute that marks the cell beside a focused line in the other column. */
+const PEER_CURSOR = 'data-diff-peer-cursor'
+
+/**
+ * Mark the cell beside a focused line in the other column, so a side-by-side
+ * cursor covers both halves of its row. The columns draw the same sequence of
+ * lines, so the peer sits at the same position among its column's lines.
+ */
+function markPeer(columns: Record<'left' | 'right', HTMLElement | null>, target: unknown): HTMLElement | null {
+  const line = target as HTMLElement | null
+  if (line === null || typeof line !== 'object' || line.dataset?.diffStop !== 'line') return null
+  const side = line.dataset.diffSide === 'right' ? 'right' : 'left'
+  const own = columns[side]
+  const other = columns[side === 'left' ? 'right' : 'left']
+  if (own === null || other === null) return null
+  const at = Array.prototype.indexOf.call(own.querySelectorAll('[data-diff-stop="line"]'), line)
+  const peer = at < 0 ? undefined : other.querySelectorAll<HTMLElement>('[data-diff-stop="line"]')[at]
+  if (peer === undefined) return null
+  peer.setAttribute(PEER_CURSOR, '')
+  return peer
+}
 
 /** Delay (ms) before hiding the horizontal scrollbar thumb after scrolling stops. */
 const HSCROLL_IDLE_MS = 900
@@ -535,6 +620,12 @@ function SplitColumns({
   const paired = useMemo(() => hunks.map(hunk => ({ header: hunkHeader(hunk, t), rows: splitRows(hunk) })), [hunks, t])
   const columns = useRef<{ left: HTMLDivElement | null; right: HTMLDivElement | null }>({ left: null, right: null })
   const offsets = useRef({ left: { scrollLeft: 0, scrollTop: 0 }, right: { scrollLeft: 0, scrollTop: 0 } })
+  const peerRef = useRef<HTMLElement | null>(null)
+  const clearPeer = () => {
+    peerRef.current?.removeAttribute(PEER_CURSOR)
+    peerRef.current = null
+  }
+  useEffect(() => clearPeer, [])
   const follow = (side: 'left' | 'right') => (event: ReactUIEvent<HTMLDivElement>) => {
     const current = event.currentTarget
     onHorizontalScroll(current)
@@ -560,8 +651,15 @@ function SplitColumns({
     }
     return bases
   }, [paired])
-  return h('div', { className: 'vcs-diff-columns' },
-    (['left', 'right'] as const).map(side => h('div', {
+  return h('div', {
+    className: 'vcs-diff-columns',
+    onFocus: (event: ReactFocusEvent<HTMLDivElement>) => {
+      clearPeer()
+      peerRef.current = markPeer(columns.current, event.target)
+    },
+    onBlur: clearPeer,
+  },
+  (['left', 'right'] as const).map(side => h('div', {
       key: side,
       className: 'vcs-diff-column',
       'data-diff-side': side,
@@ -580,6 +678,7 @@ function SplitColumns({
           const selected = isSelected(position, cell?.kind, cell?.no)
           return h('div', {
             key: at,
+            ...LINE_STOP,
             className: `vcs-diff-side-line ${cell === undefined ? 'vcs-diff-empty' : `vcs-diff-${cell.kind}`}`,
             'data-diff-line': splitRowKind(row),
             'data-diff-new': side === 'right' ? cell?.no : undefined,
@@ -640,7 +739,7 @@ function nativeDiffSelection(body: HTMLElement | null): Selection | null {
  */
 function TextDiff({
   diff, split, wrap, onStageLines, stageScope, stageDisabled, stageSources, showStageState,
-  onRegisterHunks, onRegisterSelectionClear, onInteractionChange, selectionScope, context, t, locale,
+  onRegisterHunks, onRegisterSelectionClear, onRegisterLines, onLineRange, onInteractionChange, selectionScope, context, t, locale,
 }: TextDiffProps) {
   const note = noteOf(diff)
   const { hunks, truncated } = useMemo(() => renderedHunks(diff.hunks), [diff.hunks])
@@ -762,9 +861,15 @@ function TextDiff({
 
   // Scope changes and explicit refreshes end a selection before it can act
   // on a different comparison. Equal background payloads keep `diff` stable.
+  // The latest range listener, read by callbacks that outlive one render.
+  const rangeListener = useRef(onLineRange)
+  rangeListener.current = onLineRange
+  const endRange = useCallback(() => { rangeListener.current?.({ kind: 'end' }) }, [])
+
   useLayoutEffect(() => {
     const body = bodyRef.current
     setSelection(null)
+    endRange()
     dragRef.current = null
     textPointerRef.current = null
     selectingSideRef.current = null
@@ -780,7 +885,7 @@ function TextDiff({
       interactionRef.current = false
       nativeDiffSelection(body)?.removeAllRanges()
     }
-  }, [diff, split, wrap, selectionScope, onInteractionChange])
+  }, [diff, split, wrap, selectionScope, onInteractionChange, endRange])
 
   useLayoutEffect(() => {
     selectionRef.current = selection
@@ -791,11 +896,12 @@ function TextDiff({
     const native = nativeDiffSelection(bodyRef.current)
     if (selection === null && native === null && dragRef.current === null) return false
     setSelection(null)
+    endRange()
     dragRef.current = null
     native?.removeAllRanges()
     reportInteraction()
     return true
-  }, [selection, reportInteraction])
+  }, [selection, endRange, reportInteraction])
 
   useLayoutEffect(() => {
     if (onRegisterSelectionClear === undefined) return undefined
@@ -937,31 +1043,90 @@ function TextDiff({
     }
   }
 
-  /** Collect all stageable keys between two visual row indices on one side. */
-  const keysInRange = useCallback((side: RenderSide, startSeq: number, endSeq: number): string[] => {
+  /**
+   * Collect all stageable keys between two visual row indices on one side, or
+   * on both cells of the split rows between them, in row order.
+   */
+  const keysInRange = useCallback((side: SpanSide, startSeq: number, endSeq: number): string[] => {
     const low = Math.min(startSeq, endSeq)
     const high = Math.max(startSeq, endSeq)
-    const list = orderedBySide[side] ?? []
+    const list = side === 'both'
+      ? [...orderedBySide.left, ...orderedBySide.right].sort((a, b) => a.seq - b.seq)
+      : orderedBySide[side] ?? []
     return list.filter(entry => entry.seq >= low && entry.seq <= high).map(entry => entry.key)
   }, [orderedBySide])
 
   /** Find the DOM element for one visual row so the floating bar aligns near it. */
-  const rowElementFor = useCallback((side: RenderSide, seq: number): Element | null => {
+  const rowElementFor = useCallback((side: SpanSide, seq: number): Element | null => {
     const body = bodyRef.current
     if (body === null) return null
     return body.querySelector(`[data-diff-row-seq="${seq}"][data-diff-side="${side}"]`)
       ?? body.querySelector(`[data-diff-row-seq="${seq}"]`)
   }, [])
 
+  /** Select the rows a pointer drew in the number column, and hand the range to the keyboard. */
   const applyGutterRange = useCallback((side: RenderSide, startSeq: number, endSeq: number): void => {
     const keys = keysInRange(side, startSeq, endSeq)
     if (keys.length === 0) {
       setSelection(null)
+      endRange()
       return
     }
     const anchorEl = rowElementFor(side, Math.max(startSeq, endSeq))
     setSelection({ mode: 'gutter', side, keys, top: floatingTop(rootRef.current, anchorEl) })
-  }, [keysInRange, rowElementFor])
+    rangeListener.current?.({ kind: 'pointer', side, anchor: rowElementFor(side, startSeq), end: rowElementFor(side, endSeq) })
+  }, [endRange, keysInRange, rowElementFor])
+
+  /** The changed lines of a span that one direction would write. */
+  const spanTargets = useCallback((direction: LineDirection, span: RowSpan): StageTarget[] => (
+    keysInRange(span.side, span.from, span.to)
+      .map(key => targetByKey.get(key))
+      .filter((target): target is StageTarget => target !== undefined && target.checked === (direction === 'unstage'))
+  ), [keysInRange, targetByKey])
+
+  const lineCommands = useMemo((): LineCommands => ({
+    diff,
+    side: split ? 'both' : 'unified',
+    selectable: canStage,
+    owns: element => bodyRef.current?.contains(element as Node) === true,
+    rowOf: element => {
+      const stop = findAncestor(element, bodyRef.current, (node: ElementLike) => node?.dataset?.diffStop === 'line')
+      if (stop === null) return undefined
+      const own = stop.dataset?.diffRowSeq ?? stop.querySelector?.('[data-diff-row-seq]')?.dataset?.diffRowSeq
+      const seq = Number(own)
+      return own === undefined || !Number.isInteger(seq) ? undefined : seq
+    },
+    writable: (direction, span) => {
+      const targets = spanTargets(direction, span)
+      return targets.length > 0 && canApply(sourceFor(targets[0].origin.side))
+    },
+    write: (direction, span) => {
+      const targets = spanTargets(direction, span)
+      if (targets.length === 0) return undefined
+      // One direction writes one comparison side: unstaged lines stage, staged lines unstage.
+      const source = sourceFor(targets[0].origin.side)
+      if (!canApply(source)) return undefined
+      setSelection(null)
+      nativeDiffSelection(bodyRef.current)?.removeAllRanges()
+      const payload = targets.map(({ origin }): LineRef => ({ hunk: origin.hunk, line: origin.line }))
+      return applyChanges(source, payload, { hunk: targets[0].hunkPosition, restoreTo: 'line' })
+    },
+    select: span => {
+      const keys = span === null ? [] : keysInRange(span.side, span.from, span.to)
+      if (span === null || keys.length === 0) {
+        setSelection(previous => (previous === null ? previous : null))
+        return
+      }
+      const end = rowElementFor(span.side === 'both' ? 'left' : span.side, Math.max(span.from, span.to))
+      setSelection({ mode: 'range', side: span.side, keys, top: floatingTop(rootRef.current, end) })
+    },
+  }), [applyChanges, canApply, canStage, diff, keysInRange, rowElementFor, sourceFor, spanTargets, split])
+
+  useLayoutEffect(() => {
+    if (onRegisterLines === undefined) return undefined
+    onRegisterLines(lineCommands)
+    return () => { onRegisterLines(null) }
+  }, [lineCommands, onRegisterLines])
 
   // Track active gutter drag until pointerup on window.
   useEffect(() => {
@@ -1143,6 +1308,7 @@ function TextDiff({
     }
     lastAnchorRef.current = { side, seq }
     setSelection(null)
+    endRange()
     void applyChanges(source, [{ hunk: target.origin.hunk, line: target.origin.line }], {
       hunk: target.hunkPosition,
       restoreTo: 'line',
@@ -1153,7 +1319,10 @@ function TextDiff({
     const target = event.target
     if (findAncestor(target, bodyRef.current, (node: ElementLike) => node?.classList?.contains?.('vcs-diff-selection-bar') === true)) return
     if (findAncestor(target, bodyRef.current, (node: ElementLike) => node?.dataset?.lineStageable !== undefined)) return
-    if (selection?.mode === 'gutter') setSelection(null)
+    if (selection?.mode === 'gutter' || selection?.mode === 'range') {
+      setSelection(null)
+      endRange()
+    }
     if (onInteractionChange !== undefined && event.button === 0
       && findAncestor(target, bodyRef.current, (node: ElementLike) => node?.dataset?.diffRowSeq !== undefined) !== null) {
       textPointerRef.current = event.pointerId
@@ -1267,7 +1436,9 @@ function TextDiff({
       const text = contextLines?.[line - 1] ?? ''
       const spans = contextSpans?.get(line)
       const loading = contextLines === null ? 'true' : undefined
-      const shared = { key: line, 'data-diff-line': 'context', 'data-diff-context': '', 'data-diff-new': line, 'aria-busy': loading }
+      const shared = {
+        key: line, ...LINE_STOP, 'data-diff-line': 'context', 'data-diff-context': '', 'data-diff-new': line, 'aria-busy': loading,
+      }
       if (side === 'left' || side === 'right') {
         rows.push(h('div', { ...shared, className: 'vcs-diff-side-line vcs-diff-context', 'data-diff-side': side },
           contextNumber(side === 'left' ? old : line), h(DiffText, { text, spans })))
@@ -1398,6 +1569,7 @@ function TextDiff({
           const seq = rowSeq++
           return h('div', {
             key: at,
+            ...LINE_STOP,
             className: 'vcs-diff-split-line',
             'data-diff-line': splitRowKind(row),
             'data-diff-new': row.right?.no,
@@ -1412,6 +1584,7 @@ function TextDiff({
           const selected = isSelected(position, row.kind, activeNo)
           return h('div', {
             key: at,
+            ...LINE_STOP,
             className: `vcs-diff-line vcs-diff-${row.kind}`,
             'data-diff-line': row.kind,
             'data-diff-new': row.kind === 'del' ? undefined : row.new,
@@ -1442,6 +1615,8 @@ function TextDiff({
       'data-review-wrap': wrap || undefined,
       'data-line-staging': canStage || undefined,
       onPointerDown: handleBodyPointerDown,
+      // The click that ends a number-column drag belongs to the drag, not to the tree around it.
+      onClick: (event: ReactMouseEvent<HTMLDivElement>) => { if (suppressClickRef.current) event.stopPropagation() },
       onScroll: (event: ReactUIEvent<HTMLDivElement>) => { onHorizontalScroll(event.currentTarget) },
     }, children),
     selectionBar)
@@ -1484,7 +1659,7 @@ function diffSkeleton(label: string) {
  */
 export function FileDiff({
   state, split, wrap, retry, onStageLines, stageScope, stageDisabled, stageSources, showStageState,
-  onRegisterHunks, onRegisterSelectionClear, onInteractionChange, selectionScope, context, t, locale,
+  onRegisterHunks, onRegisterSelectionClear, onRegisterLines, onLineRange, onInteractionChange, selectionScope, context, t, locale,
 }: FileDiffProps) {
   let content: ReactNode
   if (state === undefined || state === 'loading') {
@@ -1508,7 +1683,8 @@ export function FileDiff({
     const oneSided = isOneSided(state)
     content = h(TextDiff, {
       diff: state, split: split && !oneSided, wrap, onStageLines, stageScope, stageDisabled,
-      stageSources, showStageState, onRegisterHunks, onRegisterSelectionClear, onInteractionChange, selectionScope, context, t, locale,
+      stageSources, showStageState, onRegisterHunks, onRegisterSelectionClear, onRegisterLines, onLineRange, onInteractionChange,
+      selectionScope, context, t, locale,
     })
   }
   return h('div', { className: 'vcs-diff-root' }, content)

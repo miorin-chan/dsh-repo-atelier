@@ -196,6 +196,7 @@ export function FileText({
       <div
         key={line}
         className="vcs-file-line"
+        tabIndex={-1}
         data-file-line={line}
         data-file-changed={changed ? '' : undefined}
         data-file-deleted={deleted ? '' : undefined}

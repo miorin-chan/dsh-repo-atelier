@@ -3,8 +3,11 @@
  *
  * The timeline and the change tree share one vocabulary: up/down or `k`/`j`
  * move through one vertical list, left/right or `h`/`l` move between panes or
- * into a row, and brackets move between tree rows. Each zone decides what a
- * direction means; command modifiers keep the key's usual meaning.
+ * into a row, Shift with up/down or `K`/`J` takes the change stride (one hunk
+ * or change mark), and brackets move between tree rows. Each arrow is its
+ * letter, and Shift means the same on both, so a mode that reads one reads
+ * the other. Each zone decides what a direction means; command modifiers keep
+ * the key's usual meaning.
  */
 
 /** Directions a movement key can ask for. */
@@ -89,7 +92,17 @@ export interface KeyEventLike {
   readonly altKey?: boolean
   readonly ctrlKey?: boolean
   readonly metaKey?: boolean
+  readonly shiftKey?: boolean
   getModifierState?(key: string): boolean
+}
+
+/**
+ * The key a movement helper reads. A letter counts by itself, whatever its
+ * case: Caps Lock turns `j` into `J` without Shift, and only Shift selects the
+ * change stride.
+ */
+function movementKey(event: KeyEventLike): string {
+  return event.key.length === 1 ? event.key.toLowerCase() : event.key
 }
 
 /**
@@ -117,10 +130,22 @@ export function anchorMenuPoint(
   return { clientX: rect.left + 12, clientY: rect.bottom ?? (rect.top + rect.height) }
 }
 
-/** The direction a key event asks for, or null when it asks for none. */
+/** The direction an unshifted key event asks for, or null when it asks for none. */
 export function movement(event: KeyEventLike): string | null {
-  if (!unmodified(event)) return null
-  return DIRECTIONS.get(event.key) ?? null
+  if (!unmodified(event) || event.shiftKey === true) return null
+  return DIRECTIONS.get(movementKey(event)) ?? null
+}
+
+/**
+ * The change step a key event asks for: `J` or `Shift+↓` 1, `K` or `Shift+↑`
+ * -1, 0 none. `Shift+←` / `Shift+→` stay unbound, as `H` / `L` do.
+ */
+export function changeStep(event: KeyEventLike): number {
+  if (!unmodified(event) || event.shiftKey !== true) return 0
+  const direction = DIRECTIONS.get(movementKey(event))
+  if (direction === DOWN) return 1
+  if (direction === UP) return -1
+  return 0
 }
 
 /** The row step a key event asks for: 1 forward, -1 backward, 0 none. */
@@ -204,7 +229,7 @@ export function zoneOf(element: unknown, stop: unknown = null): 'timeline' | 'tr
 
 /**
  * Whether `element` is (or sits inside) a cursor stop: a timeline row,
- * a change-tree row, or a diff stop (a hunk header or a gap row).
+ * a change-tree row, or a diff stop (a hunk header, a gap row, or a line).
  */
 export function isNavigationStop(element: unknown, stop: unknown = null): boolean {
   return findAncestor(element, stop, node => (

@@ -15,7 +15,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MutableRefObje
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import type { Api, DiffTarget, TreeListing } from '../api.js'
 import { formatCount, formatPlural, shortSha, statusKey } from '../format.js'
-import { BACK, DOWN, FORWARD, UP, findAncestor, hasAttr, isEditableTarget, movement, unmodified } from '../keys.js'
+import { BACK, DOWN, FORWARD, UP, changeStep, findAncestor, hasAttr, isEditableTarget, movement, unmodified } from '../keys.js'
 import { Input, SearchIcon } from '../primitives.js'
 import { Chevron, CheckIcon, CopyIcon, IconButton, LineStat } from '../ui.jsx'
 import {
@@ -42,6 +42,12 @@ const SEARCH_DELAY_MS = 150
 
 /** Height the sticky search box takes above the tree's rows. */
 const SEARCH_HEIGHT = 40
+
+/** The height of the sticky heads: the search box and one file head. */
+const STICKY_HEIGHT = SEARCH_HEIGHT + 28
+
+/** The height of one text line when layout does not report it. */
+const LINE_HEIGHT = 28
 
 /** Forget every kept listing; tests start from an empty cache. */
 export function clearListingCache(): void {
@@ -247,7 +253,7 @@ export function FileView({
   const reportReading = useCallback(() => {
     const root = scrollRef.current
     if (root === null || !restored.current) return
-    const reading = root.getBoundingClientRect().top + SEARCH_HEIGHT + 28
+    const reading = root.getBoundingClientRect().top + STICKY_HEIGHT
     for (const [path, body] of bodyEls.current) {
       const box = body.getBoundingClientRect()
       if (box.bottom <= reading || box.top > reading) continue
@@ -293,25 +299,27 @@ export function FileView({
     return () => { controller.abort() }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Scroll so a line of an open file sits just below the sticky heads, clamped to the file. */
-  const scrollToLine = useCallback((path: string, line: number) => {
+  /** Scroll so a line of an open file sits just below the sticky heads, clamped to the file; the line it reached. */
+  const scrollToLine = useCallback((path: string, line: number): HTMLElement | null => {
     const root = scrollRef.current
     const body = bodyEls.current.get(path)
-    if (root === null || body === undefined) return false
+    if (root === null || body === undefined) return null
     const lines = body.querySelectorAll<HTMLElement>('[data-file-line]')
-    if (lines.length === 0) return false
+    if (lines.length === 0) return null
     const target = lines[Math.min(line, lines.length) - 1]
-    root.scrollTop += target.getBoundingClientRect().top - root.getBoundingClientRect().top - SEARCH_HEIGHT - 28
-    return true
+    root.scrollTop += target.getBoundingClientRect().top - root.getBoundingClientRect().top - STICKY_HEIGHT
+    return target
   }, [])
 
   const onRendered = useCallback((path: string) => {
     const pending = anchorLine
     if (pending === null || pending.path !== path || restored.current) return
-    if (scrollToLine(path, pending.line)) {
-      restored.current = true
-      setAnchor({ path, line: pending.line, version: current })
-    }
+    const target = scrollToLine(path, pending.line)
+    if (target === null) return
+    restored.current = true
+    setAnchor({ path, line: pending.line, version: current })
+    // A cursor waiting on the file's row moves onto the line it came to read.
+    if (target.ownerDocument.activeElement === rowEls.current.get(browseKey(path))) target.focus({ preventScroll: true })
   }, [anchorLine, current, scrollToLine, setAnchor])
 
   useLayoutEffect(() => {
@@ -396,7 +404,87 @@ export function FileView({
     return true
   }
 
-  /** The tree's own keys: rows, opening, closing, and the search box. */
+  /** The lines of one open file, top to bottom. */
+  const fileLines = (path: string): HTMLElement[] => [...(bodyEls.current.get(path)?.querySelectorAll<HTMLElement>('[data-file-line]') ?? [])]
+
+  /** The text line an element is or sits in, with its file and place among that file's lines. */
+  const lineAt = (target: unknown): { path: string, at: number, lines: HTMLElement[] } | null => {
+    const line = findAncestor(target, scrollRef.current, element => hasAttr(element, 'data-file-line'))
+    if (line === null) return null
+    const path = [...bodyEls.current].find(([, body]) => body.contains(line as Node))?.[0]
+    if (path === undefined) return null
+    const lines = fileLines(path)
+    return { path, at: lines.indexOf(line as HTMLElement), lines }
+  }
+
+  /**
+   * Put the cursor on one text line. `reveal` scrolls only when the line
+   * leaves the view; `align` puts it right below the sticky heads.
+   */
+  const focusLine = (path: string, element: HTMLElement, placement: 'reveal' | 'align') => {
+    if (browseRef.current.cursor !== path) commitBrowse({ ...browseRef.current, cursor: path })
+    element.focus({ preventScroll: true })
+    const root = scrollRef.current
+    if (root === null) return
+    const top = element.getBoundingClientRect().top - root.getBoundingClientRect().top
+    const bottom = top + (element.offsetHeight || LINE_HEIGHT)
+    if (placement === 'align' || top < STICKY_HEIGHT) root.scrollTop += top - STICKY_HEIGHT
+    else if (bottom > root.clientHeight) root.scrollTop += Math.min(top - STICKY_HEIGHT, bottom - root.clientHeight)
+  }
+
+  /**
+   * `J` / `K`: jump to the next or previous start of a change run, a changed
+   * line after an unchanged one or a deletion mark, across open files.
+   */
+  const moveChange = (direction: number, rowIndex: number, from: number) => {
+    const starts = navRows.flatMap((row, index) => {
+      if (row.kind !== 'file' || !row.expanded) return []
+      const lines = fileLines(row.path)
+      return lines.flatMap((element, at) => (
+        hasAttr(element, 'data-file-deleted') || (hasAttr(element, 'data-file-changed') && !hasAttr(lines[at - 1], 'data-file-changed'))
+          ? [{ path: row.path, index, at, element }] : []
+      ))
+    })
+    const after = (start: { index: number, at: number }) => start.index > rowIndex || (start.index === rowIndex && start.at > from)
+    const before = (start: { index: number, at: number }) => start.index < rowIndex || (start.index === rowIndex && start.at < from)
+    const target = direction > 0 ? starts.find(after) : starts.filter(before).at(-1)
+    if (target !== undefined) focusLine(target.path, target.element, 'align')
+  }
+
+  /** Keys on a text line: `j` / `k` walk the lines, `J` / `K` the changes; Enter, Space and `h` fold the file. */
+  const handleLineKey = (event: ReactKeyboardEvent<HTMLElement>, line: { path: string, at: number, lines: HTMLElement[] }): boolean => {
+    const rowIndex = navRows.findIndex(row => row.kind === 'file' && row.path === line.path)
+    const row = navRows[rowIndex]
+    if (row === undefined) return false
+    const change = changeStep(event)
+    if (change !== 0) {
+      event.preventDefault()
+      moveChange(change, rowIndex, line.at)
+      return true
+    }
+    const direction = movement(event)
+    if (direction === DOWN || direction === UP) {
+      event.preventDefault()
+      const next = line.lines[line.at + (direction === DOWN ? 1 : -1)]
+      if (next !== undefined) focusLine(line.path, next, 'reveal')
+      else if (direction === UP) setCursor(line.path, true)
+      else if (navRows[rowIndex + 1] !== undefined) setCursor(navRows[rowIndex + 1].path, true)
+      return true
+    }
+    if (direction === BACK || ((event.key === 'Enter' || event.key === ' ') && unmodified(event))) {
+      event.preventDefault()
+      toggle(row, false)
+      pendingFocus.current = row.key
+      return true
+    }
+    if (direction === FORWARD) {
+      event.preventDefault()
+      return true
+    }
+    return false
+  }
+
+  /** The tree's own keys: rows, lines, opening, closing, and the search box. */
   const handleKey = (event: ReactKeyboardEvent<HTMLElement>): boolean => {
     if (event.defaultPrevented || isEditableTarget(event.target)) return false
     if (event.key === '/' && unmodified(event)) {
@@ -404,14 +492,29 @@ export function FileView({
       searchRef.current?.focus()
       return true
     }
+    const line = lineAt(event.target)
+    if (line !== null && line.at >= 0 && handleLineKey(event, line)) return true
     // Keys act on the row they come from, else on the cursor.
     const from = findAncestor(event.target, scrollRef.current, element => hasAttr(element, 'data-row-key'))
     const fromKey = from === null ? undefined : (from as HTMLElement).getAttribute('data-row-key') ?? undefined
     const index = navRows.findIndex(row => row.key === (fromKey ?? cursorKey))
     const row = navRows[index]
+    const change = changeStep(event)
+    if (change !== 0) {
+      event.preventDefault()
+      moveChange(change, index, -1)
+      return true
+    }
     const direction = movement(event)
     if (direction === UP || direction === DOWN) {
       event.preventDefault()
+      // An open file's lines sit between its row and the next one.
+      const inside = direction === DOWN ? (row?.kind === 'file' && row.expanded ? row : undefined) : navRows[index - 1]
+      const lines = inside?.kind === 'file' && inside.expanded ? fileLines(inside.path) : []
+      if (inside !== undefined && lines.length > 0) {
+        focusLine(inside.path, direction === DOWN ? lines[0] : lines[lines.length - 1], 'reveal')
+        return true
+      }
       const next = navRows[Math.max(0, Math.min(navRows.length - 1, index + (direction === DOWN ? 1 : -1)))]
       if (next !== undefined) setCursor(next.path, true)
       return true
@@ -461,6 +564,10 @@ export function FileView({
         commitBrowse({ ...browseRef.current, files: [] })
       },
       readingLine() {
+        // A cursor on a text line names its line exactly.
+        const focused = lineAt(scrollRef.current?.ownerDocument.activeElement)
+        const number = Number(focused === null ? undefined : focused.lines[focused.at]?.getAttribute('data-file-line'))
+        if (focused !== null && Number.isSafeInteger(number) && number > 0) return { path: focused.path, line: number }
         const anchor = anchorRef.current
         const cursor = browseRef.current.cursor
         if (anchor?.version != null && sameVersion(anchor.version, current) && (cursor === null || cursor === anchor.path)) {
