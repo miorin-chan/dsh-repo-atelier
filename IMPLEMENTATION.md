@@ -96,7 +96,7 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 构建删除源码里已不存在的 `lib/` 产物，`--check` 把它们与落后的产物一样报为过期。
 `client.js` 只把宿主模块表提供的 `react`、`react/jsx-runtime` 与 `@deepseek-ai/*` 设为 external，其余内联。
 Git 忽略这些产物。安装依赖和 `npm test` 都会生成它们，打包时 `lib/client/` 随 `lib/` 一并收录。
-`@miorin/repo-atelier` 是 `devDependencies`，本地联调为 `link:../../packages/repo-atelier`，发版前改钉精确版本；
+`@miorin/repo-atelier` 是 `devDependencies`，发布时钉死精确版本，本地联调可临时切 `link:../../packages/repo-atelier`；
 产物不新增运行时依赖。
 
 `npm run build:tools` 按 [tsconfig.tools.json](tsconfig.tools.json) 严格检查 `scripts/*.mts` 并在同目录生成 `.mjs`。
