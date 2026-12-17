@@ -1,8 +1,8 @@
-# dsh-vcs-panel
+# dsh-repo-atelier
 
 English | [中文](README.zh.md)
 
-Version control in the DeepSeek Harness right Sidebar.
+Repo Atelier, version control in the DeepSeek Harness right Sidebar.
 Adds a `VCS` tab to inspect working changes, syntax-highlighted diffs, and commit history with a lane graph,
 for both **Git** and **Jujutsu** repositories—and to act on Git branches, remote branches, tags,
 and commits in one place: check out, rename, delete, merge into the current branch, rebase the current branch
@@ -10,6 +10,7 @@ onto another, push a branch, check out or delete a remote branch, merge or pull 
 delete or push a tag, tag a commit, branch from it, check it out, cherry-pick, revert, drop, merge,
 rebase, or reset to it, stash changes and apply, recover, or drop a stash, or sync with the upstream.
 The panel itself is Repo Atelier (`@miorin/repo-atelier`); this plugin hosts it in DSH.
+This plugin was published as `@miorin/dsh-vcs-panel` up to 0.1.7.
 
 ## Screenshots
 
@@ -225,7 +226,7 @@ Then add the directory using either of these methods.
 - **In DSH:** Open **Plugins → Add plugin** and select the directory.
 - **Via CLI:**
   ```sh
-  dsh plugin --profile desktop add link:/path/to/dsh-vcs-panel
+  dsh plugin --profile desktop add link:/path/to/dsh-repo-atelier
   ```
 Restart DSH after adding. Disable or uninstall in **Plugins** at any time (restores Chat's default changed-files card).
 

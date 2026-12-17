@@ -322,7 +322,7 @@ function watchFixture(t, vcs = 'git', overrides) {
     host.dispose()
     rmSync(scratch, { recursive: true, force: true })
   })
-  return { ...host, scratch, root, params: { sessionId, repo: root }, handler: host.routes.get(WATCH_ROUTE) }
+  return { ...host, scratch, root, params: { scopeId: sessionId, repo: root }, handler: host.routes.get(WATCH_ROUTE) }
 }
 
 test('watch invalidates aggregate history once when a changed Agent turn ends', async t => {
@@ -454,7 +454,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
 
   const statusRoute = routes.find(r => r.path === '/api/vcs.status')
   const response = await statusRoute.fetch(new Request(
-    `http://127.0.0.1${route('/api/vcs.status', { sessionId: 's-main', repo: mainPath })}`,
+    `http://127.0.0.1${route('/api/vcs.status', { scopeId: 's-main', repo: mainPath })}`,
   ))
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('cache-control'), 'no-store')
@@ -464,7 +464,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
   left.abort()
   await assert.rejects(
     statusRoute.fetch(new Request(
-      `http://127.0.0.1${route('/api/vcs.status', { sessionId: 's-main', repo: mainPath })}`,
+      `http://127.0.0.1${route('/api/vcs.status', { scopeId: 's-main', repo: mainPath })}`,
       { signal: left.signal },
     )),
     error => error.name === 'AbortError',
@@ -473,7 +473,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
   const fetchRequest = mode => new Request('http://127.0.0.1/api/vcs.fetch', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ sessionId: 's-main', repo: mainPath, mode }),
+    body: JSON.stringify({ scopeId: 's-main', repo: mainPath, mode }),
     signal: left.signal,
   })
   await assert.rejects(fetchRoute.fetch(fetchRequest('auto')), { name: 'AbortError' })
@@ -487,7 +487,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
   const syncResponse = await syncRoute.fetch(new Request('http://127.0.0.1/api/vcs.sync', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ sessionId: 's-main', repo: mainPath }),
+    body: JSON.stringify({ scopeId: 's-main', repo: mainPath }),
     signal: left.signal,
   }))
   assert.equal(syncResponse.status, 409)
@@ -499,7 +499,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
   const switchResponse = await switchRoute.fetch(new Request('http://127.0.0.1/api/vcs.switch', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ sessionId: 's-main', repo: mainPath, branch: 'main' }),
+    body: JSON.stringify({ scopeId: 's-main', repo: mainPath, branch: 'main' }),
     signal: left.signal,
   }))
   assert.equal(switchResponse.status, 200)
@@ -613,7 +613,7 @@ test('vcs.turn records each turn\'s active branch across switches, validates inp
     emit('session/event', session, { type: 'turn/end', seq: 37, data: { turn: 4 } })
 
     // Each turn keeps the branch on which that turn ran, and never leaks cwd/snapshot/files.
-    const t1 = await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 's-turns', turn: 1, seq: 11 }))
+    const t1 = await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 's-turns', turn: 1, seq: 11 }))
     assert.equal(t1.status, 200)
     assert.deepEqual(t1.body, {
       turn: 1,
@@ -624,7 +624,7 @@ test('vcs.turn records each turn\'s active branch across switches, validates inp
       graphs: [{ path: realpathSync(repoDir), name: 'turn-branches', files: 1 }],
     })
 
-    const t2 = await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 's-turns', turn: 2, seq: 22 }))
+    const t2 = await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 's-turns', turn: 2, seq: 22 }))
     assert.equal(t2.status, 200)
     assert.deepEqual(t2.body, {
       turn: 2,
@@ -634,7 +634,7 @@ test('vcs.turn records each turn\'s active branch across switches, validates inp
       deleted: 5,
     })
 
-    const t3 = await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 's-turns', turn: 3, seq: 33 }))
+    const t3 = await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 's-turns', turn: 3, seq: 33 }))
     assert.equal(t3.status, 200)
     assert.deepEqual(t3.body, {
       turn: 3,
@@ -644,7 +644,7 @@ test('vcs.turn records each turn\'s active branch across switches, validates inp
       deleted: 0,
     })
 
-    const t4 = await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 's-turns', turn: 4 }))
+    const t4 = await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 's-turns', turn: 4 }))
     assert.equal(t4.status, 200)
     assert.deepEqual(t4.body, {
       turn: 4,
@@ -659,7 +659,7 @@ test('vcs.turn records each turn\'s active branch across switches, validates inp
     emit('session/event', unbornSession, { type: 'turn/start', seq: 1, data: { turn: 1 } })
     emit('session/event', unbornSession, { type: 'tool/result', seq: 2, data: { turn: 1, message: { isError: false } } })
     await emitStopping(unbornSession, 1)
-    const unborn = await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 's-unborn', turn: 1 }))
+    const unborn = await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 's-unborn', turn: 1 }))
     assert.equal(unborn.status, 200)
     assert.deepEqual(unborn.body.head, { kind: 'unborn' })
 
@@ -667,23 +667,23 @@ test('vcs.turn records each turn\'s active branch across switches, validates inp
     emit('session/event', plainSession, { type: 'turn/start', seq: 1, data: { turn: 1 } })
     emit('session/event', plainSession, { type: 'tool/result', seq: 2, data: { turn: 1, message: { isError: false } } })
     await emitStopping(plainSession, 1)
-    const plain = await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 's-plain', turn: 1, seq: 44 }))
+    const plain = await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 's-plain', turn: 1, seq: 44 }))
     assert.equal(plain.status, 200)
     assert.deepEqual(plain.body, { turn: 1, head: null, changed: 1, added: 7, deleted: 0 })
 
     // Validation & missing-turn refusals.
     assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { turn: 1 }))).status, 400)
-    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 'missing', turn: 1 }))).status, 409)
-    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 's-nocwd', turn: 1 }))).status, 409)
-    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 's-turns', turn: 0 }))).status, 400)
-    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 's-turns', turn: 1, seq: -1 }))).status, 400)
-    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 's-turns', turn: 2, seq: 11 }))).status, 400)
-    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 's-turns', turn: 99, seq: 999 }))).status, 404)
+    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 'missing', turn: 1 }))).status, 409)
+    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 's-nocwd', turn: 1 }))).status, 409)
+    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 's-turns', turn: 0 }))).status, 400)
+    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 's-turns', turn: 1, seq: -1 }))).status, 400)
+    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 's-turns', turn: 2, seq: 11 }))).status, 400)
+    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 's-turns', turn: 99, seq: 999 }))).status, 404)
 
     // Session disposal clears recorded heads.
     summaries.clear()
     emit('session/disposed', session)
-    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { sessionId: 's-turns', turn: 1 }))).status, 404)
+    assert.equal((await call(turnHandlers.turn, route('/api/vcs.turn', { scopeId: 's-turns', turn: 1 }))).status, 404)
   } finally {
     detach()
     rmSync(repoDir, { recursive: true, force: true })
@@ -711,7 +711,7 @@ test('vcs.turn records Jujutsu working-copy change ids without snapshotting', { 
     listeners.get('session/event')(jjSession, { type: 'turn/start', seq: 1, data: { turn: 1 } })
     listeners.get('session/event')(jjSession, { type: 'tool/result', seq: 6, data: { turn: 1, message: { isError: false } } })
     await listeners.get('agent/turn-stopping')({ agent: { session: jjSession }, turn: 1 })
-    const answer = await call(jjHandlers.turn, route('/api/vcs.turn', { sessionId: 's-jj', turn: 1, seq: 7 }))
+    const answer = await call(jjHandlers.turn, route('/api/vcs.turn', { scopeId: 's-jj', turn: 1, seq: 7 }))
     assert.equal(answer.status, 200)
     assert.deepEqual(answer.body, {
       turn: 1,

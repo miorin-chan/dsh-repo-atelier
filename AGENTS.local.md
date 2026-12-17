@@ -1,6 +1,6 @@
 # AGENTS.local
 
-本文件补充 [AGENTS.md](AGENTS.md)，记录 dsh-vcs-panel 的项目约定。
+本文件补充 [AGENTS.md](AGENTS.md)，记录 dsh-repo-atelier 的项目约定。
 与通用规则冲突时以本文件为准。项目文档入口见 [docs/README.md](docs/README.md)。
 
 ## 项目入口
@@ -155,7 +155,7 @@
 - 保持插件可以独立安装、启用与停用，并保持 npm 公开发布所需的包结构。
   保留 `src/`、`scripts/`、`tsconfig.json` 与现有的 `test/`。
 - `npm run check` 一次运行测试、类型检查、产物新鲜度与类型包版本钉住。
-- 在工作区根目录运行 `node tools/new-dsh-plugin/cli.mts --check plugins/dsh-vcs-panel` 检查骨架。
+- 在工作区根目录运行 `node tools/new-dsh-plugin/cli.mts --check plugins/dsh-repo-atelier` 检查骨架。
 - 重排修改过的英文 Markdown 时，在项目根目录运行 `docs/scripts/reflow md <path>`。
   命令需要 Python 3.11 或更新版本。
 - 在项目根运行 `prek install`，之后提交时会自动重排暂存的 Markdown。

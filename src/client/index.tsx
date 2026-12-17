@@ -1,5 +1,5 @@
 /**
- * Browser half of `dsh-vcs-panel`.
+ * Browser half of `dsh-repo-atelier`.
  *
  * Registers the version control page in the right Sidebar: its tab type, guide
  * card, localized chip, and body, plus the per-turn entry in
@@ -74,6 +74,7 @@ const NS = 'vcs'
  * Right-Sidebar identity: the type's id (also the key its body and title
  * register under), the kind pages open by, and the guide card that offers it.
  */
+/** Sidebar tab type id; it predates the rename and stays so restored layouts keep the tab. */
 const TAB_ID = 'dsh-vcs-panel'
 /** The panel's dictionaries plus the copy of this plugin's own entry points. */
 const LOCALE_DICTIONARIES = Object.freeze({
@@ -209,15 +210,15 @@ function registerSessionShortcut(
     return scope.shortcuts.register(command)
   } catch (error) {
     if (options.fallbackUnbound) {
-      console.warn('dsh-vcs-panel: shortcut default is unavailable', error)
+      console.warn('dsh-repo-atelier: shortcut default is unavailable', error)
       try {
         return scope.shortcuts.register({ ...command, defaults: {} })
       } catch (fallbackError) {
-        console.warn('dsh-vcs-panel: shortcut could not be registered', fallbackError)
+        console.warn('dsh-repo-atelier: shortcut could not be registered', fallbackError)
         return () => {}
       }
     }
-    console.warn(`dsh-vcs-panel: ${options.id} could not be registered`, error)
+    console.warn(`dsh-repo-atelier: ${options.id} could not be registered`, error)
     return () => {}
   }
 }
@@ -299,17 +300,17 @@ export function apply(ctx: Context): void {
       provideAtelierPrimitives(null)
       provideAtelierTokenPrefix(ATELIER_TOKEN_PREFIX)
     }
-  }, 'dsh-vcs-panel: primitives and tokens')
-  ctx.effect(() => ctx.locale.register(NS, LOCALE_DICTIONARIES), 'dsh-vcs-panel: locale')
+  }, 'dsh-repo-atelier: primitives and tokens')
+  ctx.effect(() => ctx.locale.register(NS, LOCALE_DICTIONARIES), 'dsh-repo-atelier: locale')
   ctx.effect(() => {
     const style = document.createElement('style')
-    style.dataset.plugin = 'dsh-vcs-panel'
+    style.dataset.plugin = 'dsh-repo-atelier'
     style.textContent = atelierStyles(DSH_TOKEN_PREFIX)
     document.head.appendChild(style)
     return () => { style.remove() }
-  }, 'dsh-vcs-panel: styles')
+  }, 'dsh-repo-atelier: styles')
 
-  ctx.effect(() => ctx.uiConversation.events.register(createTurnChangesDefinition()), 'dsh-vcs-panel: turn changes')
+  ctx.effect(() => ctx.uiConversation.events.register(createTurnChangesDefinition()), 'dsh-repo-atelier: turn changes')
 
   const turnSummaries = createTurnSummaryStore()
   ctx.effect(() => {
@@ -320,11 +321,11 @@ export function apply(ctx: Context): void {
       if (typeof disposeReset === 'function') disposeReset()
       turnSummaries.dispose()
     }
-  }, 'dsh-vcs-panel: turn summaries')
+  }, 'dsh-repo-atelier: turn summaries')
 
   const t: Translate = ctx.locale.bind(NS)
   const tabTitles = createTabTitleStore()
-  ctx.effect(() => () => { tabTitles.dispose() }, 'dsh-vcs-panel: tab titles')
+  ctx.effect(() => () => { tabTitles.dispose() }, 'dsh-repo-atelier: tab titles')
 
   /**
    * Track the active UI locale so dates and counts follow the language switch.
@@ -366,7 +367,7 @@ export function apply(ctx: Context): void {
     }), [floating, fullscreen])
     const navRevision = tab.navigation?.revision ?? 0
     const graphTarget = tab.navigation?.params
-    const turnGraph = useMemo(() => graphTarget?.sessionId === props.sessionId && Array.isArray(graphTarget.graphs) && navRevision > 0
+    const turnGraph = useMemo(() => graphTarget?.scopeId === props.sessionId && Array.isArray(graphTarget.graphs) && navRevision > 0
       ? { ...graphTarget, revision: navRevision } : undefined, [graphTarget, navRevision, props.sessionId])
     const [focusRequest, setFocusRequest] = useState(tab.visible && navRevision > 0 ? 1 : 0)
     const wasVisibleRef = useRef(tab.visible)
@@ -389,6 +390,7 @@ export function apply(ctx: Context): void {
       <ViewErrorBoundary key={props.sessionId} t={t}>
         <RepoAtelier
           {...props}
+          scopeId={props.sessionId}
           locale={locale}
           visible={tab.visible}
           focusRequest={focusRequest}
@@ -455,20 +457,20 @@ export function apply(ctx: Context): void {
 
   ctx.effect(
     () => ctx.sidebarRightTabs.register(sidebarDefinition),
-    'dsh-vcs-panel: sidebar tab type',
+    'dsh-repo-atelier: sidebar tab type',
   )
 
   ctx.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register({
     name: 'sidebar.right.pane.tab',
     key: TAB_ID,
     locale: NS,
-  }, SidebarVcsView)), 'dsh-vcs-panel: sidebar tab body')
+  }, SidebarVcsView)), 'dsh-repo-atelier: sidebar tab body')
 
   ctx.effect(() => slots.inject('sidebar.right.pane.tab.title', () => slots.register({
     name: 'sidebar.right.pane.tab.title',
     key: TAB_ID,
     locale: NS,
-  }, VcsTabTitle)), 'dsh-vcs-panel: sidebar tab title')
+  }, VcsTabTitle)), 'dsh-repo-atelier: sidebar tab title')
 
   ctx.effect(() => slots.inject('conversation.chat.turnTail', () => {
     /**
@@ -505,7 +507,7 @@ export function apply(ctx: Context): void {
             if (ctx.sidebarRight.mounted.getSnapshot() !== props.sessionId) return
             const graphs = summary?.graphs
             ctx.sidebarRight.openTab(TAB_KIND, graphs === undefined ? undefined : {
-              params: { sessionId: props.sessionId, graphs },
+              params: { scopeId: props.sessionId, graphs },
             })
           }}
         />
@@ -523,13 +525,13 @@ export function apply(ctx: Context): void {
       order: TURN_TAIL_ORDER,
       locale: NS,
     }, TurnTailEntry)
-  }), 'dsh-vcs-panel: turn tail')
+  }), 'dsh-repo-atelier: turn tail')
 
   // The shortcut is optional: without the host services the page keeps its
   // normal registrations and simply has no global key.
   ctx.inject(['shortcuts', 'sessions'], scope => {
-    scope.effect(() => registerPanelShortcut(ctx, scope, t), 'dsh-vcs-panel: panel shortcut')
-    scope.effect(() => registerLayoutShortcut(ctx, scope, t, OVERVIEW_SHORTCUT_ID, 'shortcut.overview', 'overview'), 'dsh-vcs-panel: overview shortcut')
-    scope.effect(() => registerLayoutShortcut(ctx, scope, t, TILE_SHORTCUT_ID, 'shortcut.tile', 'tile'), 'dsh-vcs-panel: tile shortcut')
+    scope.effect(() => registerPanelShortcut(ctx, scope, t), 'dsh-repo-atelier: panel shortcut')
+    scope.effect(() => registerLayoutShortcut(ctx, scope, t, OVERVIEW_SHORTCUT_ID, 'shortcut.overview', 'overview'), 'dsh-repo-atelier: overview shortcut')
+    scope.effect(() => registerLayoutShortcut(ctx, scope, t, TILE_SHORTCUT_ID, 'shortcut.tile', 'tile'), 'dsh-repo-atelier: tile shortcut')
   })
 }

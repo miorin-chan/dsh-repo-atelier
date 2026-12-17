@@ -1,4 +1,4 @@
-# 实现：dsh-vcs-panel
+# 实现：dsh-repo-atelier
 
 本文记录 Repo Atelier 在 DSH 里的适配：宿主端口怎样由 DSH 服务提供、路由与页签怎样注册、客户端接缝与构建。
 引擎路由、数据形状、上限、面板管线与复用来源见 `packages/repo-atelier/IMPLEMENTATION.md`。
@@ -24,7 +24,7 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 | `scopes` | `ctx.sessions.get(id)` 的 `header.cwd`；仍在使用的目录取每个会话的 `cwd` 与 `workingDirectory` 服务给出的当前目录 |
 | `activity` | `session/event` 中的 `tool/call`（只取写文件工具 `write`、`edit`、`apply_patch`、`str_replace_editor`，路径从参数的 `path` 解析）、`tool/result`、`workspace/changes` 与 `turn/end`，以及 `session/disposed` |
 | `turns` | `head` 来自插件的[回合追踪器](src/lib/turns.ts)，`summary` 来自 `workspaceChanges` 服务（经 `ctx.get` 读取） |
-| `logger` | `ctx.logger`，消息加 `dsh-vcs-panel: ` 前缀 |
+| `logger` | `ctx.logger`，消息加 `dsh-repo-atelier: ` 前缀 |
 
 回合追踪器订阅 `session/event`、`session/disposed`、`agent/turn-stopping` 与 `tools/pre-execute`，
 在每轮开始与结束时用 Repo Atelier 的后端读取所在仓库的头指针，供轮末横幅与 `vcs.turn` 使用。
@@ -74,7 +74,7 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   宿主 DOM 标记变更时仅退化为重新显示原卡片。
 - **原语、主题与词条**：`apply` 先把宿主模块表里的 `@deepseek-ai/dsh-client-ui-primitives`（`try/catch` 可
   选读取）交给 `provideAtelierPrimitives`，并以 `provideAtelierTokenPrefix('--dsw-')` 让内联颜色解析到 DSH 主题；
-  样式以 `atelierStyles('--dsw-')` 注入单个 `<style data-plugin="dsh-vcs-panel">`。
+  样式以 `atelierStyles('--dsw-')` 注入单个 `<style data-plugin="dsh-repo-atelier">`。
   `vcs` 命名空间注册的是 Repo Atelier 词条与插件入口文案（[entry-locales.ts](src/client/entry-locales.ts)：
   引导卡片、快捷键与轮末横幅）合并后的八语字典；未知 locale 跟随宿主回退到英文。
   插件列表展示名与描述位于 `locale/*.json`。
@@ -107,11 +107,12 @@ DSH 类型包只以 `import type` 使用：服务声明集中在 `src/dsh.d.ts`�
 中声明 `@deepseek-ai/dsh-client-ui-renderer`）。
 类型包版本由[版本同步工具](scripts/sync-types.mts)钉到运行中的 DSH 与 cordis。
 
-## 仍留在 Repo Atelier 里的 DSH 痕迹
+## 保留的标识与待办
 
-拆分保持零行为变化，以下几处这一轮原样保留，随插件改名一并处理：
+改名前就存在的持久标识原样保留，原因见[产品设计](DESIGN.md#品牌名与保留的标识)：
+插件行 ID `dsh-vcs-panel`（`cordis.patch.yml`）、右侧栏页签类型与轮末条目 ID `dsh-vcs-panel`、
+页签种类 `vcs`、快捷键 ID `vcs.view.*`、词条命名空间 `vcs`、仓库配置 `.dsh/vcs-panel.json`、
+`sessionStorage` 键前缀 `vcs:` 与 DOM 类名前缀 `vcs-`。
 
-- 插件自有界面（轮末横幅、页签标题）的样式，以及隐藏宿主改动卡片的规则，仍写在 Repo Atelier 的样式表里，
-  好让注入的样式文本与拆分前逐字节相同。
-- 线协议的作用域字段仍叫 `sessionId`，仓库配置仍存为会话目录下的 `.dsh/vcs-panel.json`，
-  面板状态的 `sessionStorage` 键前缀仍是 `vcs:`，DOM 类名前缀仍是 `vcs-`。
+插件自有界面（轮末横幅、页签标题）的样式，以及隐藏宿主改动卡片的规则，仍写在 Repo Atelier 的样式表里，
+拆分时为了让注入的样式文本逐字节不变而保留；它们应迁到插件自己的样式里。

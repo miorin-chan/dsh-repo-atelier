@@ -1,13 +1,14 @@
-# dsh-vcs-panel
+# dsh-repo-atelier
 
 [English](README.md) | 中文
 
-DeepSeek Harness 右侧栏里的版本管理插件。
+Repo Atelier：DeepSeek Harness 右侧栏里的版本管理插件。
 在右侧栏新增 `版本管理` 页签（其他语言为 `VCS`），支持 **Git** 与 **Jujutsu** 仓库的工作区改动、语法高亮 diff，
 以及带 lane 图的提交历史，并可在同一处完成 Git 分支、远程分支、标签与提交操作：检出、重命名、删除、合并到当前分支、
 把当前分支变基到另一分支、推送分支、检出或删除远程分支、把远程分支合并或拉取到当前分支、删除或推送标签，
 在提交上创建标签或分支、检出提交、拣选、还原、丢弃、合并、变基或重置，贮藏改动并应用、取回或丢弃贮藏，或与上游同步。
 面板本身是 Repo Atelier（`@miorin/repo-atelier`），本插件把它接入 DSH。
+本插件在 0.1.7 及之前以 `@miorin/dsh-vcs-panel` 发布。
 
 ## 实拍截图
 
@@ -161,7 +162,7 @@ DeepSeek Harness 右侧栏里的版本管理插件。
 - **界面安装：** 打开 **Plugins → Add plugin** 并选择该目录。
 - **命令行安装：**
   ```sh
-  dsh plugin --profile desktop add link:/path/to/dsh-vcs-panel
+  dsh plugin --profile desktop add link:/path/to/dsh-repo-atelier
   ```
 添加后重启 DSH。可随时在 **Plugins** 中停用或卸载（卸载后恢复对话默认的改动文件卡片）。
 

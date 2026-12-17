@@ -2,6 +2,11 @@
 
 ## 未发布
 
+- 改名为 `@miorin/dsh-repo-atelier`，插件列表标题改为 Repo Atelier，仓库与目录随之改名；
+  页签与引导卡片仍显示「版本管理」/ `VCS`。
+  插件行 ID、页签类型、快捷键 ID、仓库配置文件与会话存储键保持不变，键位、配置与阅读状态无需迁移。
+  日志与副作用标签的前缀改为 `dsh-repo-atelier: `。 面板请求里的作用域字段随 Repo Atelier
+  由 `sessionId` 改为 `scopeId`。
 - 面板改由 Repo Atelier（`@miorin/repo-atelier`）提供，本插件只保留 DSH 适配：会话即作用域、会话事件即代理活动、
   回合追踪、右侧栏页签、引导卡片、轮末横幅与快捷键。 构建把 Repo Atelier 内联进 `client.js` 与 `lib/repo-atelier.js`；
   路由、存储键、DOM 类名、快捷键 ID 与词条不变，注入的样式文本与界面截图与拆分前一致。

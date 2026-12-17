@@ -54,7 +54,7 @@ function localeStub(active = 'zh', calls = []) {
 
 test('client.js registers the expected module id and exports apply/inject', () => {
   const { plugin, registered } = loadBundle()
-  assert.equal(registered.id, '@miorin/dsh-vcs-panel')
+  assert.equal(registered.id, '@miorin/dsh-repo-atelier')
   assert.deepEqual(plugin.inject, ['slots', 'locale', 'uiConversation', 'sidebarRight', 'sidebarRightTabs'])
   assert.equal(typeof plugin.apply, 'function')
 })
@@ -353,8 +353,8 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     renderBanner({ ...props, turn: makeTurn(2, 24) })
     const cleanupTurn2 = await flushEffects()
     assert.deepEqual(fetchCalls, [
-      '/api/vcs.turn?sessionId=session-1&turn=1&seq=12',
-      '/api/vcs.turn?sessionId=session-1&turn=2&seq=24',
+      '/api/vcs.turn?scopeId=session-1&turn=1&seq=12',
+      '/api/vcs.turn?scopeId=session-1&turn=2&seq=24',
     ])
 
     const withCounts = renderBanner(props).props.children
@@ -362,14 +362,14 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.equal(withCounts.props['aria-label'], 'feat/turn-1 · vcs:turn.filesChanged.other:2 · vcs:turn.openGraph:alpha (+1,234 −0)')
     withCounts.props.onClick()
     const graph = { path: '/workspace/alpha', name: 'alpha', files: 2 }
-    assert.deepEqual(sidebarOpened[1], ['vcs', { params: { sessionId: 'session-1', graphs: [graph] } }])
+    assert.deepEqual(sidebarOpened[1], ['vcs', { params: { scopeId: 'session-1', graphs: [graph] } }])
     renderBanner({ ...props, sessionId: 'background' }).props.children.props.onClick()
     assert.equal(sidebarOpened.length, 2, 'a retained transcript cannot navigate the visible session')
     const navigated = body.component({
       sessionId: 'session-1',
-      useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 6, params: { sessionId: 'session-1', graphs: [graph] } } } }),
+      useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 6, params: { scopeId: 'session-1', graphs: [graph] } } } }),
     })
-    assert.deepEqual(navigated.props.children.props.turnGraph, { sessionId: 'session-1', revision: 6, graphs: [graph] })
+    assert.deepEqual(navigated.props.children.props.turnGraph, { scopeId: 'session-1', revision: 6, graphs: [graph] })
     const [, right] = withCounts.props.children
     const [stat, popout] = right.props.children
     assert.equal(stat.props.className, 'vcs-turn-stat')

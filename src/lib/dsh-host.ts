@@ -17,7 +17,7 @@ import type { TurnTracker } from './turns.js'
 import { isTurnNumber, MUTATION_TOOLS, workspaceChangesService } from './turns.js'
 
 /** Prefix of every diagnostic line this plugin writes to the Host log. */
-const LOG_PREFIX = 'dsh-vcs-panel: '
+const LOG_PREFIX = 'dsh-repo-atelier: '
 
 /** Session events that carry agent activity. */
 const ACTIVITY_EVENTS = new Set(['tool/call', 'tool/result', 'workspace/changes', 'turn/end'])

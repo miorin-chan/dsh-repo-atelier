@@ -1,17 +1,18 @@
 {
-  "name": "@miorin/dsh-vcs-panel",
+  "name": "@miorin/dsh-repo-atelier",
   "version": "0.1.7",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
   },
-  "description": "Version control panel for DeepSeek Harness, in the right sidebar: working changes, their diffs, and history with a lane graph, for Git and Jujutsu repositories, plus Git branch, remote-branch, tag, and commit actions and one-click upstream sync.",
+  "description": "Repo Atelier in the DeepSeek Harness right sidebar: working changes, their diffs, and history with a lane graph, for Git and Jujutsu repositories, plus Git branch, remote-branch, tag, and commit actions and one-click upstream sync.",
   "icon": "./icon.svg",
   "type": "module",
   "keywords": [
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
+    "repo-atelier",
     "vcs",
     "version-control",
     "git",
@@ -104,10 +105,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/miorin-chan/dsh-vcs-panel.git"
+    "url": "git+https://github.com/miorin-chan/dsh-repo-atelier.git"
   },
-  "homepage": "https://github.com/miorin-chan/dsh-vcs-panel#readme",
+  "homepage": "https://github.com/miorin-chan/dsh-repo-atelier#readme",
   "bugs": {
-    "url": "https://github.com/miorin-chan/dsh-vcs-panel/issues"
+    "url": "https://github.com/miorin-chan/dsh-repo-atelier/issues"
   }
 }

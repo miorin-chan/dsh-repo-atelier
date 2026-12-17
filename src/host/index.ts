@@ -1,5 +1,5 @@
 /**
- * Host half of `dsh-vcs-panel`.
+ * Host half of `dsh-repo-atelier`.
  *
  * Authenticated routes under `/api/vcs.*` expose one repository's
  * working changes, a single file's hunks and full text at one version, one version's directories and
@@ -63,21 +63,21 @@ export function apply(ctx: Context, config: unknown): void {
   if (!normalizeConfig(config).enabled) return
 
   const lifetime = new AbortController()
-  ctx.effect(() => () => lifetime.abort(), 'dsh-vcs-panel: lifetime')
+  ctx.effect(() => () => lifetime.abort(), 'dsh-repo-atelier: lifetime')
 
   const base = createDshHost(ctx)
   const backends = createBackends(base)
   const turnTracker = createTurnTracker(ctx, base, { backends, signal: lifetime.signal })
-  ctx.effect(() => turnTracker.attach(), 'dsh-vcs-panel: turn heads')
+  ctx.effect(() => turnTracker.attach(), 'dsh-repo-atelier: turn heads')
   const host = { ...base, turns: dshTurns(ctx, turnTracker) }
 
   const watchHub = createWatchHub(host, { signal: lifetime.signal })
-  ctx.effect(() => watchHub.attach(), 'dsh-vcs-panel: refresh signals')
+  ctx.effect(() => watchHub.attach(), 'dsh-repo-atelier: refresh signals')
 
   for (const route of createAtelierRoutes(host, { backends, watchHub, signal: lifetime.signal })) {
     ctx.effect(
       () => ctx.connection.fetch.register({ ...route, requestBody: 'buffered' }),
-      `dsh-vcs-panel: ${route.path}`,
+      `dsh-repo-atelier: ${route.path}`,
     )
   }
 }

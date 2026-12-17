@@ -256,7 +256,7 @@ export function createTurnTracker(
         } catch (error) {
           if (!combinedSignal.aborted) {
             ctx.logger?.warn?.(
-              `dsh-vcs-panel: ${error instanceof Error ? error.message : String(error)}`,
+              `dsh-repo-atelier: ${error instanceof Error ? error.message : String(error)}`,
             )
           }
         }

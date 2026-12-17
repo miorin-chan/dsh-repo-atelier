@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Versionsverwaltungs-Panel",
+    "title": "Repo Atelier",
     "description": "Fügt der rechten Seitenleiste einen Tab zur Versionsverwaltung für Git- und Jujutsu-Repositories hinzu: laufende Änderungen mit Datei-Diffs sowie Commit-Verlauf mit Lane-Graph und Commit-Details. Das Durchsehen ist schreibgeschützt bis auf Sync, Branch- und Tag-Aktionen sowie Commit-Aktionen: Branch- und Tag-Menüs checken aus, benennen um, löschen, mergen, rebasen, pushen, löschen oder pushen Refs; das Commit-Menü erstellt Tags und Branches, checkt aus, pickt, revertiert, verwirft, mergt, rebased oder setzt auf einen Commit zurück. Ein Remote-Branch-Badge erstellt einen trackingenden lokalen Branch, löscht den Branch auf dem Remote, mergt ihn oder pullt ihn in den aktuellen Branch. Kollidierende Schreibvorgänge werden abgebrochen; ein Hard-Reset verwirft Index- und Arbeitsbaumänderungen erst nach dieser Auswahl. Es wird nicht bereitgestellt, force-gepusht, Konflikte editiert oder ein Remote-Branch erstellt. Jujutsu kann beim Lesen die Arbeitskopie als Snapshot sichern."
   }
 }
