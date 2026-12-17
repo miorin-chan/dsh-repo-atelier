@@ -689,6 +689,83 @@ test('ChangeTree pages with J, K, Shift with the arrows, and the paging keys, ke
   })
 })
 
+test('ChangeTree leaves the cursor in place while a wheel scroll keeps it in view, and moves it only to the edge it would leave', async () => {
+  await withHarness(async harness => {
+    const { ChangeTree } = await loadClientModule('src/client/detail/ChangeTree.tsx', harness)
+    const groups = [{ id: 'unstaged', header: true, entries: [{ path: 'a.js', status: 'M', added: 40, deleted: 0 }] }]
+    const long = Array.from({ length: 40 }, (_, at) => `+l${at + 1}`)
+    let cursorInView = true
+    const render = () => harness.mount(harness.react.createElement(ChangeTree, {
+      api: { async diff(_repo, target) {
+        return {
+          kind: 'text', path: target.path, before: true, after: true,
+          hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 40, lines: long }],
+        }
+      } },
+      repo: '/repo', rev: null, rows: buildNodeRows(groups), budget: budgetFolds(streamSections(groups, {}, null)),
+      folds: { 'unstaged|a.js': false }, split: false, wrap: false, cursorInView, revision: 0,
+      cache: new Map(), initialAnchor: null, onReading() {}, onToggleRow() {}, onBulkFold() {}, onLeave() {},
+      control: { current: null }, t, locale: 'en-US',
+    }))
+    render()
+    harness.intersections[0].trigger(() => true)
+    await harness.settle()
+
+    // A 500px view under 56px of sticky heads; a.js draws its header at 100
+    // and forty 28px lines from 128.
+    const treeEl = harness.document.body.querySelector('.vcs-tree')
+    const groupWrap = treeEl.querySelector('.vcs-tree-group')
+    const fileA = treeEl.querySelector('.vcs-tree-file')
+    const lines = treeEl.querySelectorAll('[data-diff-stop="line"]')
+    groupWrap.offsetParent = treeEl
+    fileA.offsetTop = 56
+    fileA.offsetParent = treeEl
+    treeEl.querySelector('[data-diff-hunk-header]').offsetTop = 44
+    lines.forEach((line, at) => { line.offsetTop = 72 + 28 * at })
+    treeEl.scrollHeight = 1300
+    const active = () => harness.document.activeElement
+    const press = key => harness.keyDown(active(), key)
+    const wheel = scrollTop => {
+      for (const listener of treeEl.listeners.get('wheel') ?? []) listener({})
+      treeEl.scrollTop = scrollTop
+      treeEl.props.onScroll({ currentTarget: treeEl })
+      harness.flushFrames()
+    }
+
+    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), '}')
+    press('j')
+    press('j')
+    assert.equal(active(), lines[0])
+
+    // Rejected: a scroll that leaves the line in view leaves the cursor on it.
+    wheel(50)
+    assert.equal(active(), lines[0], 'the line at 128 is still below the sticky heads at 106')
+
+    // Scrolled past the top, the cursor goes to the first line below the sticky heads.
+    wheel(100)
+    assert.equal(active(), lines[1], 'the view reads from 156')
+    wheel(300)
+    assert.equal(active(), lines[9], 'the first line at or below 356')
+
+    // Scrolled past the bottom, it goes to the last line wholly in view.
+    for (let step = 0; step < 11; step += 1) press('j')
+    assert.equal(active(), lines[20])
+    assert.equal(treeEl.scrollTop, 300, 'a line in view moves the cursor without a scroll')
+    wheel(100)
+    assert.equal(active(), lines[15], 'the last line ending above 600')
+
+    // With the setting off a scroll never moves the cursor, and the next key brings the view back.
+    cursorInView = false
+    render()
+    await harness.settle()
+    wheel(1000)
+    assert.equal(active(), lines[15])
+    press('j')
+    assert.equal(active(), lines[16])
+    assert.equal(treeEl.scrollTop, 520, 'the line at 576 shows right below the sticky heads')
+  })
+})
+
 test('ChangeTree reads gap rows as stops beside hunk headers and expands one with Enter', async () => {
   await withHarness(async harness => {
     const { ChangeTree } = await loadClientModule('src/client/detail/ChangeTree.tsx', harness)
@@ -5366,6 +5443,21 @@ test('VcsView keeps keyboard navigation flowing across button clicks and Tab act
     assert.equal(wrap.attributes.get('aria-pressed'), 'false')
     assert.match(wrapIcon(), /M12\.3535/u)
     assert.equal(wrap.attributes.get('title'), 'diff.wrap')
+
+    // The cursor switch draws the cursor inside the view while a scroll keeps it there.
+    const keep = body.querySelector('[aria-label="diff.cursorInViewAria"]')
+    const keepBar = () => keep.querySelector('.vcs-icon').children[1].props.y
+    assert.equal(keep.attributes.get('aria-pressed'), 'true')
+    assert.equal(keep.attributes.get('title'), 'diff.cursorInViewOff')
+    assert.equal(keepBar(), 7)
+    harness.mouseClick(keep)
+    await harness.settle()
+    assert.equal(keep.attributes.get('aria-pressed'), 'false')
+    assert.equal(keep.attributes.get('title'), 'diff.cursorInViewOn')
+    assert.equal(keepBar(), 12.5, 'the bar sits below the view')
+    assert.notEqual(harness.document.activeElement?.attributes?.get('data-diff-hunk-header'), undefined)
+    harness.mouseClick(keep)
+    await harness.settle()
     const split = body.querySelector('.vcs-diff-split')
     const splitIcon = () => split.querySelector('.vcs-icon')
     assert.match(splitIcon().children[0].props.d, /^M6 1\.5H2\.5/u, 'the original comparison glyph is retained')
@@ -5405,7 +5497,7 @@ test('VcsView keeps keyboard navigation flowing across button clicks and Tab act
     await harness.settle()
     const option = (id: string) => body.querySelector(`[data-display-option="${id}"]`)
     assert.deepEqual(body.querySelectorAll('[role="menuitemcheckbox"]').map(item => item.attributes.get('data-display-option')),
-      ['whole', 'split', 'wrap'], 'a commit has no staging layout to offer')
+      ['whole', 'split', 'wrap', 'cursor'], 'a commit has no staging layout to offer')
     assert.ok(harness.document.activeElement === option('whole'), 'the menu opens on its first option')
     assert.equal(option('split').attributes.get('aria-checked'), 'true')
     assert.equal(option('split').attributes.get('aria-description'), 'diff.splitNarrowOff diff.splitNarrow')
@@ -5416,6 +5508,12 @@ test('VcsView keeps keyboard navigation flowing across button clicks and Tab act
     harness.mouseClick(option('wrap'))
     await harness.settle()
     assert.equal(option('wrap').attributes.get('aria-checked'), 'true')
+    assert.equal(option('cursor').attributes.get('aria-checked'), 'true')
+    harness.mouseClick(option('cursor'))
+    await harness.settle()
+    assert.equal(option('cursor').attributes.get('aria-checked'), 'false')
+    harness.mouseClick(option('cursor'))
+    await harness.settle()
     harness.keyDown(harness.document.activeElement, 'Escape')
     await harness.settle()
     assert.equal(body.querySelector('[role="menu"]'), null)

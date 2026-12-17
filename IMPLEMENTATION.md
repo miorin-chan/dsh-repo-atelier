@@ -989,6 +989,12 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   `movePage` 把视图滚动视口高度减两行，光标的目标是原位置加同样的距离：向下取目标处或以上最近的停靠点，
   向上取目标处或以下最近的停靠点，均匀的行距下 `K` 因此落回 `J` 出发的行；视图到头时光标仍走完全程，
   同一停靠点时退为移动一步。 `FileView` 用 `getBoundingClientRect` 在行与树行的序列里二分查找同样的目标。
+  `wheel` 与 `touchmove` 把最近一次输入记为滚动，
+  此后的 `scroll` 帧里 `keepCursorInView` 只在光标停靠点的第一行离开吸顶区下沿到视口底部之间时移动它：
+  从上方滚出取吸顶区下沿处或以下最近的停靠点，从下方滚出取底部上方一行处或以上最近的停靠点，
+  查找与翻页共用 `stopAtLine`；`FileView` 只看键盘焦点，
+  同样二分查找边缘的停靠点。 `cursorInView` 为 false 时两处都不移动光标，
+  它和 `wrap` 一样存在会话状态里，只有明确的 `false` 关闭。
   停靠点设 `tabIndex=-1` 以便程序聚焦但仍沿用行的 roving tabindex（整棵树只占一个 Tab 停靠点）；
   空隙行上 `Enter` / `Space` 展开整段，展开后焦点留在同一序号的停靠点；在可暂存工作树中，
   `FileDiff` 经 `onRegisterHunks` / `onRegisterSelectionClear` 向 `ChangeTree` 注册 hunk 操作与选区清理回调（`FileBody`

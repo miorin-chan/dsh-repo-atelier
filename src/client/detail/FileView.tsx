@@ -85,6 +85,8 @@ export interface FileViewProps {
   /** Record the reading line as the scroll moves it, without a state change. */
   onAnchor: (anchor: BrowseAnchor | null) => void
   wrap: boolean
+  /** Whether a scroll moves the focused stop when it would leave the view; otherwise it stays put. */
+  cursorInView?: boolean
   before?: ReactNode
   control: MutableRefObject<FileViewControl | null>
   onLeave: () => void
@@ -99,9 +101,27 @@ function listingKey(repo: string, version: FileVersion, path: string): string {
   return JSON.stringify([repo, version.scope, version.rev, path])
 }
 
+/** One vertical stop of the view: a row, or a line of an open file, with the file it belongs to. */
+interface ViewStop {
+  path: string
+  element: HTMLElement
+}
+
+/** The first stop a test holds for, in stops ordered so that it fails and then holds; the length when none does. */
+function firstStop(stops: readonly ViewStop[], holds: (stop: ViewStop) => boolean): number {
+  let low = 0
+  let high = stops.length
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2)
+    if (holds(stops[middle])) high = middle
+    else low = middle + 1
+  }
+  return low
+}
+
 /** Render the file view of one version. */
 export function FileView({
-  api, repo, version, changeSource, changes, diffTargets, browse, onBrowse, onAnchor, wrap, before = null, control,
+  api, repo, version, changeSource, changes, diffTargets, browse, onBrowse, onAnchor, wrap, cursorInView = true, before = null, control,
   onLeave, onShowChange, t, locale,
 }: FileViewProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -271,9 +291,24 @@ export function FileView({
     frame.current = requestAnimationFrame(() => {
       frame.current = 0
       reportReading()
+      if (lastInput.current === 'scroll') keepCursorInView()
     })
   }
   useEffect(() => () => { cancelAnimationFrame(frame.current) }, [])
+
+  // Wheel and trackpad scrolling is the reader's; a key scrolls only to show where it moved.
+  const lastInput = useRef<'scroll' | 'keyboard'>('scroll')
+  useEffect(() => {
+    const root = scrollRef.current
+    if (root === null) return undefined
+    const markScrolled = () => { lastInput.current = 'scroll' }
+    root.addEventListener('wheel', markScrolled, { passive: true })
+    root.addEventListener('touchmove', markScrolled, { passive: true })
+    return () => {
+      root.removeEventListener('wheel', markScrolled)
+      root.removeEventListener('touchmove', markScrolled)
+    }
+  }, [])
 
   // Carry the reading line from the version it was read at, through one
   // comparison of the file between the two versions however far apart they
@@ -407,6 +442,13 @@ export function FileView({
   /** The lines of one open file, top to bottom. */
   const fileLines = (path: string): HTMLElement[] => [...(bodyEls.current.get(path)?.querySelectorAll<HTMLElement>('[data-file-line]') ?? [])]
 
+  /** Every vertical stop in reading order: the rows, and the lines of open files under their rows. */
+  const viewStops = (): ViewStop[] => navRows.flatMap(row => {
+    const element = rowEls.current.get(row.key)
+    const lines = row.kind === 'file' && row.expanded ? fileLines(row.path) : []
+    return [...(element === undefined ? [] : [element]), ...lines].map(stop => ({ path: row.path, element: stop }))
+  })
+
   /** The text line an element is or sits in, with its file and place among that file's lines. */
   const lineAt = (target: unknown): { path: string, at: number, lines: HTMLElement[] } | null => {
     const line = findAncestor(target, scrollRef.current, element => hasAttr(element, 'data-file-line'))
@@ -467,27 +509,45 @@ export function FileView({
     const maxTop = typeof root.scrollHeight === 'number' ? Math.max(0, root.scrollHeight - root.clientHeight) : Number.POSITIVE_INFINITY
     root.scrollTop = Math.max(0, Math.min(maxTop, before + distance))
     const goal = (shown ? at : STICKY_HEIGHT) + distance - (root.scrollTop - before)
-    const stops = navRows.flatMap(row => {
-      const element = rowEls.current.get(row.key)
-      const lines = row.kind === 'file' && row.expanded ? fileLines(row.path) : []
-      return [...(element === undefined ? [] : [element]), ...lines].map(stop => ({ path: row.path, element: stop }))
-    })
+    const stops = viewStops()
     if (stops.length === 0) return
-    // The lowest stop at or above the goal; the list is in reading order, so search it by halves.
-    let low = 0
-    let high = stops.length - 1
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2)
-      if (stops[middle].element.getBoundingClientRect().top - viewTop() <= goal) low = middle
-      else high = middle - 1
-    }
-    // Going up, the first stop at or below the goal, so `K` lands where `J` started.
-    if (direction < 0 && low + 1 < stops.length && stops[low].element.getBoundingClientRect().top - viewTop() < goal) low += 1
+    const top = (stop: ViewStop) => stop.element.getBoundingClientRect().top - viewTop()
+    // Going down, the lowest stop at or above the goal; going up, the first at
+    // or below it, so `K` lands where `J` started.
+    let low = Math.max(0, firstStop(stops, stop => top(stop) > goal) - 1)
+    if (direction < 0 && low + 1 < stops.length && top(stops[low]) < goal) low += 1
     const current = stops.findIndex(stop => stop.element === from)
     // A page that holds no other stop still moves one.
     const target = stops[low === current ? Math.max(0, Math.min(stops.length - 1, current + direction)) : low]
     if (hasAttr(target.element, 'data-file-line')) focusLine(target.path, target.element, 'reveal')
     else setCursor(target.path, true)
+  }
+
+  /**
+   * After a scroll the reader made, move the focused stop only when the scroll
+   * would take it out of view: to the first stop below the sticky heads, or to
+   * the last one above the bottom edge. The cursor here is the focus, so a view
+   * without focus keeps it; with the setting off nothing moves.
+   */
+  const keepCursorInView = () => {
+    const root = scrollRef.current
+    const active = root?.ownerDocument.activeElement
+    if (root === null || !cursorInView || active === null || active === undefined || !root.contains(active)) return
+    const focused = active as HTMLElement
+    if (!hasAttr(focused, 'data-file-line') && !hasAttr(focused, 'data-row-key')) return
+    const viewTop = root.getBoundingClientRect().top
+    const top = (element: HTMLElement) => element.getBoundingClientRect().top - viewTop
+    // A wrapped line counts as shown while its first row is.
+    const at = top(focused)
+    if (at >= STICKY_HEIGHT && at + Math.min(LINE_HEIGHT, focused.offsetHeight || LINE_HEIGHT) <= root.clientHeight) return
+    const stops = viewStops()
+    const index = at < STICKY_HEIGHT
+      ? firstStop(stops, stop => top(stop.element) >= STICKY_HEIGHT)
+      : firstStop(stops, stop => top(stop.element) + LINE_HEIGHT > root.clientHeight) - 1
+    const target = stops[index]
+    if (target === undefined || target.element === focused) return
+    if (browseRef.current.cursor !== target.path) commitBrowse({ ...browseRef.current, cursor: target.path })
+    target.element.focus({ preventScroll: true })
   }
 
   /** Keys on a text line: `j` / `k` walk the lines, `[` / `]` the changes; Enter, Space and `h` fold the file. */
@@ -539,6 +599,7 @@ export function FileView({
   /** The tree's own keys: rows, lines, opening, closing, and the search box. */
   const handleKey = (event: ReactKeyboardEvent<HTMLElement>): boolean => {
     if (event.defaultPrevented || isEditableTarget(event.target)) return false
+    lastInput.current = 'keyboard'
     if (event.key === '/' && unmodified(event)) {
       event.preventDefault()
       searchRef.current?.focus()

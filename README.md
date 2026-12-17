@@ -207,6 +207,8 @@ The DeepSeek Harness interface is shown in Chinese.
 | `Space`, `o` | In **All repositories**, expand or fold the burst or shared change under the cursor; open the selected row in its repository |
 | `1`–`7`, `n`, `Esc` | While tiled, step to the next pointer of a state (`Shift` steps back), continue with `n`; `Esc` clears the step, then returns to the timeline |
 
+Scrolling with the wheel or trackpad moves the cursor only when it would leave the view;
+turn off **Keep cursor in view** in the detail toolbar to leave it where it is.
 Clicking toolbar buttons or switching back to the window keeps keyboard focus ready on the active timeline
 or diff stop without interrupting active inputs or dialogs.
 

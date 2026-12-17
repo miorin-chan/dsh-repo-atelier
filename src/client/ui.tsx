@@ -704,6 +704,16 @@ export function NowrapIcon() {
   )
 }
 
+/** The view with the cursor bar inside it while a scroll keeps the cursor in view, and left below it otherwise. */
+export function CursorInViewIcon({ inView }: { inView?: boolean }) {
+  return (
+    <Icon>
+      <rect x="2.5" y={inView ? 2.5 : 1.5} width="11" height={inView ? 11 : 8.5} rx="1.5" stroke="currentColor" strokeWidth="1" />
+      <rect x="5" y={inView ? 7 : 12.5} width="6" height="2" rx="0.6" fill="currentColor" />
+    </Icon>
+  )
+}
+
 /**
  * Gear for the repository settings action, from DSH's `settings-outline`
  * icon (`@deepseek-ai/dsh-client-ui-primitives` 0.2.2-rc.5, symbol

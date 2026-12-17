@@ -104,6 +104,8 @@ export interface PanelState {
   split: boolean
   /** Whether diff lines wrap. */
   wrap: boolean
+  /** Whether a scroll moves the cursor when it would leave the view. */
+  cursorInView: boolean
   /** Whether open files show their whole text rather than only their changes. */
   wholeFile: boolean
   /** Which reading the detail shows: the node's changes, or its files. */
@@ -165,6 +167,7 @@ export function defaultState(): PanelState {
     anchor: null,
     split: false,
     wrap: true,
+    cursorInView: true,
     wholeFile: false,
     detailView: 'changes',
     browse: EMPTY_BROWSE,
@@ -283,8 +286,10 @@ export function sanitizeState(raw: unknown): PanelState {
   state.wholeFile = stored.wholeFile === true
   if (stored.detailView === 'files') state.detailView = 'files'
   state.browse = sanitizeBrowse(stored.browse)
-  // Line wrap, merged staging, and two columns are the defaults; only an explicit `false` turns them off.
+  // Line wrap, the cursor kept in view, merged staging, and two columns are the
+  // defaults; only an explicit `false` turns them off.
   state.wrap = stored.wrap !== false
+  state.cursorInView = stored.cursorInView !== false
   state.mergeStaging = stored.mergeStaging !== false
   state.twoColumns = stored.twoColumns !== false
   if (typeof stored.sidebarWidth === 'number' && Number.isFinite(stored.sidebarWidth)) {

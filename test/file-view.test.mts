@@ -76,7 +76,7 @@ function fakeApi() {
 async function mountFileView(harness, { browse = EMPTY_BROWSE, api } = {}) {
   const { FileView, clearListingCache } = await loadClientModule('src/client/detail/FileView.tsx', harness)
   clearListingCache()
-  const state = { browse, shown: [], left: 0, anchors: [] }
+  const state = { browse, shown: [], left: 0, anchors: [], cursorInView: true }
   const control = { current: null }
   const render = () => harness.mount(harness.react.createElement(FileView, {
     api, repo: '/repo', version: { scope: 'commit', rev: REV },
@@ -86,7 +86,7 @@ async function mountFileView(harness, { browse = EMPTY_BROWSE, api } = {}) {
     browse: state.browse,
     onBrowse(next) { state.browse = next; render() },
     onAnchor(anchor) { state.anchors.push(anchor) },
-    wrap: true, control,
+    wrap: true, cursorInView: state.cursorInView, control,
     onLeave() { state.left += 1 },
     onShowChange(path, line) { state.shown.push([path, line]) },
     t, locale: 'en-US',
@@ -247,6 +247,58 @@ test('FileView walks an open file by line, jumps between its changes, and folds 
     await harness.settle()
     assert.deepEqual(state.browse.files, [])
     assert.equal(active(), row(harness, 'src/a.js'))
+  })
+})
+
+test('FileView leaves the focused line in place while a wheel scroll keeps it in view, and moves it only to the edge it would leave', async () => {
+  await withHarness(async harness => {
+    const { api } = fakeApi()
+    const { state, render } = await mountFileView(harness, {
+      api, browse: { ...EMPTY_BROWSE, dirs: ['src/'], files: ['src/a.js'], cursor: 'src/a.js' },
+    })
+    await harness.settle()
+    // Rows and lines sit 28px apart in a 200px view under 68px of sticky heads.
+    const view = harness.document.body.querySelector('.vcs-browse')
+    const lines = harness.document.body.querySelectorAll('[data-file-line]')
+    ;['docs/guide/', 'src/', 'src/deep/', 'src/a.js'].forEach((path, at) => { row(harness, path).offsetTop = 40 + 28 * at })
+    lines.forEach((line, at) => { line.offsetTop = 152 + 28 * at })
+    ;['src/b.js', 'README.md', 'link'].forEach((path, at) => { row(harness, path).offsetTop = 292 + 28 * at })
+    view.clientHeight = 200
+    view.scrollHeight = 376
+    const active = () => harness.document.activeElement
+    const wheel = scrollTop => {
+      for (const listener of view.listeners.get('wheel') ?? []) listener({})
+      view.scrollTop = scrollTop
+      view.props.onScroll({ currentTarget: view })
+      harness.flushFrames()
+    }
+
+    lines[0].focus()
+    // Rejected: a scroll that leaves the line in view leaves the focus on it.
+    wheel(60)
+    assert.equal(active(), lines[0], 'the line at 92 is still below the sticky heads')
+    // Scrolled past the top, the focus goes to the first line below the sticky heads.
+    wheel(100)
+    assert.equal(active(), lines[1])
+
+    // Scrolled past the bottom, a row's focus goes to the last line wholly in view, in its own file.
+    wheel(176)
+    assert.equal(active(), lines[4], 'the first line at or below the sticky heads')
+    harness.keyDown(active(), '}')
+    assert.equal(active(), row(harness, 'src/b.js'))
+    assert.equal(state.browse.cursor, 'src/b.js')
+    wheel(60)
+    assert.equal(active(), lines[2], 'the last line ending above 200')
+    assert.equal(state.browse.cursor, 'src/a.js')
+
+    // With the setting off a scroll never moves the focus, and the next key brings the view back.
+    state.cursorInView = false
+    render()
+    wheel(176)
+    assert.equal(active(), lines[2])
+    harness.keyDown(active(), 'j')
+    assert.equal(active(), lines[3])
+    assert.equal(view.scrollTop, 168, 'the line shows right below the sticky heads')
   })
 })
 

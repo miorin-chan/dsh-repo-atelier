@@ -22,7 +22,7 @@ import { errorMessage, formatCommitTime, formatCount, formatDateTime, formatPlur
 import { messageBody } from '../history/commits.js'
 import { worktreeSummary } from '../history/timeline-model.js'
 import {
-  BackIcon, BranchIcon, Button, CheckIcon, CompareSplitIcon, CopyIcon, FoldIcon, IconButton,
+  BackIcon, BranchIcon, Button, CheckIcon, CompareSplitIcon, CopyIcon, CursorInViewIcon, FoldIcon, IconButton,
   LineStat, NowrapIcon, RefBadge, StagingLayoutIcon, StashIcon, UntrackedStat, WholeFileIcon, WorkingCopyBadge, WrapIcon,
 } from '../ui.jsx'
 import type { RefActivation, RefView } from '../ui.jsx'
@@ -346,6 +346,9 @@ export interface DetailPaneProps {
   wrap: boolean
   onToggleSplit: (split: boolean) => void
   onToggleWrap: (wrap: boolean) => void
+  /** Whether a scroll moves the cursor when it would leave the view. */
+  cursorInView: boolean
+  onToggleCursorInView: (cursorInView: boolean) => void
   /** Which reading the detail shows; absent where the panel offers only changes. */
   detailView?: DetailView
   /** Switch readings, with where the change view should open. */
@@ -399,6 +402,7 @@ export function DetailPane({
   api, repo, node, summary, stashEntry, status, statusState, statusError,
   dirChildren, loadingDirs, dirs, collapsed, onToggleDir,
   folds, onToggleFold, onSetFolds, context, onSetContext, split, wrap, onToggleSplit, onToggleWrap,
+  cursorInView, onToggleCursorInView,
   wholeFile = false, onToggleWholeFile, wholeFiles, onSetFileWhole, mergeStaging = true, onToggleStageLayout,
   detailView = 'changes', onSetDetailView, browse, onBrowse, onBrowseAnchor,
   singleColumn, onBack, onLeaveNav, onSelectCommit, isLoaded, onMissing, onSettled,
@@ -496,6 +500,18 @@ export function DetailPane({
   // options into one menu, where the split option says what holds it back.
   const compactTools = !splitFits
   const constrainedSplit = `${t(split ? 'diff.splitNarrowOff' : 'diff.splitNarrowOn')} ${t('diff.splitNarrow')}`
+  // Both readings keep the cursor in view the same way, so both toolbars offer the switch.
+  const cursorButton = (
+    <IconButton
+      label={t('diff.cursorInViewAria')}
+      pressed={cursorInView}
+      title={t(cursorInView ? 'diff.cursorInViewOff' : 'diff.cursorInViewOn')}
+      onClick={() => { onToggleCursorInView(!cursorInView) }}
+      className="vcs-diff-tool"
+    >
+      <CursorInViewIcon inView={cursorInView} />
+    </IconButton>
+  )
 
   /** Collapse or expand one row: file folds, group and directory expansion. */
   const toggleRow = useCallback((row: NavRow, nextExpanded: boolean) => {
@@ -853,6 +869,7 @@ export function DetailPane({
             >
               {wrap ? <WrapIcon /> : <NowrapIcon />}
             </IconButton>
+            {cursorButton}
           </span>
         ) : (
         <span className="vcs-diff-tools">
@@ -891,6 +908,10 @@ export function DetailPane({
                   onToggle: () => { onToggleSplit(!split) },
                 },
                 { id: 'wrap', label: t('diff.wrapAria'), checked: wrap, onToggle: () => { onToggleWrap(!wrap) } },
+                {
+                  id: 'cursor', label: t('diff.cursorInViewAria'), checked: cursorInView,
+                  onToggle: () => { onToggleCursorInView(!cursorInView) },
+                },
               ]}
             />
           ) : (
@@ -924,6 +945,7 @@ export function DetailPane({
               >
                 {wrap ? <WrapIcon /> : <NowrapIcon />}
               </IconButton>
+              {cursorButton}
             </>
           )}
         </span>
@@ -945,6 +967,7 @@ export function DetailPane({
             onBrowse={onBrowse!}
             onAnchor={onBrowseAnchor ?? NO_ANCHOR}
             wrap={wrap}
+            cursorInView={cursorInView}
             before={before}
             control={fileControl}
             onLeave={onLeaveNav}
@@ -972,6 +995,7 @@ export function DetailPane({
         onSetFileWhole={canWhole ? onSetFileWhole : undefined}
         split={showSplit}
         wrap={wrap}
+        cursorInView={cursorInView}
         revision={revision}
         backgroundDiffRevision={backgroundDiffRevision}
         cache={cache}

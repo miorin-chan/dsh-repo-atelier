@@ -13,9 +13,9 @@
  * and the hunk headers, lines, and gap rows of open comparisons. Up/down or
  * `j`/`k` move one stop; Shift with them, `J`/`K`, or the paging keys move
  * almost a page; brackets jump between hunk headers and braces move rows. The
- * wheel and trackpad move the cursor to the stop being read. Neither input
- * overrides the other. `v` holds one end of a line range while the cursor
- * moves the other.
+ * wheel and trackpad leave the cursor where it is until the scroll would take
+ * it out of view, then move it to the nearest edge; a setting keeps it put
+ * instead. `v` holds one end of a line range while the cursor moves the other.
  */
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -736,6 +736,8 @@ export interface ChangeTreeProps {
   onSetFileWhole?: (key: string, whole: boolean) => void
   split: boolean
   wrap: boolean
+  /** Whether a scroll moves the cursor when it would leave the view; otherwise the cursor stays put. */
+  cursorInView?: boolean
   revision: number
   backgroundDiffRevision: number | undefined
   cache: Map<string, DiffFetchResult>
@@ -759,7 +761,7 @@ export interface ChangeTreeProps {
 /** Render the change tree of one node. */
 export function ChangeTree({
   api, repo, rev, rows: nextRows, rowExpansion, budget, folds, context, onSetContext, canReadContent = false,
-  wholeFile = false, wholeFiles, onSetFileWhole, split, wrap, revision, backgroundDiffRevision, cache, initialAnchor, revealLine = null, onReading, onToggleRow, onBulkFold, onLeave, control, before = null, onStage,
+  wholeFile = false, wholeFiles, onSetFileWhole, split, wrap, cursorInView = true, revision, backgroundDiffRevision, cache, initialAnchor, revealLine = null, onReading, onToggleRow, onBulkFold, onLeave, control, before = null, onStage,
   partiallyStaged, stageDisabled, onInteractionChange, t, locale,
 }: ChangeTreeProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -1272,6 +1274,32 @@ export function ChangeTree({
     return found
   }, [stopOffsets, isRowFolded])
 
+  /** The tops of one row's diff stops while its comparison is open, else none. */
+  const openStops = useCallback((row: NavRow) => (
+    row.kind === 'file' && !isRowFolded(row) ? stopOffsets(row) : []
+  ), [isRowFolded, stopOffsets])
+
+  /**
+   * The vertical stop at one scroll line: the last stop at or above it, or
+   * with `below`, the first stop at or below it.
+   */
+  const stopAtLine = useCallback((line: number, below: boolean): Cursor => {
+    let index = 0
+    navRows.forEach((candidate, position) => {
+      const element = rowEls.current.get(candidate.key)
+      if (element !== undefined && flowTop(element) <= line) index = position
+    })
+    const row = navRows[index]
+    const stop = hunkAtLine(row, line)
+    const offsets = openStops(row)
+    const head = rowEls.current.get(row.key)
+    const top = stop >= 0 ? offsets[stop] : head === undefined ? line : flowTop(head)
+    if (!below || top >= line) return { row: index, stop }
+    if (stop + 1 < offsets.length) return { row: index, stop: stop + 1 }
+    if (index + 1 < navRows.length) return { row: index + 1, stop: -1 }
+    return { row: index, stop }
+  }, [flowTop, hunkAtLine, navRows, openStops])
+
   // The cursor stays inside the rendered rows and their loaded hunks.
   useLayoutEffect(() => {
     if (navRows.length === 0) {
@@ -1506,29 +1534,16 @@ export function ChangeTree({
     scrollBy(distance * direction)
     // Going down, the last stop at or above the target; going up, the first at
     // or below it. Evenly spaced lines then make `K` land where `J` started.
-    let index = 0
-    navRows.forEach((candidate, position) => {
-      const element = rowEls.current.get(candidate.key)
-      if (element !== undefined && flowTop(element) <= target) index = position
-    })
-    let landed = navRows[index]
-    let inside = landed.kind === 'file' ? hunkAtLine(landed, target) : -1
-    const landedTop = inside >= 0 ? stopOffsets(landed)[inside] : flowTop(rowEls.current.get(landed.key) ?? root)
-    if (direction < 0 && landedTop < target) {
-      if (inside + 1 < stopOffsets(landed).length) inside += 1
-      else if (index + 1 < navRows.length) {
-        index += 1
-        landed = navRows[index]
-        inside = -1
-      }
-    }
-    if (index === current && inside === cursorRef.current.stop) {
+    const landed = stopAtLine(target, direction < 0)
+    if (landed.row === current && landed.stop === cursorRef.current.stop) {
       // The page held no other stop, as at either end of the list: step once instead.
-      if (direction > 0 ? index < navRows.length - 1 || inside < stopOffsets(landed).length - 1 : index > 0 || inside >= 0) moveStop(direction)
+      const last = landed.row === navRows.length - 1 && landed.stop === openStops(navRows[landed.row]).length - 1
+      const first = landed.row === 0 && landed.stop < 0
+      if (direction > 0 ? !last : !first) moveStop(direction)
       return
     }
-    focusStop(index, inside)
-  }, [diffStops, flowTop, focusStop, grouped, hunkAtLine, isRowFolded, moveStop, navRows, pageDistance, scrollBy, stopOffsets])
+    focusStop(landed.row, landed.stop)
+  }, [diffStops, flowTop, focusStop, grouped, isRowFolded, moveStop, navRows, openStops, pageDistance, scrollBy, stopAtLine])
 
   /** Clear the range's selection and leave `v` mode; false when no range was open. */
   const exitRange = useCallback(() => {
@@ -1685,28 +1700,43 @@ export function ChangeTree({
     return false
   }, [exitRange, extendRange, rangeSpan, writeLines])
 
-  /** Sync the cursor (and tree focus when inside) to the current scroll reading position; a range keeps its end. */
-  const syncCursorToScroll = useCallback(() => {
+  /**
+   * After a scroll the user made, move the cursor only when the scroll would
+   * take it out of view: to the first stop below the sticky heads, or to the
+   * last one above the bottom edge. Tree focus moves with it when inside. A
+   * range keeps its end, and with the setting off the cursor stays put.
+   */
+  const keepCursorInView = useCallback(() => {
     const root = scrollRef.current
-    if (root === null || rangeRef.current !== null) return
-    const key = readingRef.current
-    if (key === null) return
-    const index = navIndexByKey.get(key)
-    if (index === undefined) return
+    if (root === null || !cursorInView || rangeRef.current !== null || navRows.length === 0) return
+    const index = Math.max(0, Math.min(cursorRef.current.row, navRows.length - 1))
     const row = navRows[index]
-    if (row === undefined) return
-    const line = root.scrollTop + (grouped ? ROW_HEIGHT : 0) + ROW_HEIGHT
-    const hunk = hunkAtLine(row, line)
-    if (index === cursorRef.current.row && hunk === cursorRef.current.stop) return
-    setCursorAt(index, hunk)
+    const stop = cursorRef.current.stop >= 0 && row.kind === 'file' && !isRowFolded(row)
+      ? diffStops(row.key)[cursorRef.current.stop]
+      : undefined
+    const head = rowEls.current.get(row.key)
+    const element = stop?.element ?? head
+    const at = stop?.top ?? (head === undefined ? undefined : flowTop(head))
+    if (element === undefined || at === undefined) return
+    // A wrapped line counts as shown while its first row is.
+    const height = Math.min(ROW_HEIGHT, element.offsetHeight || ROW_HEIGHT)
+    const viewTop = root.scrollTop + (grouped ? ROW_HEIGHT : 0) + ROW_HEIGHT
+    const viewBottom = root.scrollTop + root.clientHeight
+    let next: Cursor
+    if (at < viewTop) next = stopAtLine(viewTop, true)
+    else if (at + height > viewBottom) next = stopAtLine(viewBottom - ROW_HEIGHT, false)
+    else return
+    if (next.row === index && next.stop === cursorRef.current.stop) return
+    setCursorAt(next.row, next.stop)
     const active = typeof document === 'undefined' ? null : document.activeElement
     const focusInside = active !== null
       && root.contains(active)
       && (hasClass(active, 'vcs-tree-row') || hasAttr(active, 'data-diff-stop'))
     if (!focusInside) return
-    if (hunk >= 0) focusStopElement(key, hunk)
+    const key = navRows[next.row].key
+    if (next.stop >= 0) focusStopElement(key, next.stop)
     else focusRowElement(key)
-  }, [focusStopElement, focusRowElement, grouped, hunkAtLine, navIndexByKey, navRows, setCursorAt])
+  }, [cursorInView, diffStops, flowTop, focusRowElement, focusStopElement, grouped, isRowFolded, navRows, setCursorAt, stopAtLine])
 
   /**
    * Clicks on diff stops adopt that stop, a line included; header and empty
@@ -1925,7 +1955,7 @@ export function ChangeTree({
     back, clearAnyDiffSelection, commandsFor, diffStops, enterRange, exitRange, focusRowElement, focusStop, forward, stopOffsets,
     isExpanded, isRowFolded, moveChange, movePage, moveRow, moveStop, navRows, onLeave, rangeSpan, report, runRangeKey, setCursorAt,
     stageDisabled, stopHunk,
-    syncCursorToScroll, toggle, writeLines,
+    toggle, writeLines,
   ])
 
   const onKeyDown = (event: KeyEvent) => {
@@ -1967,7 +1997,7 @@ export function ChangeTree({
       frameRef.current = 0
       report()
       if (lastInputRef.current !== 'scroll') return
-      syncCursorToScroll()
+      keepCursorInView()
     })
   }
 

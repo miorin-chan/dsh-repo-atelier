@@ -2580,6 +2580,7 @@ export function VcsView({
                         key={selectedActivity.key} row={selectedActivity} repository={activityRepo} memory={activityReading.current}
                         onReveal={revealActivity} api={api} split={state.split} wrap={state.wrap}
                         onToggleSplit={split => { update({ split }) }} onToggleWrap={wrap => { update({ wrap }) }}
+                        cursorInView={state.cursorInView} onToggleCursorInView={cursorInView => { update({ cursorInView }) }}
                         wholeFile={state.wholeFile} onToggleWholeFile={toggleWholeFile}
                         singleColumn={singleColumn} onBack={leaveDetail} onLeaveNav={leaveDetail}
                         onSelectCommit={selectActivityParent} isLoaded={isActivityCommitLoaded} onSettled={onDetailSettled}
@@ -2626,6 +2627,8 @@ export function VcsView({
                     wrap={state.wrap}
                     onToggleSplit={split => { update({ split }) }}
                     onToggleWrap={wrap => { update({ wrap }) }}
+                    cursorInView={state.cursorInView}
+                    onToggleCursorInView={cursorInView => { update({ cursorInView }) }}
                     detailView={state.detailView}
                     onSetDetailView={setDetailView}
                     browse={detailBrowse}

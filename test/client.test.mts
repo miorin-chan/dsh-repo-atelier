@@ -44,6 +44,7 @@ test('defaultState is fresh each time', () => {
   assert.equal(first.anchor, null)
   assert.equal(first.split, false)
   assert.equal(first.wrap, true)
+  assert.equal(first.cursorInView, true)
   assert.equal(first.mergeStaging, true)
   assert.equal(first.twoColumns, true)
   assert.equal(first.sidebarWidth, 320)
@@ -81,6 +82,12 @@ test('sanitizeState keeps accepted values and drops unknown ones', () => {
   assert.equal(sanitizeState({ node: WORKTREE }).node, WORKTREE)
   assert.equal(sanitizeState({ node: WORKING_COPY }).node, WORKING_COPY)
   assert.equal(sanitizeState({ ref: '@' }).ref, '@')
+})
+
+test('sanitizeState keeps the cursor in view unless an explicit false turns it off', () => {
+  assert.equal(sanitizeState({ cursorInView: false }).cursorInView, false)
+  // Rejected: anything but `false` keeps the default.
+  for (const cursorInView of [true, undefined, null, 0, 'false']) assert.equal(sanitizeState({ cursorInView }).cursorInView, true)
 })
 
 test('sanitizeState keeps the detail view and the file view paths, and rejects the rest', () => {
