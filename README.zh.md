@@ -4,10 +4,10 @@
 
 DeepSeek Harness 右侧栏里的版本管理插件。
 在右侧栏新增 `版本管理` 页签（其他语言为 `VCS`），支持 **Git** 与 **Jujutsu** 仓库的工作区改动、语法高亮 diff，
-以及带 lane 图的提交历史，并可在同一处完成 Git 分支、远程分支、标签与提交操作：检出、重命名、删除、
-合并到当前分支、把当前分支变基到另一分支、推送分支、检出或删除远程分支、把远程分支合并或拉取到当前分支、
-删除或推送标签，在提交上创建标签或分支、检出提交、拣选、还原、丢弃、合并、变基或重置，贮藏改动并应用、
-取回或丢弃贮藏，或与上游同步。
+以及带 lane 图的提交历史，并可在同一处完成 Git 分支、远程分支、标签与提交操作：检出、重命名、删除、合并到当前分支、
+把当前分支变基到另一分支、推送分支、检出或删除远程分支、把远程分支合并或拉取到当前分支、删除或推送标签，
+在提交上创建标签或分支、检出提交、拣选、还原、丢弃、合并、变基或重置，贮藏改动并应用、取回或丢弃贮藏，或与上游同步。
+面板本身是 Repo Atelier（`@miorin/repo-atelier`），本插件把它接入 DSH。
 
 ## 实拍截图
 
@@ -176,11 +176,13 @@ npm run check                # 测试、类型、产物新鲜度与类型包版�
 npm pack --dry-run            # 预览打包内容
 ```
 
-插件源码位于 `src/host/`、`src/lib/` 和 `src/client/`，构建工具源码位于 `scripts/*.mts`。
-Git 忽略生成的 `index.js`、`client.js`、`lib/` 和 `scripts/*.mjs`。
+插件源码位于 `src/host/`、`src/lib/` 和 `src/client/`，负责把 DSH 接到 Repo Atelier；
+在包发布之前，本检出从 `../../packages/repo-atelier` 链接它。
+构建工具源码位于 `scripts/*.mts`。Git 忽略生成的 `index.js`、`client.js`、`lib/` 和 `scripts/*.mjs`。
 npm 包收录这两个入口及整个 `lib/`，其中 `lib/client/` 下的模块供 Node 测试使用。
 全新检出时先安装依赖，再运行 `npm run check`。修改源码后可运行 `npm run build` 更新产物。
-类型只以 `import type` 使用，产物里没有 `@deepseek-ai/*` 的运行时 import。
+构建把 Repo Atelier 内联进 `client.js` 与 `lib/repo-atelier.js`。
+DSH 类型只以 `import type` 使用，产物里没有 `@deepseek-ai/*` 的运行时 import。
 验证 `dsh plugin` 安装、升级与卸载时请使用临时 `DSH_HOME`，保持真实 profile 独立。
 在运行中的 DSH Web 里检查面板时，用 `node scripts/fixture.mts <dir>` 生成 Git 夹具，
 再按 [`TODO.md`](TODO.md) 的步骤启动。

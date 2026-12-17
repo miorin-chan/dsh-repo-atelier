@@ -5,11 +5,11 @@ English | [中文](README.zh.md)
 Version control in the DeepSeek Harness right Sidebar.
 Adds a `VCS` tab to inspect working changes, syntax-highlighted diffs, and commit history with a lane graph,
 for both **Git** and **Jujutsu** repositories—and to act on Git branches, remote branches, tags,
-and commits in one place: check out, rename, delete, merge into the current branch,
-rebase the current branch onto another, push a branch, check out or delete a remote branch,
-merge or pull it into the current branch, delete or push a tag, tag a commit, branch from it, check it out,
-cherry-pick, revert, drop, merge, rebase, or reset to it, stash changes and apply, recover, or drop a stash,
-or sync with the upstream.
+and commits in one place: check out, rename, delete, merge into the current branch, rebase the current branch
+onto another, push a branch, check out or delete a remote branch, merge or pull it into the current branch,
+delete or push a tag, tag a commit, branch from it, check it out, cherry-pick, revert, drop, merge,
+rebase, or reset to it, stash changes and apply, recover, or drop a stash, or sync with the upstream.
+The panel itself is Repo Atelier (`@miorin/repo-atelier`); this plugin hosts it in DSH.
 
 ## Screenshots
 
@@ -240,13 +240,15 @@ npm run check                # tests, typecheck, artifact freshness, pinned type
 npm pack --dry-run            # preview package contents
 ```
 
-The plugin sources live in `src/host/`, `src/lib/`, and `src/client/`.
+The plugin sources live in `src/host/`, `src/lib/`, and `src/client/`; they adapt DSH to Repo Atelier,
+which this checkout links from `../../packages/repo-atelier` until the package is published.
 Build tools live in `scripts/*.mts`.
 Git ignores the generated `index.js`, `client.js`, `lib/`, and `scripts/*.mjs`.
 The npm package includes both entries and `lib/`, including the `lib/client/` modules used by Node tests.
 Install dependencies before running `npm run check` on a fresh checkout.
 Use `npm run build` to refresh the artifacts after editing the sources.
-Types are used only with `import type`, so no artifact imports `@deepseek-ai/*` at runtime.
+The build inlines Repo Atelier into `client.js` and `lib/repo-atelier.js`.
+DSH types are used only with `import type`, so no artifact imports `@deepseek-ai/*` at runtime.
 Run `dsh plugin` lifecycle checks against a temporary `DSH_HOME` to keep your real profile untouched.
 To check the panel in a running DSH Web, create the Git fixture with `node scripts/fixture.mts <dir>`
 and follow the steps in [`TODO.md`](TODO.md).

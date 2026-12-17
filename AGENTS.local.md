@@ -5,30 +5,33 @@
 
 ## 项目入口
 
-产品设计入口见 [DESIGN.md](DESIGN.md)（包含用户问题、目标体验、边界与可观察成功标准）；路由、数据形状、构建、
-图布局、上限与复用来源见 [IMPLEMENTATION.md](IMPLEMENTATION.md)；命令与安装说明见 [README.md](README.md)。
-修改产品行为前先阅读产品设计入口。
+本插件是 Repo Atelier（`@miorin/repo-atelier`，工作区 `packages/repo-atelier`）在 DSH 里的薄适配层。
+面板的产品体验、引擎与界面都在 Repo Atelier；修改面板行为先读它的 `DESIGN.md` 与 `IMPLEMENTATION.md`，在那个仓库里改。
+本仓库的 [DESIGN.md](DESIGN.md) 只记录 DSH 里的位置、入口与集成决策，
+[IMPLEMENTATION.md](IMPLEMENTATION.md) 记录宿主端口怎样由 DSH 服务提供、注册、客户端接缝与构建；
+命令与安装说明见 [README.md](README.md)。
 
 文档中的命令、参数和示例应与实际脚本一致。
 
 ## 结构
 
-- [src/host/index.ts](src/host/index.ts) 是宿主半：注册 `/api/vcs.*` 路由与轮末观察者。
-  [src/lib/](src/lib/) 是私有宿主模块（Git/Jujutsu 后端、输出解析、暂存、写入操作、刷新信号），
-  逐模块产出 `lib/**/*.js`。
-- [src/client/index.tsx](src/client/index.tsx) 是浏览器半入口；`src/client/**/*.ts(x)` 是面板、
-  对话框、变更树、diff 与历史视图。
-  纯模块编译到 `lib/client/` 供 `node --test` 导入。
-  `.tsx` 组件由 `client.js` 承载。
+- [src/host/index.ts](src/host/index.ts) 是宿主半：创建 DSH 版宿主端口与回合追踪器，
+  注册 Repo Atelier 的 `/api/vcs.*` 路由。
+  [src/lib/dsh-host.ts](src/lib/dsh-host.ts) 用 DSH 服务实现宿主端口，
+  [src/lib/turns.ts](src/lib/turns.ts) 记录每轮头指针，
+  [src/lib/repo-atelier.ts](src/lib/repo-atelier.ts) 在构建时连同包打成 `lib/repo-atelier.js`；
+  其余模块逐个产出 `lib/**/*.js`。
+- [src/client/index.tsx](src/client/index.tsx) 是浏览器半入口：注册右侧栏页签、引导卡片、
+  轮末横幅与快捷键，向 Repo Atelier 提供原语、主题前缀、样式与词条。 `turn.ts`、`TurnTail.tsx`、`shortcuts.ts`、
+  `script-runs.ts` 与 `entry-locales.ts` 是插件自己的入口界面；纯模块编译到 `lib/client/` 供 `node --test` 导入。
 - Git 忽略生成的 `index.js`、`client.js`、`lib/` 和 `scripts/*.mjs`。
   修改源码后用 `npm run build` 更新产物，用 `node scripts/build.mjs --check` 核对运行产物。
+  Repo Atelier 改动后先在包里 `npm run build`，再重建本插件。
 - `tsconfig.json`、[scripts/build.mts](scripts/build.mts) 和 [scripts/sync-types.mts](scripts/sync-types.mts)
   源自工作区 `tools/dsh-plugin-ts/` 模板，构建关系见[实现契约](IMPLEMENTATION.md#构建与类型)。
-- 类型只以 `import type` 使用，DSH 服务声明集中在 [src/dsh.d.ts](src/dsh.d.ts)；
-  客户端半唯一的运行时 `@deepseek-ai/*` 复用是通过 [src/client/primitives.ts](src/client/primitives.ts)
-  以 `try/catch` 可选读取宿主模块表提供的 `@deepseek-ai/dsh-client-ui-primitives`（`Button`、`Input`、
-  `SegmentedControl`、`Checkbox`、`StateDot`、`languageForPath`、`useCodeHighlighter` 与搜索图标），
-  缺失时自动退回到沿用 `--dsw-*` token 的本地实现；宿主半与其余 `@deepseek-ai/*` 包均不产生运行时 import。
+- 类型只以 `import type` 使用，DSH 服务声明集中在 [src/dsh.d.ts](src/dsh.d.ts)；客户端半唯一的运行时 `@deepseek-ai/*`
+  复用是在入口里以 `try/catch` 可选读取宿主模块表提供的 `@deepseek-ai/dsh-client-ui-primitives` 并交给 Repo Atelier，
+  缺失时面板退回自带实现；宿主半与其余 `@deepseek-ai/*` 包均不产生运行时 import。
 
 ## 语言与术语
 

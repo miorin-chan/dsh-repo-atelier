@@ -1,11 +1,12 @@
 # TODO
 
 本文记录实现状态、待办任务与排期。
-产品形态见 `DESIGN.md`，实现契约见 `IMPLEMENTATION.md`，变更记录见 `CHANGELOG.md`。
+面板的产品形态与实现契约见 Repo Atelier（`packages/repo-atelier`）的 `DESIGN.md` 与 `IMPLEMENTATION.md`，
+DSH 集成见本仓库的 `DESIGN.md` 与 `IMPLEMENTATION.md`，变更记录见 `CHANGELOG.md`。
 
 ## 新会话从这里开始
 
-1. 读 `AGENTS.md`，再读与任务相关的 `DESIGN.md` 章节。
+1. 读 `AGENTS.md`，再读与任务相关的设计章节（面板行为在 Repo Atelier 的 `DESIGN.md`）。
 2. 从「任务」里选一项，按它的完成标准执行。
    标为“需要用户”的项，agent 只准备环境与检查清单，结论由用户给出。
 3. 实机验证使用 Git 夹具与一次性 DSH Web，不碰真实 profile 与工作区仓库：
