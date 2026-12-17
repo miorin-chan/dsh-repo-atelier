@@ -19,6 +19,22 @@ import { isTurnNumber, MUTATION_TOOLS, workspaceChangesService } from './turns.j
 /** Prefix of every diagnostic line this plugin writes to the Host log. */
 const LOG_PREFIX = 'dsh-repo-atelier: '
 
+/** Prefix distinguishing durable Workspace scopes from Session scopes. */
+export const WORKSPACE_SCOPE_PREFIX = 'ws:'
+
+/** Encode one Workspace id as a Repo Atelier scope id. */
+export function workspaceScopeId(workspaceId: string): string {
+  return `${WORKSPACE_SCOPE_PREFIX}${workspaceId}`
+}
+
+/** Decode a Workspace scope id, or null when the id names a Session or is malformed. */
+export function parseWorkspaceScopeId(scopeId: string): string | null {
+  if (!scopeId.startsWith(WORKSPACE_SCOPE_PREFIX)) return null
+  const id = scopeId.slice(WORKSPACE_SCOPE_PREFIX.length)
+  if (id === '' || id.includes('\0')) return null
+  return id
+}
+
 /** Session events that carry agent activity. */
 const ACTIVITY_EVENTS = new Set(['tool/call', 'tool/result', 'workspace/changes', 'turn/end'])
 
@@ -40,9 +56,18 @@ interface ObservedEvent {
   }
 }
 
-/** Optional session service inspected on the installed Host. */
-interface OptionalSessionServices {
+/** Optional Host services inspected on the installed DSH runtime. */
+interface OptionalHostServices {
   workingDirectory?: { get(session: Session): string }
+  workspaceRegistry?: { get(id: string): { readonly path?: unknown } | undefined }
+}
+
+/** Read the optional Workspace registry service, when mounted in this profile. */
+function workspaceRegistryService(ctx: Context): OptionalHostServices['workspaceRegistry'] {
+  const host = ctx as Context & OptionalHostServices
+  return typeof ctx.get === 'function'
+    ? ctx.get('workspaceRegistry') as OptionalHostServices['workspaceRegistry']
+    : host.workspaceRegistry
 }
 
 /** The absolute path one tool call named, from its raw arguments. */
@@ -90,13 +115,18 @@ function dshFileSystem(fs: Context['fs']): AtelierFileSystem {
     readBytes: (target, signal, maxBytes) => fs.readBytes(target as Parameters<typeof fs.readBytes>[0], signal, maxBytes),
     streamText: (target, signal) => fs.streamText(target as Parameters<typeof fs.streamText>[0], signal),
     listDir: (target, signal) => fs.listDir(target as Parameters<typeof fs.listDir>[0], signal),
-    writeText: (target, content, expected, signal, { mode, workspaceRoot, scope }) => fs.writeText(
-      target as Parameters<typeof fs.writeText>[0],
-      content,
-      expected as Parameters<typeof fs.writeText>[2],
-      signal,
-      { mode, workspaceRoot, sessionId: scope === undefined ? undefined : scope as SessionId },
-    ),
+    writeText: (target, content, expected, signal, { mode, workspaceRoot, scope }) => {
+      const sessionId = scope === undefined || scope.startsWith(WORKSPACE_SCOPE_PREFIX)
+        ? undefined
+        : scope as SessionId
+      return fs.writeText(
+        target as Parameters<typeof fs.writeText>[0],
+        content,
+        expected as Parameters<typeof fs.writeText>[2],
+        signal,
+        { mode, workspaceRoot, sessionId },
+      )
+    },
   }
 }
 
@@ -107,15 +137,25 @@ export function createDshHost(ctx: Context): AtelierHost {
     subprocess: ctx.subprocess,
     scopes: {
       get(id) {
+        if (id.startsWith(WORKSPACE_SCOPE_PREFIX)) {
+          const workspaceId = parseWorkspaceScopeId(id)
+          if (workspaceId === null) return undefined
+          const registry = workspaceRegistryService(ctx)
+          if (registry === undefined || typeof registry.get !== 'function') return undefined
+          const workspace = registry.get(workspaceId)
+          if (workspace === undefined) return undefined
+          const path: unknown = workspace?.path
+          return { cwd: typeof path === 'string' && path !== '' ? path : undefined }
+        }
         const session = ctx.sessions.get(id as SessionId)
         if (session === undefined) return undefined
         const cwd: unknown = session?.header?.cwd
         return { cwd: typeof cwd === 'string' ? cwd : undefined }
       },
       directories() {
-        const host = ctx as Context & OptionalSessionServices
+        const host = ctx as Context & OptionalHostServices
         const workingDirectory = typeof ctx.get === 'function'
-          ? ctx.get('workingDirectory') as OptionalSessionServices['workingDirectory']
+          ? ctx.get('workingDirectory') as OptionalHostServices['workingDirectory']
           : host.workingDirectory
         return [...new Set(ctx.sessions.list().flatMap(session => [session.header.cwd, workingDirectory?.get(session)]))]
           .filter(path => path !== undefined)
@@ -147,7 +187,15 @@ export function createDshHost(ctx: Context): AtelierHost {
 /** Recorded turns: heads from the plugin's tracker, change summaries from DSH's recorder. */
 export function dshTurns(ctx: Context, tracker?: TurnTracker): AtelierTurns {
   return {
-    ...(tracker === undefined ? {} : { head: (scope: string, turn: number, signal?: AbortSignal) => tracker.read(scope, turn, signal) }),
-    summary: (scope, seq) => workspaceChangesService(ctx)?.summary(scope, seq),
+    ...(tracker === undefined
+      ? {}
+      : {
+          head: (scope: string, turn: number, signal?: AbortSignal) => (
+            scope.startsWith(WORKSPACE_SCOPE_PREFIX) ? Promise.resolve(undefined) : tracker.read(scope, turn, signal)
+          ),
+        }),
+    summary: (scope, seq) => (
+      scope.startsWith(WORKSPACE_SCOPE_PREFIX) ? undefined : workspaceChangesService(ctx)?.summary(scope, seq)
+    ),
   }
 }

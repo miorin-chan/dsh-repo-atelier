@@ -19,11 +19,11 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 
 | 端口 | DSH 来源 |
 | --- | --- |
-| `fs` | `ctx.fs` 的逐方法转发；写入策略的 `scope` 作为 `sessionId` 交给 `writeText` |
+| `fs` | `ctx.fs` 的逐方法转发；会话作用域写入策略的 `scope` 作为 `sessionId` 交给 `writeText`，`ws:*` 工作区作用域省略 `sessionId` 并保留 `workspace-write` 与 `workspaceRoot` |
 | `subprocess` | `ctx.subprocess` 原样传入 |
-| `scopes` | `ctx.sessions.get(id)` 的 `header.cwd`；仍在使用的目录取每个会话的 `cwd` 与 `workingDirectory` 服务给出的当前目录 |
+| `scopes` | 普通 ID 读 `ctx.sessions.get(id)` 的 `header.cwd`；`ws:<workspaceId>` 经可选 `ctx.get('workspaceRegistry')` 解析为 `workspace.path`；仍在使用的目录取每个会话的 `cwd` 与 `workingDirectory` 服务给出的当前目录 |
 | `activity` | `session/event` 中的 `tool/call`（只取写文件工具 `write`、`edit`、`apply_patch`、`str_replace_editor`，路径从参数的 `path` 解析）、`tool/result`、`workspace/changes` 与 `turn/end`，以及 `session/disposed` |
-| `turns` | `head` 来自插件的[回合追踪器](src/lib/turns.ts)，`summary` 来自 `workspaceChanges` 服务（经 `ctx.get` 读取） |
+| `turns` | `head` 来自插件的[回合追踪器](src/lib/turns.ts)，`summary` 来自 `workspaceChanges` 服务（经 `ctx.get` 读取）；`ws:*` 工作区作用域直接返回空 |
 | `logger` | `ctx.logger`，消息加 `dsh-repo-atelier: ` 前缀 |
 
 回合追踪器订阅 `session/event`、`session/disposed`、`agent/turn-stopping` 与 `tools/pre-execute`，
@@ -68,6 +68,19 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   全景栏要求面板宽于“全景栏宽度 + 760px”，平铺要求 900px；浮动窗格、已全屏或足够宽时不请求，面板只归还自己请求过的全屏。
   「切换全景」`vcs.view.overview` 与「切换平铺」`vcs.view.tile` 在同一可选作用域注册，`defaults: {}`；
   命令解析出屏幕上的会话后，必要时先打开页签，再经 Repo Atelier 的 `sendPanelCommand` 按会话投递。
+- **全局版本工作台与详情页开关**：在 `plugins.bundle.config`（`key: '@miorin/dsh-repo-atelier'`）
+  基于 `@miorin/dsh-plugin-knobs-ui` 渲染「在左侧栏显示版本工作台」开关（`view === 'page'` 时显示，
+  原生 `Switch` 缺失时回退为可访问 `role="switch"` 按钮），
+  状态存在 `localStorage` 的 `dsh-repo-atelier.workbench.enabled`（默认开启）。
+  开启时在 `main`（`key: 'dsh-repo-atelier-workbench'`）挂载 `WorkbenchPage`、
+  在 `sidebar.panellist`（`id: 'dsh-repo-atelier-workbench'`、`order: 21`，
+  紧邻原生「代码评审」`20`）挂载单色 `WorkbenchNavIcon`（不注册 `sidebar.panellist.trailing`）；
+  关闭时若 `layout.panelInfo` 正指向该面板则先 `selectPanel(null)` 再卸载两个槽位，不额外干涉会话右侧栏。
+  `WorkbenchPage` 订阅 `main` 插槽的 `useWorkspaces`，
+  按「上次所选 `dsh-repo-atelier.workbench.workspace` → 当前活跃会话所属工作区 → 列表首项」解析活动工作区，
+  经 `<RepoAtelier key={scopeId} scopeId="ws:<id>" headerLeading={<WorkspaceSwitcher … />} />`
+  注入单行面包屑工作区切换器，不传 `presentation`。
+  可选的 `['shortcuts', 'layout']` 作用域注册默认空绑定的 `vcs.workbench.toggle` 命令。
 - **隐藏宿主改动卡片**：`workspace-changes` 拒绝 `maxFiles: 0`，因此 `cordis.patch.yml` 不改动宿主配置，
   改由样式规则 `[data-turn-tail] [data-changed-files] { display: none !important; }` 仅隐藏文件卡片，
   保留改动记录器与 `present` 交付卡片。
@@ -96,8 +109,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 构建删除源码里已不存在的 `lib/` 产物，`--check` 把它们与落后的产物一样报为过期。
 `client.js` 只把宿主模块表提供的 `react`、`react/jsx-runtime` 与 `@deepseek-ai/*` 设为 external，其余内联。
 Git 忽略这些产物。安装依赖和 `npm test` 都会生成它们，打包时 `lib/client/` 随 `lib/` 一并收录。
-`@miorin/repo-atelier` 是 `devDependencies`，发布时钉死精确版本，本地联调可临时切 `link:../../packages/repo-atelier`；
-产物不新增运行时依赖。
+`@miorin/repo-atelier` 与 `@miorin/dsh-plugin-knobs-ui` 均列为 `devDependencies` 并内联进产物，发布时钉死精确版本，
+本地联调 `@miorin/repo-atelier` 可临时切 `link:../../packages/repo-atelier`；产物不新增运行时依赖。
 
 `npm run build:tools` 按 [tsconfig.tools.json](tsconfig.tools.json) 严格检查 `scripts/*.mts` 并在同目录生成 `.mjs`。
 `npm run build` 和 `npm run check` 都先编译工具。

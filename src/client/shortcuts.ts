@@ -13,9 +13,10 @@ import type { ShortcutProfile } from '@deepseek-ai/dsh-client-shortcuts/protocol
 /** Command identity shown in Settings > Shortcuts. */
 export const SHORTCUT_ID = 'vcs.view.toggle'
 
-/** Commands for the overview column and the tiled layout; they start unbound. */
+/** Commands for the overview column, tiled layout, and global workbench; they start unbound. */
 export const OVERVIEW_SHORTCUT_ID = 'vcs.view.overview'
 export const TILE_SHORTCUT_ID = 'vcs.view.tile'
+export const WORKBENCH_SHORTCUT_ID = 'vcs.workbench.toggle'
 
 /**
  * Per-profile defaults: Command+Shift+G on macOS and Control+Shift+G

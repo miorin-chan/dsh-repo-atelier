@@ -11,7 +11,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 // Side-effect type import: the browser half declares the `connection/reset`
 // event this entry subscribes to through `ctx.on`.
@@ -41,12 +41,19 @@ import type {
   TurnGraphTarget,
 } from '@miorin/repo-atelier/react'
 import { ENTRY_DICTIONARIES } from './entry-locales.js'
-import { OVERVIEW_SHORTCUT_ID, SHORTCUT_DEFAULTS, SHORTCUT_ID, TILE_SHORTCUT_ID, mainSessionId } from './shortcuts.js'
+import {
+  OVERVIEW_SHORTCUT_ID, SHORTCUT_DEFAULTS, SHORTCUT_ID, TILE_SHORTCUT_ID, WORKBENCH_SHORTCUT_ID, mainSessionId,
+} from './shortcuts.js'
 import type { SessionListSnapshot } from './shortcuts.js'
 import { createTurnChangesDefinition, turnChangedFiles, turnChanges } from './turn.js'
 import type { TrackedTurn } from './turn.js'
 import { GitBranchIcon, TurnTailChanges } from './TurnTail.jsx'
 import { scriptRuns } from './script-runs.js'
+import {
+  createWorkbenchPreference, PACKAGE_NAME, WORKBENCH_PANEL_ID, WORKBENCH_PANEL_ORDER,
+} from './workbench.js'
+import { WorkbenchDetailSettings, WorkbenchNavIcon, WorkbenchPage } from './WorkbenchView.jsx'
+import type { HostSwitchProps, UseWorkspacesHook } from './WorkbenchView.jsx'
 import pluginStyles from './styles.css'
 
 /**
@@ -127,11 +134,47 @@ interface SlotRegistryFace {
   register(options: SlotRegistration, component: SlotComponent<never>): () => void
 }
 
-/** The registration options of the three slots this entry contributes to. */
+/** The registration options of the slots this entry contributes to. */
 type SlotRegistration =
   | { readonly name: 'sidebar.right.pane.tab'; readonly key: string; readonly locale: string }
   | { readonly name: 'sidebar.right.pane.tab.title'; readonly key: string; readonly locale: string }
   | { readonly name: 'conversation.chat.turnTail'; readonly id: string; readonly order: number; readonly locale: string }
+  | { readonly name: 'main'; readonly key: string; readonly locale: string }
+  | {
+      readonly name: 'sidebar.panellist'
+      readonly id: string
+      readonly order: number
+      readonly locale: string
+      readonly label: () => string
+    }
+  | { readonly name: 'plugins.bundle.config'; readonly key: string; readonly locale: string }
+
+/** Optional browser layout service used to toggle or leave the global workbench panel. */
+interface ClientLayoutService {
+  readonly panelInfo?: {
+    getSnapshot?(): { readonly activePanelId?: string | null } | undefined
+  }
+  selectPanel?(panelId: string | null): void
+}
+
+/** Props handed to the `main` keyed slot occupant. */
+interface MainWorkbenchSlotProps {
+  t?: Translate
+  useWorkspaces?: UseWorkspacesHook
+}
+
+/** Props handed to the `plugins.bundle.config` keyed slot occupant. */
+interface BundleConfigSlotProps {
+  view: 'summary' | 'page'
+  t?: Translate
+}
+
+/** Read an optional service from a Cordis context without hard-injecting it. */
+function readOptionalService<T>(ctx: Context, name: string): T | undefined {
+  const getter = (ctx as unknown as { get?(key: string): unknown }).get
+  if (typeof getter === 'function') return getter.call(ctx, name) as T | undefined
+  return (ctx as unknown as Record<string, unknown>)[name] as T | undefined
+}
 
 /**
  * The browser Session controller's live list face.
@@ -285,17 +328,66 @@ function dshPrimitives(): AtelierPrimitives | null {
   }
 }
 
+/** Extract the native Switch component from DSH's ui-primitives module, when present. */
+function hostSwitchOf(primitives: AtelierPrimitives | null): ComponentType<HostSwitchProps> | undefined {
+  const candidate = (primitives as unknown as { readonly Switch?: unknown } | null)?.Switch
+  return typeof candidate === 'function' || (typeof candidate === 'object' && candidate !== null)
+    ? candidate as ComponentType<HostSwitchProps>
+    : undefined
+}
+
+/** Register the unbound global shortcut that opens or closes the VCS workbench panel. */
+function registerWorkbenchShortcut(
+  scope: Context,
+  t: Translate,
+  isEnabled: () => boolean,
+): () => void {
+  const layout = readOptionalService<ClientLayoutService>(scope, 'layout')
+  if (typeof layout?.selectPanel !== 'function') return () => {}
+  const command: ShortcutCommand = {
+    id: WORKBENCH_SHORTCUT_ID as ShortcutCommandId,
+    label: () => t('shortcut.workbench'),
+    aliases: ['vcs', 'workbench', 'version control'],
+    defaults: {},
+    regions: ['page', 'editable', 'terminal'],
+    modals: [],
+    resolve(context) {
+      if (!isEnabled()) return { status: 'pass' }
+      if (context?.modal !== null && context?.modal !== undefined) return { status: 'pass' }
+      return {
+        status: 'handled',
+        run: () => {
+          const active = layout.panelInfo?.getSnapshot?.()?.activePanelId ?? null
+          try {
+            layout.selectPanel?.(active === WORKBENCH_PANEL_ID ? null : WORKBENCH_PANEL_ID)
+          } catch {
+            // Panel may be tearing down concurrently.
+          }
+        },
+      }
+    },
+  }
+  try {
+    return scope.shortcuts.register(command)
+  } catch (error) {
+    console.warn(`dsh-repo-atelier: ${WORKBENCH_SHORTCUT_ID} could not be registered`, error)
+    return () => {}
+  }
+}
+
 /**
- * Register the Sidebar page, its guide card, the Turn-tail entry, the locale
- * dictionaries, the Turn fold, and the panel shortcut for the lifetime of this
- * plugin entry.
+ * Register the Sidebar page, its guide card, the Turn-tail entry, the global
+ * VCS workbench, the plugin detail toggle, the locale dictionaries, the Turn
+ * fold, and the panel shortcuts for the lifetime of this plugin entry.
  */
 export function apply(ctx: Context): void {
   // The renderer's slot registry is not part of this plugin's installed type
   // set; its two calls are the only slot service surface this entry uses.
   const slots = (ctx as unknown as { readonly slots: SlotRegistryFace }).slots
+  const primitives = dshPrimitives()
+  const hostSwitch = hostSwitchOf(primitives)
   ctx.effect(() => {
-    provideAtelierPrimitives(dshPrimitives())
+    provideAtelierPrimitives(primitives)
     provideAtelierTokenPrefix(DSH_TOKEN_PREFIX)
     return () => {
       provideAtelierPrimitives(null)
@@ -528,11 +620,93 @@ export function apply(ctx: Context): void {
     }, TurnTailEntry)
   }), 'dsh-repo-atelier: turn tail')
 
+  const workbenchPreference = createWorkbenchPreference()
+
+  /** Plugin detail settings panel (`plugins.bundle.config`) toggling the left-sidebar workbench entry. */
+  function BundleConfigView(props: BundleConfigSlotProps) {
+    return (
+      <WorkbenchDetailSettings
+        view={props.view}
+        preference={workbenchPreference}
+        SwitchComponent={hostSwitch}
+        t={props.t ?? t}
+      />
+    )
+  }
+
+  /** Full-width global VCS workbench (`main` slot), independent of per-Session right-sidebar tabs. */
+  function MainWorkbenchView(props: MainWorkbenchSlotProps) {
+    const locale = useActiveLocale()
+    return (
+      <WorkbenchPage
+        t={props.t ?? t}
+        locale={locale}
+        useWorkspaces={props.useWorkspaces}
+        getCurrentSessionId={() => {
+          const sessions = readOptionalService<ClientSessionList>(ctx, 'sessions')
+          return mainSessionId(sessions?.list?.getSnapshot?.())
+        }}
+      />
+    )
+  }
+
+  ctx.effect(() => slots.inject('plugins.bundle.config', () => slots.register({
+    name: 'plugins.bundle.config',
+    key: PACKAGE_NAME,
+    locale: NS,
+  }, BundleConfigView)), 'dsh-repo-atelier: bundle config')
+
+  ctx.effect(() => {
+    let disposeMain: (() => void) | undefined
+    let disposeNav: (() => void) | undefined
+    const unmount = () => {
+      disposeNav?.()
+      disposeNav = undefined
+      disposeMain?.()
+      disposeMain = undefined
+    }
+    const mount = () => {
+      if (disposeMain !== undefined) return
+      disposeMain = slots.inject('main', () => slots.register({
+        name: 'main',
+        key: WORKBENCH_PANEL_ID,
+        locale: NS,
+      }, MainWorkbenchView))
+      disposeNav = slots.inject('sidebar.panellist', () => slots.register({
+        name: 'sidebar.panellist',
+        id: WORKBENCH_PANEL_ID,
+        order: WORKBENCH_PANEL_ORDER,
+        locale: NS,
+        label: () => t('workbench.navLabel'),
+      }, WorkbenchNavIcon))
+    }
+    const sync = () => {
+      if (workbenchPreference.getSnapshot()) {
+        mount()
+      } else {
+        const layout = readOptionalService<ClientLayoutService>(ctx, 'layout')
+        if (layout?.panelInfo?.getSnapshot?.()?.activePanelId === WORKBENCH_PANEL_ID) {
+          try { layout.selectPanel?.(null) } catch { /* Layout may already be tearing down. */ }
+        }
+        unmount()
+      }
+    }
+    sync()
+    const unsubscribe = workbenchPreference.subscribe(sync)
+    return () => {
+      unsubscribe()
+      unmount()
+    }
+  }, 'dsh-repo-atelier: global workbench')
+
   // The shortcut is optional: without the host services the page keeps its
   // normal registrations and simply has no global key.
   ctx.inject(['shortcuts', 'sessions'], scope => {
     scope.effect(() => registerPanelShortcut(ctx, scope, t), 'dsh-repo-atelier: panel shortcut')
     scope.effect(() => registerLayoutShortcut(ctx, scope, t, OVERVIEW_SHORTCUT_ID, 'shortcut.overview', 'overview'), 'dsh-repo-atelier: overview shortcut')
     scope.effect(() => registerLayoutShortcut(ctx, scope, t, TILE_SHORTCUT_ID, 'shortcut.tile', 'tile'), 'dsh-repo-atelier: tile shortcut')
+  })
+  ctx.inject(['shortcuts', 'layout'], scope => {
+    scope.effect(() => registerWorkbenchShortcut(scope, t, workbenchPreference.getSnapshot), 'dsh-repo-atelier: workbench shortcut')
   })
 }

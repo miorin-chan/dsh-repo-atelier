@@ -31,7 +31,13 @@ import { createDshHost, dshTurns } from '../lib/dsh-host.js'
 import { createTurnTracker } from '../lib/turns.js'
 import { createAtelierRoutes, createBackends, createWatchHub } from '../lib/repo-atelier.js'
 
-export { createDshHost, dshTurns } from '../lib/dsh-host.js'
+export {
+  createDshHost,
+  dshTurns,
+  parseWorkspaceScopeId,
+  WORKSPACE_SCOPE_PREFIX,
+  workspaceScopeId,
+} from '../lib/dsh-host.js'
 export { createHandlers } from '../lib/repo-atelier.js'
 export { createTurnTracker } from '../lib/turns.js'
 

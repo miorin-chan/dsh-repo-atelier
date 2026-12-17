@@ -1,7 +1,8 @@
 /**
  * Copy for the DSH entry points around the panel: the sidebar guide card, the
- * session shortcuts, and the turn-tail entry. The panel's own copy comes from
- * Repo Atelier's dictionaries; both register under the `vcs` namespace.
+ * session shortcuts, the turn-tail entry, the global VCS workbench, and the
+ * plugin detail toggle. The panel's own copy comes from Repo Atelier's
+ * dictionaries; both register under the `vcs` namespace.
  */
 
 import type { LocaleDict } from '@miorin/repo-atelier/react'
@@ -17,6 +18,21 @@ const en: LocaleDict = Object.freeze({
   "sidebar.guide": "Working changes, diffs, and commit history.",
   "shortcut.overview": "Toggle VCS overview",
   "shortcut.tile": "Toggle tiled VCS repositories",
+  "shortcut.workbench": "Toggle VCS workbench",
+  "workbench.navLabel": "VCS workbench",
+  "workbench.menuTitle": "Workspaces",
+  "workbench.menuLabel": "Choose workspace",
+  "workbench.switchAria": "Switch workspace, current: {name}",
+  "workbench.currentSession": "Current session",
+  "workbench.currentSessionTitle": "Switch to the current session's workspace",
+  "workbench.searchPlaceholder": "Filter workspaces…",
+  "workbench.searchEmpty": "No matching workspaces",
+  "workbench.emptyTitle": "No workspaces available",
+  "workbench.emptyHint": "Add a workspace in the left sidebar to switch to it and browse its changes and history here.",
+  "workbench.errorTitle": "Unable to load workspaces",
+  "settings.section": "Workbench",
+  "settings.workbenchTitle": "Show VCS workbench in sidebar",
+  "settings.workbenchHint": "Add a standalone entry in the left sidebar to switch workspaces and browse changes outside a conversation. Turning this off leaves the right-sidebar tab unchanged.",
 })
 
 /** Chinese. */
@@ -30,6 +46,21 @@ const zh: LocaleDict = Object.freeze({
   "sidebar.guide": "工作改动、diff 与提交历史。",
   "shortcut.overview": "切换版本管理全景",
   "shortcut.tile": "切换版本管理平铺",
+  "shortcut.workbench": "切换版本工作台",
+  "workbench.navLabel": "版本工作台",
+  "workbench.menuTitle": "工作区",
+  "workbench.menuLabel": "选择工作区",
+  "workbench.switchAria": "切换工作区，当前：{name}",
+  "workbench.currentSession": "当前会话",
+  "workbench.currentSessionTitle": "切换到当前会话所在的工作区",
+  "workbench.searchPlaceholder": "筛选工作区…",
+  "workbench.searchEmpty": "没有匹配的工作区",
+  "workbench.emptyTitle": "暂无可用工作区",
+  "workbench.emptyHint": "先在左侧栏添加工作区，即可在这里切换并浏览其版本改动与历史。",
+  "workbench.errorTitle": "无法读取工作区列表",
+  "settings.section": "版本工作台",
+  "settings.workbenchTitle": "在左侧栏显示版本工作台",
+  "settings.workbenchHint": "在左侧栏面板列表中添加独立入口，可脱离对话直接切换工作区并浏览改动与历史。关闭不影响会话右侧栏。",
 })
 
 /** Japanese. */
@@ -43,6 +74,21 @@ const ja: LocaleDict = Object.freeze({
   "sidebar.guide": "作業中の変更、差分、コミット履歴。",
   "shortcut.overview": "VCS の全体像を切り替え",
   "shortcut.tile": "VCS のタイル表示を切り替え",
+  "shortcut.workbench": "VCS ワークベンチを切り替え",
+  "workbench.navLabel": "VCS ワークベンチ",
+  "workbench.menuTitle": "ワークスペース",
+  "workbench.menuLabel": "ワークスペースを選択",
+  "workbench.switchAria": "ワークスペースを切り替え、現在：{name}",
+  "workbench.currentSession": "現在のセッション",
+  "workbench.currentSessionTitle": "現在のセッションのワークスペースに切り替え",
+  "workbench.searchPlaceholder": "ワークスペースを絞り込み…",
+  "workbench.searchEmpty": "一致するワークスペースがありません",
+  "workbench.emptyTitle": "利用可能なワークスペースがありません",
+  "workbench.emptyHint": "左サイドバーでワークスペースを追加すると、ここで切り替えて変更と履歴を確認できます。",
+  "workbench.errorTitle": "ワークスペース一覧を読み込めません",
+  "settings.section": "ワークベンチ",
+  "settings.workbenchTitle": "左サイドバーに VCS ワークベンチを表示",
+  "settings.workbenchHint": "左サイドバーに独立した入口を追加し、会話の外からワークスペースを切り替えて変更と履歴を確認できます。オフにしても右サイドバーのタブは変わりません。",
 })
 
 /** Spanish. */
@@ -56,6 +102,21 @@ const es: LocaleDict = Object.freeze({
   "sidebar.guide": "Cambios en curso, diferencias e historial de commits.",
   "shortcut.overview": "Alternar el panorama de VCS",
   "shortcut.tile": "Alternar los repositorios en mosaico de VCS",
+  "shortcut.workbench": "Alternar el espacio de VCS",
+  "workbench.navLabel": "Espacio de VCS",
+  "workbench.menuTitle": "Espacios de trabajo",
+  "workbench.menuLabel": "Elegir espacio de trabajo",
+  "workbench.switchAria": "Cambiar espacio de trabajo, actual: {name}",
+  "workbench.currentSession": "Sesión actual",
+  "workbench.currentSessionTitle": "Cambiar al espacio de trabajo de la sesión actual",
+  "workbench.searchPlaceholder": "Filtrar espacios de trabajo…",
+  "workbench.searchEmpty": "No hay espacios de trabajo coincidentes",
+  "workbench.emptyTitle": "No hay espacios de trabajo disponibles",
+  "workbench.emptyHint": "Agrega un espacio de trabajo en la barra lateral izquierda para cambiar a él y revisar sus cambios e historial aquí.",
+  "workbench.errorTitle": "No se pudieron cargar los espacios de trabajo",
+  "settings.section": "Espacio de VCS",
+  "settings.workbenchTitle": "Mostrar el espacio de VCS en la barra lateral",
+  "settings.workbenchHint": "Agrega una entrada independiente en la barra lateral izquierda para cambiar de espacio de trabajo y revisar cambios fuera de una conversación. Desactivarlo no afecta la pestaña de la barra lateral derecha.",
 })
 
 /** French. */
@@ -69,6 +130,21 @@ const fr: LocaleDict = Object.freeze({
   "sidebar.guide": "Modifications en cours, diffs et historique des commits.",
   "shortcut.overview": "Afficher ou masquer la vue d’ensemble VCS",
   "shortcut.tile": "Activer ou désactiver les dépôts VCS en colonnes",
+  "shortcut.workbench": "Basculer l’espace VCS",
+  "workbench.navLabel": "Espace VCS",
+  "workbench.menuTitle": "Espaces de travail",
+  "workbench.menuLabel": "Choisir un espace de travail",
+  "workbench.switchAria": "Changer d’espace de travail, actuel : {name}",
+  "workbench.currentSession": "Session actuelle",
+  "workbench.currentSessionTitle": "Basculer vers l’espace de travail de la session actuelle",
+  "workbench.searchPlaceholder": "Filtrer les espaces de travail…",
+  "workbench.searchEmpty": "Aucun espace de travail correspondant",
+  "workbench.emptyTitle": "Aucun espace de travail disponible",
+  "workbench.emptyHint": "Ajoutez un espace de travail dans la barre latérale gauche pour y basculer et consulter ses modifications et son historique ici.",
+  "workbench.errorTitle": "Impossible de charger les espaces de travail",
+  "settings.section": "Espace VCS",
+  "settings.workbenchTitle": "Afficher l’espace VCS dans la barre latérale",
+  "settings.workbenchHint": "Ajoute une entrée dédiée dans la barre latérale gauche pour changer d’espace de travail et consulter les modifications hors d’une conversation. La désactivation laisse l’onglet de la barre latérale droite intact.",
 })
 
 /** German. */
@@ -82,6 +158,21 @@ const de: LocaleDict = Object.freeze({
   "sidebar.guide": "Laufende Änderungen, Diffs und Commit-Verlauf.",
   "shortcut.overview": "VCS-Übersicht ein-/ausblenden",
   "shortcut.tile": "VCS-Repositorys nebeneinander ein-/ausschalten",
+  "shortcut.workbench": "VCS-Arbeitsbereich umschalten",
+  "workbench.navLabel": "VCS-Arbeitsbereich",
+  "workbench.menuTitle": "Arbeitsbereiche",
+  "workbench.menuLabel": "Arbeitsbereich auswählen",
+  "workbench.switchAria": "Arbeitsbereich wechseln, aktuell: {name}",
+  "workbench.currentSession": "Aktuelle Sitzung",
+  "workbench.currentSessionTitle": "Zum Arbeitsbereich der aktuellen Sitzung wechseln",
+  "workbench.searchPlaceholder": "Arbeitsbereiche filtern…",
+  "workbench.searchEmpty": "Keine passenden Arbeitsbereiche",
+  "workbench.emptyTitle": "Keine Arbeitsbereiche verfügbar",
+  "workbench.emptyHint": "Füge in der linken Seitenleiste einen Arbeitsbereich hinzu, um hier zwischen Arbeitsbereichen zu wechseln und Änderungen sowie Verlauf zu prüfen.",
+  "workbench.errorTitle": "Arbeitsbereiche konnten nicht geladen werden",
+  "settings.section": "Arbeitsbereich",
+  "settings.workbenchTitle": "VCS-Arbeitsbereich in der Seitenleiste anzeigen",
+  "settings.workbenchHint": "Fügt links einen eigenen Eintrag hinzu, um unabhängig von einer Unterhaltung Arbeitsbereiche zu wechseln und Änderungen zu lesen. Das Ausblenden lässt den Tab in der rechten Seitenleiste unverändert.",
 })
 
 /** Russian. */
@@ -95,6 +186,21 @@ const ru: LocaleDict = Object.freeze({
   "sidebar.guide": "Текущие изменения, диффы и история коммитов.",
   "shortcut.overview": "Показать или скрыть обзор VCS",
   "shortcut.tile": "Включить или выключить колонки репозиториев VCS",
+  "shortcut.workbench": "Переключить рабочую область VCS",
+  "workbench.navLabel": "Рабочая область VCS",
+  "workbench.menuTitle": "Рабочие области",
+  "workbench.menuLabel": "Выбрать рабочую область",
+  "workbench.switchAria": "Сменить рабочую область, текущая: {name}",
+  "workbench.currentSession": "Текущая сессия",
+  "workbench.currentSessionTitle": "Перейти к рабочей области текущей сессии",
+  "workbench.searchPlaceholder": "Фильтр рабочих областей…",
+  "workbench.searchEmpty": "Подходящие рабочие области не найдены",
+  "workbench.emptyTitle": "Нет доступных рабочих областей",
+  "workbench.emptyHint": "Добавьте рабочую область в левой боковой панели, чтобы переключаться на неё и просматривать изменения и историю здесь.",
+  "workbench.errorTitle": "Не удалось загрузить рабочие области",
+  "settings.section": "Рабочая область VCS",
+  "settings.workbenchTitle": "Показывать рабочую область VCS на боковой панели",
+  "settings.workbenchHint": "Добавляет отдельный пункт в левую боковую панель, чтобы переключать рабочие области и просматривать изменения вне диалога. Отключение не затрагивает вкладку справа.",
 })
 
 /** Portuguese. */
@@ -108,6 +214,21 @@ const pt: LocaleDict = Object.freeze({
   "sidebar.guide": "Alterações em andamento, diffs e histórico de commits.",
   "shortcut.overview": "Alternar o panorama do VCS",
   "shortcut.tile": "Alternar os repositórios do VCS em colunas",
+  "shortcut.workbench": "Alternar espaço VCS",
+  "workbench.navLabel": "Espaço VCS",
+  "workbench.menuTitle": "Espaços de trabalho",
+  "workbench.menuLabel": "Escolher espaço de trabalho",
+  "workbench.switchAria": "Trocar espaço de trabalho, atual: {name}",
+  "workbench.currentSession": "Sessão atual",
+  "workbench.currentSessionTitle": "Ir para o espaço de trabalho da sessão atual",
+  "workbench.searchPlaceholder": "Filtrar espaços de trabalho…",
+  "workbench.searchEmpty": "Nenhum espaço de trabalho correspondente",
+  "workbench.emptyTitle": "Nenhum espaço de trabalho disponível",
+  "workbench.emptyHint": "Adicione um espaço de trabalho na barra lateral esquerda para alternar para ele e consultar alterações e histórico aqui.",
+  "workbench.errorTitle": "Não foi possível carregar os espaços de trabalho",
+  "settings.section": "Espaço VCS",
+  "settings.workbenchTitle": "Mostrar espaço VCS na barra lateral",
+  "settings.workbenchHint": "Adiciona uma entrada independente na barra lateral esquerda para alternar espaços de trabalho e ver alterações fora de uma conversa. Desativar mantém a aba da barra lateral direita inalterada.",
 })
 
 /** Entry-point copy keyed by locale id. */

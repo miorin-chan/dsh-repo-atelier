@@ -20,7 +20,7 @@ import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/pro
 import { dirname, join, basename } from 'node:path'
 import { tmpdir } from 'node:os'
 
-import { apply, normalizeConfig } from '../index.js'
+import { apply, normalizeConfig, parseWorkspaceScopeId, workspaceScopeId } from '../index.js'
 import { createHandlers, createTurnTracker } from './.helpers/dsh-host.mts'
 import {
   applyGitTestEnv,
@@ -724,5 +724,90 @@ test('vcs.turn records Jujutsu working-copy change ids without snapshotting', { 
     assert.equal(opAfter, opBefore, 'turn head capture must not write a jj working-copy snapshot')
   } finally {
     detach()
+  }
+})
+
+test('workspace scope ids resolve through workspaceRegistry, omit sessionId on config writes, and reject invalid ids', async () => {
+  assert.equal(workspaceScopeId('alpha'), 'ws:alpha')
+  assert.equal(parseWorkspaceScopeId('ws:alpha'), 'alpha')
+  assert.equal(parseWorkspaceScopeId('s-main'), null)
+  assert.equal(parseWorkspaceScopeId('ws:'), null)
+  assert.equal(parseWorkspaceScopeId('ws:bad\0id'), null)
+
+  const wsRoot = mkdtempSync(join(tmpdir(), 'vcs-ws-scope-'))
+  try {
+    initRepo(wsRoot)
+    writeFileSync(join(wsRoot, 'hello.txt'), 'world\n')
+    git(wsRoot, ['add', '-A'])
+    git(wsRoot, ['commit', '-qm', 'ws initial'])
+
+    const workspaces = new Map([
+      ['ws-1', { id: 'ws-1', path: wsRoot, title: 'Workspace One' }],
+      ['ws-empty', { id: 'ws-empty', path: '', title: 'Empty Path' }],
+    ])
+    const writePolicies = []
+    const baseFs = createFakeFs()
+    const trackingFs = {
+      ...baseFs,
+      async writeText(target, content, _expected, _signal, policy) {
+        writePolicies.push(policy)
+        await mkdir(dirname(target.targetKey), { recursive: true })
+        await writeFile(target.targetKey, content, 'utf8')
+        return { version: 'written' }
+      },
+    }
+    let turnSummaryCalled = false
+    const hostWithRegistry = createHost({
+      fs: trackingFs,
+      get(name) {
+        if (name === 'workspaceRegistry') return { get: id => workspaces.get(id) }
+        if (name === 'workspaceChanges') return { summary: () => { turnSummaryCalled = true; return null } }
+        return undefined
+      },
+    })
+    const wsHandlers = createHandlers(hostWithRegistry)
+
+    // Valid workspace scope lists repositories from the registered directory.
+    const listed = await call(wsHandlers.repositories, route('/api/vcs.repositories', { scopeId: workspaceScopeId('ws-1') }))
+    assert.equal(listed.status, 200)
+    assert.equal(listed.body.cwd, realpathSync(wsRoot))
+    assert.equal(listed.body.repositories.length, 1)
+
+    // Existing session scopes keep working beside workspace scopes.
+    const sessionListed = await call(wsHandlers.repositories, route('/api/vcs.repositories', { scopeId: 's-main' }))
+    assert.equal(sessionListed.status, 200)
+
+    // Rejected workspace scopes: missing id, malformed empty prefix, empty path, and missing service.
+    for (const badScope of [workspaceScopeId('missing'), 'ws:', workspaceScopeId('ws-empty')]) {
+      const denied = await call(wsHandlers.repositories, route('/api/vcs.repositories', { scopeId: badScope }))
+      assert.equal(denied.status, 409, `expected 409 for ${badScope}`)
+    }
+    const noRegistryHandlers = createHandlers(createHost())
+    const noRegistry = await call(noRegistryHandlers.repositories, route('/api/vcs.repositories', { scopeId: workspaceScopeId('ws-1') }))
+    assert.equal(noRegistry.status, 409)
+
+    // Saving repository config for a workspace scope omits sessionId while keeping workspace-write containment.
+    const beforeCfg = await call(wsHandlers.repositoryConfig, route(REPOSITORY_CONFIG_ROUTE, { scopeId: workspaceScopeId('ws-1') }))
+    assert.equal(beforeCfg.status, 200)
+    const saved = await postJson(wsHandlers.saveRepositoryConfig, REPOSITORY_CONFIG_ROUTE, {
+      scopeId: workspaceScopeId('ws-1'),
+      revision: beforeCfg.body.revision,
+      scanDirectories: [],
+      repositories: [],
+      repositoryLimit: 100,
+      backends: [],
+    })
+    assert.equal(saved.status, 200)
+    assert.equal(writePolicies.length, 1)
+    assert.equal(writePolicies[0].mode, 'workspace-write')
+    assert.equal(writePolicies[0].workspaceRoot, realpathSync(wsRoot))
+    assert.equal(writePolicies[0].sessionId, undefined)
+
+    // Turn lookup ignores workspace scopes cleanly without consulting session turn summaries.
+    const turnAnswer = await call(wsHandlers.turn, route('/api/vcs.turn', { scopeId: workspaceScopeId('ws-1'), turn: 1, seq: 1 }))
+    assert.equal(turnAnswer.status, 404)
+    assert.equal(turnSummaryCalled, false)
+  } finally {
+    rmSync(wsRoot, { recursive: true, force: true })
   }
 })

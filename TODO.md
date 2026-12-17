@@ -27,6 +27,17 @@ DSH 集成见本仓库的 `DESIGN.md` 与 `IMPLEMENTATION.md`，变更记录见 
 
 ## 当前状态
 
+- 2026-12-17：完成全局「版本工作台」：
+  Host 新增 `ws:<workspaceId>` 作用域经可选 `workspaceRegistry` 解析（保存 `.dsh/vcs-panel.json` 时省略 `sessionId`、
+  保留 `workspace-write` 边界），Client 在 `main` 与 `sidebar.panellist`（`order: 21`，
+  紧邻原生「代码评审」，单色图标、无计数徽标、不写与右侧栏互斥胶水）挂载全宽工作台，
+  经 `@miorin/repo-atelier` 新增的 `headerLeading` 槽位在顶栏最左端嵌入单行面包屑工作区切换器，
+  并在插件详情页（`plugins.bundle.config`）提供默认开启的显隐开关与默认空绑定的 `vcs.workbench.toggle` 命令。
+  一次性 DSH Web + Chromium（`alpha` / `beta` 两夹具工作区，1440×900 明暗双主题）实机验证：左侧栏静默入口、
+  38px 单行面包屑顶栏、`beta` ↔ `alpha` 切换与 `T` 平铺、页面重载保持所选工作区、插件详情页开关启停左侧栏入口，
+  控制台错误与未捕获异常均为 0；当场修正工作区下拉箭头初始朝向以匹配 `.vcs-chevron` 旋转约定。
+  记录见工作区 `tasks/2026-12-17-repo-atelier-global-workbench/`。
+
 - 2026-12-15：文件视图跨版本的阅读行改为一次比较：新增 `vcs.compare`，锚点记下读到它的版本，
   任意两个版本之间读一份不带上下文的 diff 换算行号，取代只覆盖相邻提交的换算。 一次性 DSH Web 在 `fixture` 上实机
   检查了工作区 `routes.js` 第 11 行跳到隔四个提交的 `d594e14` 落在第 10 行、再跨合并跳到 `253cf24` 落在第 11 行，

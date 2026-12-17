@@ -176,8 +176,8 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.equal(typeof dictionary.en['turn.filesChanged.one'], 'string')
     assert.equal(typeof dictionary.ru['turn.filesChanged.few'], 'string')
     assert.equal(typeof dictionary.ru['turn.filesChanged.many'], 'string')
-    assert.deepEqual(optionalInjections, [['shortcuts', 'sessions']])
-    // The overview and tiled-layout commands start unbound.
+    assert.deepEqual(optionalInjections, [['shortcuts', 'sessions'], ['shortcuts', 'layout']])
+    // The overview and tiled-layout commands start unbound; layout was absent on the stub scope.
     assert.deepEqual(commands.map(command => command.id), ['vcs.view.toggle', 'vcs.view.overview', 'vcs.view.tile'])
     assert.deepEqual(commands.slice(1).map(command => command.defaults), [{}, {}])
     assert.deepEqual(commands.slice(1).map(command => command.label()), ['vcs:shortcut.overview', 'vcs:shortcut.tile'])
@@ -222,7 +222,14 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
 
     assert.deepEqual(
       registrations.map(entry => entry.options.name),
-      ['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'conversation.chat.turnTail'],
+      [
+        'sidebar.right.pane.tab',
+        'sidebar.right.pane.tab.title',
+        'conversation.chat.turnTail',
+        'plugins.bundle.config',
+        'main',
+        'sidebar.panellist',
+      ],
     )
     const body = registrations[0]
     assert.equal(body.options.key, 'dsh-vcs-panel')
@@ -470,6 +477,7 @@ test('the panel shortcut opens the page, collapses the Sidebar, and reveals it a
   try {
     plugin.apply({
       inject(deps, callback) {
+        if (deps[1] === 'layout') return () => undefined
         assert.deepEqual(deps, ['shortcuts', 'sessions'])
         callback({
           effect(fn) {
@@ -787,4 +795,142 @@ test('client.js injects the renderer and loads with or without DSH primitives', 
   assert.equal(typeof withPrimitives.plugin.apply, 'function')
   const bundleText = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   assert.match(bundleText, /@deepseek-ai\/dsh-client-ui-primitives/u)
+})
+
+test('global workbench registers quiet sidebar entry, main panel, settings switch, and unbound toggle shortcut', () => {
+  const SwitchPrimitive = props => ({ type: 'dsh-switch', props })
+  const { plugin } = loadBundle({
+    primitives: {
+      Switch: SwitchPrimitive,
+    },
+  })
+  const activeSlots = new Map()
+  const commands = []
+  const selectedPanels = []
+  let activePanelId = null
+  const storageMap = new Map()
+  const previousLocalStorage = globalThis.localStorage
+  const previousDocument = globalThis.document
+  globalThis.localStorage = {
+    getItem: key => storageMap.get(key) ?? null,
+    setItem: (key, value) => { storageMap.set(key, value) },
+  }
+  globalThis.document = {
+    head: { appendChild() {} },
+    createElement() { return { dataset: {}, textContent: '', remove() {} } },
+  }
+  const layout = {
+    panelInfo: { getSnapshot: () => ({ activePanelId }) },
+    selectPanel(panelId) {
+      selectedPanels.push(panelId)
+      activePanelId = panelId
+    },
+  }
+  const sessions = {
+    list: { getSnapshot: () => ({ byId: { s2: { id: 's2', retainedBy: { mainView: 1 } } } }) },
+  }
+  try {
+    plugin.apply({
+      get(name) {
+        if (name === 'layout') return layout
+        if (name === 'sessions') return sessions
+        return undefined
+      },
+      inject(deps, callback) {
+        callback({
+          effect: fn => fn(),
+          shortcuts: { register(command) { commands.push(command); return () => undefined } },
+          sessions,
+          layout,
+        })
+        return () => undefined
+      },
+      effect: fn => fn(),
+      locale: localeStub('zh'),
+      uiConversation: { events: { register: () => () => undefined } },
+      sidebarRight: {
+        mounted: { getSnapshot: () => 's2' },
+        isExpanded: () => false,
+        active: () => undefined,
+        openTab() {},
+      },
+      sidebarRightTabs: { register: () => () => undefined },
+      slots: {
+        inject(_name, callback) { return callback() },
+        register(options, component) {
+          activeSlots.set(options.name, { options, component })
+          return () => { activeSlots.delete(options.name) }
+        },
+      },
+    })
+
+    // Quiet sidebar entry mirrors Code review (no trailing badge, monochrome icon using size, order 21).
+    assert.equal(activeSlots.has('sidebar.panellist.trailing'), false)
+    const nav = activeSlots.get('sidebar.panellist')
+    assert.equal(nav.options.id, 'dsh-repo-atelier-workbench')
+    assert.equal(nav.options.order, 21)
+    assert.equal(nav.options.label(), 'vcs:workbench.navLabel')
+    const icon = nav.component({ size: 18 })
+    assert.equal(icon.props.size, 18)
+
+    // Main panel resolves the active workspace (matching session s2 -> ws-2) and passes headerLeading.
+    const main = activeSlots.get('main')
+    assert.equal(main.options.key, 'dsh-repo-atelier-workbench')
+    const emptyTree = main.component({})
+    const emptyPage = emptyTree.type(emptyTree.props)
+    assert.match(emptyPage.props.className, /vcs-workbench-empty/)
+
+    const workspaces = [
+      { workspaceId: 'ws-1', title: 'Alpha', path: '/Users/dev/alpha', sessionIds: ['s1'] },
+      { workspaceId: 'ws-2', title: 'Beta', path: '/Users/dev/beta', sessionIds: ['s2'] },
+    ]
+    const activeTree = main.component({
+      useWorkspaces: selector => selector({ items: workspaces, state: 'idle', phase: 'ready' }),
+    })
+    const activePage = activeTree.type(activeTree.props)
+    const boundary = activePage.props.children
+    const panel = boundary.props.children
+    assert.equal(panel.props.scopeId, 'ws:ws-2')
+    assert.equal(panel.props.presentation, undefined, 'main panel uses full width without right-sidebar fullscreen')
+    assert.ok(panel.props.headerLeading, 'workspace breadcrumb is injected at headerLeading')
+    assert.equal(panel.props.headerLeading.props.active.workspaceId, 'ws-2')
+
+    // Unbound global workbench shortcut toggles between main panel and conversation.
+    const workbenchCmd = commands.find(cmd => cmd.id === 'vcs.workbench.toggle')
+    assert.ok(workbenchCmd)
+    assert.deepEqual(workbenchCmd.defaults, {})
+    assert.equal(workbenchCmd.resolve({ modal: 'settings' }).status, 'pass')
+    workbenchCmd.resolve({ modal: null }).run()
+    assert.equal(activePanelId, 'dsh-repo-atelier-workbench')
+
+    // Plugin detail settings panel hides summary view, renders page view, and unmounts workbench when switched off.
+    const config = activeSlots.get('plugins.bundle.config')
+    assert.equal(config.options.key, '@miorin/dsh-repo-atelier')
+    const summaryTree = config.component({ view: 'summary' })
+    assert.equal(summaryTree.type(summaryTree.props), null)
+
+    const pageTree = config.component({ view: 'page' })
+    const knobs = pageTree.type(pageTree.props)
+    const row = knobs.props.children
+    const switchEl = row.props.control
+    assert.equal(switchEl.type, SwitchPrimitive)
+    assert.equal(switchEl.props.checked, true)
+
+    // Turning off while active returns layout to conversation, unmounts main + nav, and leaves right-sidebar tab intact.
+    switchEl.props.onChange(false)
+    assert.equal(activePanelId, null)
+    assert.equal(activeSlots.has('main'), false)
+    assert.equal(activeSlots.has('sidebar.panellist'), false)
+    assert.equal(activeSlots.has('sidebar.right.pane.tab'), true)
+    assert.equal(workbenchCmd.resolve({ modal: null }).status, 'pass')
+
+    // Turning back on restores main + nav cleanly.
+    switchEl.props.onChange(true)
+    assert.equal(activeSlots.has('main'), true)
+    assert.equal(activeSlots.has('sidebar.panellist'), true)
+    assert.deepEqual(selectedPanels, ['dsh-repo-atelier-workbench', null])
+  } finally {
+    globalThis.localStorage = previousLocalStorage
+    globalThis.document = previousDocument
+  }
 })
