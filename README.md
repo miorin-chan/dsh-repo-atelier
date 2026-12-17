@@ -190,17 +190,18 @@ The DeepSeek Harness interface is shown in Chinese.
 | --- | --- |
 | `⌘⇧G` / `Ctrl+Shift+G` | Open the `VCS` tab in the right Sidebar, or collapse the Sidebar when it is showing (rebind in **Settings → Shortcuts**) |
 | `↑` `↓` or `j` `k` | Move through commits, or one stop at a time through tree rows and the hunk headers, lines, and gap rows of open diffs (returns to commit header at row 0); in files, through the lines of open files |
-| `Shift+↑` `↓` or `J` `K` | Jump to the previous / next hunk header across files; in files, to the previous / next change |
+| `Shift+↑` `↓` or `J` `K`, `PageUp` `PageDown` | Move almost a page: the view scrolls and the cursor moves as far, keeping its place on screen |
+| `[` / `]` | Jump to the previous / next hunk header across files; in files, to the previous / next change |
 | `s` / `u` | Stage or unstage the file, folder, group, hunk, or line under the cursor in a Git working tree |
-| `v` | Start a line range at the cursor: `j` `k` extend it by a line, `J` `K` to a hunk edge, `s` / `u` write it, `v` / `Esc` clear it; dragging or `Shift+Click` in the line numbers starts the same range |
+| `v` | Start a line range at the cursor: `j` `k` extend it by a line, `[` `]` to a hunk edge, `J` `K` by a page, `s` / `u` write it, `v` / `Esc` clear it; dragging or `Shift+Click` in the line numbers starts the same range |
 | `Tab`, `↑` `↓`, `Space` | Tab to a diff staging checkbox, use `↑` / `↓` to move between diff checkboxes, and press `Space` to stage or unstage. |
-| `PageUp` `PageDown`, `Home` `End` | Page through or jump to the ends of the timeline or change tree |
+| `Home` `End` | Jump to the ends of the timeline, change tree, or files |
 | `←` `→` or `h` `l` | Enter the change tree, expand a row, or step into an open file's diff; `←` / `h` closes an open file first, then returns to the timeline |
 | `Enter`, `Space`, `Esc` | Fold/expand the focused row, expand a whole gap, or activate a ref badge in the detail header; `Esc` returns to the timeline |
 | `↑` `↓`, `Home` `End` | Move inside an open worktree, branch, or actions menu; `Esc` closes it |
 | Right-click / `Shift+F10` | Right-click or activate a branch, remote-branch, tag, or stash badge for its actions; press `Shift+F10` on the branch control for branch actions, on a commit row for commit actions, or on a stash row for stash actions |
 | `Enter`, `Esc` | Confirm or cancel a branch, remote-branch, tag, commit, or stash action dialog |
-| `[` / `]` | Move to the previous / next tree row, skipping the hunk headers and lines of open diffs |
+| `{` / `}` | Move to the previous / next tree row, skipping the hunk headers and lines of open diffs |
 | `f`, `/` | Switch the detail between changes and files, keeping the file and line under the cursor; in files, focus **Jump to file** (`Esc` clears it, then returns to the tree) |
 | `T`, `/` | Tile the repositories or return to the timeline; search the open overview (both commands can be bound in **Settings → Shortcuts**) |
 | `Space`, `o` | In **All repositories**, expand or fold the burst or shared change under the cursor; open the selected row in its repository |

@@ -101,8 +101,8 @@ test('keyboard navigation past in-flight diffs that abort mid-body never crashes
     // Focus the tree via keyboard and step down to b.js while a.js scrolls out
     // of the preload margin before its diff finishes loading.
     assert.equal(control.current.focusReading(), true)
-    harness.keyDown(harness.document.activeElement, ']')
-    harness.keyDown(harness.document.activeElement, ']')
+    harness.keyDown(harness.document.activeElement, '}')
+    harness.keyDown(harness.document.activeElement, '}')
     harness.intersections[0].trigger(el => el.dataset.fileKey !== 'unstaged|a.js')
     await harness.settle()
 
@@ -112,8 +112,8 @@ test('keyboard navigation past in-flight diffs that abort mid-body never crashes
       'an aborted diff must not be cached as null',
     )
 
-    // Stepping back onto a.js with `[` re-requests it cleanly and renders its hunk.
-    harness.keyDown(harness.document.activeElement, '[')
+    // Stepping back onto a.js with `{` re-requests it cleanly and renders its hunk.
+    harness.keyDown(harness.document.activeElement, '{')
     harness.intersections[0].trigger(() => true)
     await harness.settle()
 
@@ -337,7 +337,7 @@ test('ChangeTree measures static row containers rather than sticky-displaced hea
 
     // Simulate scrolled layout (`scrollTop = 300`): before the fix, stuck
     // headers reported `offsetTop = 300` / `328` so `report()` misread the
-    // directory row (`top = 28`) instead of `src/a.js` (`top = 56`), and `[`
+    // directory row (`top = 28`) instead of `src/a.js` (`top = 56`), and `{`
     // refused to scroll back to `src/a.js`.
     treeEl.scrollTop = 300
     treeEl.props.onScroll?.({ currentTarget: treeEl })
@@ -345,9 +345,9 @@ test('ChangeTree measures static row containers rather than sticky-displaced hea
     assert.deepEqual(readings.at(-1), { key: 'unstaged|src/a.js', offset: 244 })
 
     control.current.focusReading()
-    harness.keyDown(harness.document.activeElement, ']')
+    harness.keyDown(harness.document.activeElement, '}')
     treeEl.scrollTop = 300
-    harness.keyDown(harness.document.activeElement, '[')
+    harness.keyDown(harness.document.activeElement, '{')
     assert.equal(treeEl.scrollTop, 28)
   })
 })
@@ -437,7 +437,7 @@ test('added and untracked rows carry distinct letters and labels', async () => {
   })
 })
 
-test('ChangeTree moves by line, jumps between hunk headers with Shift, and steps rows with brackets', async () => {
+test('ChangeTree moves by line, jumps between hunk headers with brackets, and steps rows with braces', async () => {
   await withHarness(async harness => {
     const { ChangeTree } = await loadClientModule('src/client/detail/ChangeTree.tsx', harness)
     const groups = [{
@@ -514,9 +514,9 @@ test('ChangeTree moves by line, jumps between hunk headers with Shift, and steps
     const fileHeads = treeEl.querySelectorAll('.vcs-tree-file-head')
     const press = (key, extra = {}) => harness.keyDown(harness.document.activeElement, key, extra)
 
-    // `]` reaches the first file row. `j` / `↓` walk the row, its hunk header,
+    // `}` reaches the first file row. `j` / `↓` walk the row, its hunk header,
     // and each line, scrolling only when the next stop would leave the view.
-    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), ']')
+    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), '}')
     assert.equal(harness.document.activeElement?.dataset?.rowKey, 'unstaged|a.js')
     assert.equal(treeEl.scrollTop, 0)
     press('j')
@@ -532,35 +532,35 @@ test('ChangeTree moves by line, jumps between hunk headers with Shift, and steps
     assert.equal(harness.document.activeElement, lines[0])
     assert.equal(treeEl.scrollTop, 72, 'a stop under the sticky heads scrolls just below them')
 
-    // Caps Lock keeps the line stride: only Shift picks the hunk stride.
+    // Caps Lock keeps the line stride: only Shift picks the page stride.
     press('J')
     assert.equal(harness.document.activeElement, headers[1])
     press('K')
     assert.equal(harness.document.activeElement, lines[0])
 
-    // `J` / `K` and Shift with the arrows jump between hunk headers, putting
-    // each right below the sticky heads, and cross into the next file.
-    press('J', { shiftKey: true })
+    // `]` / `[` jump between hunk headers, putting each right below the sticky
+    // heads, and cross into the next file.
+    press(']')
     assert.equal(harness.document.activeElement, headers[1])
     assert.equal(treeEl.scrollTop, 544)
-    press('K', { shiftKey: true })
+    press('[')
     assert.equal(harness.document.activeElement, headers[0])
     assert.equal(treeEl.scrollTop, 44)
-    press('ArrowDown', { shiftKey: true })
+    press(']')
     assert.equal(harness.document.activeElement, headers[1])
-    press('J', { shiftKey: true })
+    press(']')
     assert.equal(harness.document.activeElement, headers[2])
     assert.equal(treeEl.scrollTop, 888)
     assert.equal(fileHeads[1].attributes.get('aria-current'), 'location')
-    assert.equal(press('J', { shiftKey: true }).prevented, true, 'the last hunk header holds the cursor')
+    assert.equal(press(']').prevented, true, 'the last hunk header holds the cursor')
     assert.equal(harness.document.activeElement, headers[2])
 
-    // Inside a hunk, `K` first returns to that hunk's header, then reaches the previous one.
+    // Inside a hunk, `[` first returns to that hunk's header, then reaches the previous one.
     press('j')
     assert.equal(harness.document.activeElement, lines[2])
-    press('ArrowUp', { shiftKey: true })
+    press('[')
     assert.equal(harness.document.activeElement, headers[2])
-    press('K', { shiftKey: true })
+    press('[')
     assert.equal(harness.document.activeElement, headers[1])
     assert.equal(treeEl.scrollTop, 544)
 
@@ -568,11 +568,11 @@ test('ChangeTree moves by line, jumps between hunk headers with Shift, and steps
     assert.equal(press('ArrowRight', { shiftKey: true }).prevented, false)
     assert.equal(harness.document.activeElement, headers[1])
 
-    // Brackets skip the hunk and line levels and move one tree row.
-    press(']')
+    // Braces skip the hunk and line levels and move one tree row.
+    press('}')
     assert.equal(harness.document.activeElement?.dataset?.rowKey, 'unstaged|b.js')
     assert.equal(treeEl.scrollTop, 872)
-    press('[')
+    press('{')
     assert.equal(harness.document.activeElement?.dataset?.rowKey, 'unstaged|a.js')
     assert.equal(treeEl.scrollTop, 28)
 
@@ -601,6 +601,91 @@ test('ChangeTree moves by line, jumps between hunk headers with Shift, and steps
     assert.equal(harness.document.activeElement, lines[1])
     press('k')
     assert.equal(harness.document.activeElement, headers[1])
+  })
+})
+
+test('ChangeTree pages with J, K, Shift with the arrows, and the paging keys, keeping the cursor in place on screen', async () => {
+  await withHarness(async harness => {
+    const { ChangeTree } = await loadClientModule('src/client/detail/ChangeTree.tsx', harness)
+    const groups = [{
+      id: 'unstaged',
+      header: true,
+      entries: [{ path: 'a.js', status: 'M', added: 40, deleted: 0 }, { path: 'b.js', status: 'M', added: 1, deleted: 0 }],
+    }]
+    const long = Array.from({ length: 40 }, (_, at) => `+l${at + 1}`)
+    harness.mount(harness.react.createElement(ChangeTree, {
+      api: { async diff(_repo, target) {
+        return {
+          kind: 'text', path: target.path, before: true, after: true,
+          hunks: [target.path === 'a.js'
+            ? { oldStart: 1, oldLines: 0, newStart: 1, newLines: 40, lines: long }
+            : { oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: ['+b1'] }],
+        }
+      } },
+      repo: '/repo', rev: null, rows: buildNodeRows(groups), budget: budgetFolds(streamSections(groups, {}, null)),
+      folds: { 'unstaged|a.js': false, 'unstaged|b.js': false }, split: false, wrap: false, revision: 0,
+      cache: new Map(), initialAnchor: null, onReading() {}, onToggleRow() {}, onBulkFold() {}, onLeave() {},
+      control: { current: null }, t, locale: 'en-US',
+    }))
+    harness.intersections[0].trigger(() => true)
+    await harness.settle()
+
+    // A 500px view under 56px of sticky heads, so one page is 500 - 2 × 28 = 444px.
+    // a.js draws its header at 100 and forty 28px lines from 128; b.js starts at 1300.
+    const treeEl = harness.document.body.querySelector('.vcs-tree')
+    const groupWrap = treeEl.querySelector('.vcs-tree-group')
+    const [fileA, fileB] = treeEl.querySelectorAll('.vcs-tree-file')
+    const headers = treeEl.querySelectorAll('[data-diff-hunk-header]')
+    const lines = treeEl.querySelectorAll('[data-diff-stop="line"]')
+    assert.equal(lines.length, 41)
+    groupWrap.offsetParent = treeEl
+    fileA.offsetTop = 56
+    fileA.offsetParent = treeEl
+    fileB.offsetTop = 1300
+    fileB.offsetParent = treeEl
+    headers[0].offsetTop = 44
+    lines.slice(0, 40).forEach((line, at) => { line.offsetTop = 72 + 28 * at })
+    headers[1].offsetTop = 44
+    lines[40].offsetTop = 72
+    treeEl.scrollHeight = 1500
+    const active = () => harness.document.activeElement
+    const press = (key, extra = {}) => harness.keyDown(active(), key, extra)
+
+    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), '}')
+    press('j')
+    press('j')
+    assert.equal(active(), lines[0])
+    assert.equal(treeEl.scrollTop, 0)
+
+    // The view scrolls a page and the cursor moves as far, to the line now in its place.
+    press('J', { shiftKey: true })
+    assert.equal(active(), lines[15])
+    assert.equal(treeEl.scrollTop, 444)
+    press('K', { shiftKey: true })
+    assert.equal(active(), lines[0], 'K returns to the line J left')
+    assert.equal(treeEl.scrollTop, 0)
+    press('PageDown')
+    assert.equal(active(), lines[15])
+    press('ArrowDown', { shiftKey: true })
+    assert.equal(active(), lines[30])
+    assert.equal(treeEl.scrollTop, 888)
+
+    // Where the view cannot scroll further, the cursor goes the rest of the way.
+    press('J', { shiftKey: true })
+    assert.equal(active(), lines[40], 'the page crosses into the next file')
+    assert.equal(treeEl.scrollTop, 1000)
+    assert.equal(press('J', { shiftKey: true }).prevented, true)
+    assert.equal(active(), lines[40], 'the last stop holds the cursor')
+    press('PageUp')
+    assert.equal(active(), lines[29])
+    assert.equal(treeEl.scrollTop, 556)
+    press('ArrowUp', { shiftKey: true })
+    press('K', { shiftKey: true })
+    assert.equal(active(), headers[0])
+    assert.equal(treeEl.scrollTop, 0)
+    press('K', { shiftKey: true })
+    assert.equal(active(), treeEl.querySelector('.vcs-tree-group-head'), 'the top page reaches the first row')
+    assert.equal(treeEl.scrollTop, 0)
   })
 })
 
@@ -672,14 +757,14 @@ test('ChangeTree reads gap rows as stops beside hunk headers and expands one wit
     header.offsetTop = 100
     lastGap.offsetTop = 300
 
-    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), ']')
+    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), '}')
     assert.equal(harness.document.activeElement?.dataset?.rowKey, 'unstaged|a.js')
     harness.keyDown(harness.document.activeElement, 'j')
     assert.equal(harness.document.activeElement, firstGap)
     assert.equal(harness.keyDown(firstGap, 's').prevented, false, 'a gap row stages nothing')
     harness.keyDown(harness.document.activeElement, 'j')
     assert.equal(harness.document.activeElement, header)
-    assert.equal(harness.keyDown(header, 'J', { shiftKey: true }).prevented, true)
+    assert.equal(harness.keyDown(header, ']').prevented, true)
     assert.equal(harness.document.activeElement, header, 'J skips the gap after the only hunk')
 
     // A hunk write names the hunk, not the stop: the header is the second stop
@@ -688,7 +773,7 @@ test('ChangeTree reads gap rows as stops beside hunk headers and expands one wit
     await harness.settle()
     assert.equal(staged.length, 1)
     assert.deepEqual(staged[0].target.lines.map(line => line.hunk), [0, 0])
-    // Each of the hunk's eight lines is a stop, context lines included; `J`
+    // Each of the hunk's eight lines is a stop, context lines included; `]`
     // skips gap rows, so the gap after the last hunk is reached line by line.
     const press = key => harness.keyDown(harness.document.activeElement, key)
     for (let line = 0; line < 8; line += 1) {
@@ -989,7 +1074,7 @@ test('ChangeTree focuses a closed next file at the end of a diff', async () => {
     headers[0].offsetTop = 44
     treeEl.querySelector('[data-diff-stop="line"]').offsetTop = 72
 
-    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), ']')
+    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), '}')
     harness.keyDown(harness.document.activeElement, 'j')
     assert.equal(harness.document.activeElement, headers[0])
     assert.equal(treeEl.scrollTop, 0)
@@ -1074,8 +1159,8 @@ test('ChangeTree moves from a closed file row into the previous open diff', asyn
 
     // Reach the closed b.js row, then move up through either key onto the
     // open diff's last line, which scrolls to just below the sticky heads.
-    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), ']')
-    harness.keyDown(harness.document.activeElement, ']')
+    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), '}')
+    harness.keyDown(harness.document.activeElement, '}')
     assert.equal(harness.document.activeElement?.dataset?.rowKey, 'unstaged|b.js')
     assert.equal(treeEl.scrollTop, 572)
 
@@ -1084,12 +1169,12 @@ test('ChangeTree moves from a closed file row into the previous open diff', asyn
     assert.equal(treeEl.scrollTop, 272)
     assert.equal(fileHeads[0].attributes.get('aria-current'), 'location')
 
-    harness.keyDown(harness.document.activeElement, ']')
+    harness.keyDown(harness.document.activeElement, '}')
     assert.equal(harness.document.activeElement?.dataset?.rowKey, 'unstaged|b.js')
     harness.keyDown(harness.document.activeElement, 'k')
     assert.equal(harness.document.activeElement, lines[1])
     assert.equal(treeEl.scrollTop, 272)
-    harness.keyDown(harness.document.activeElement, 'K', { shiftKey: true })
+    harness.keyDown(harness.document.activeElement, '[')
     assert.equal(harness.document.activeElement, headers[1])
   })
 })
@@ -1152,7 +1237,7 @@ test('ChangeTree closes an open file on left before leaving the tree', async () 
 
     const treeEl = harness.document.body.querySelector('.vcs-tree')
     const fileHead = () => treeEl.querySelector('.vcs-tree-file-head')
-    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), ']')
+    harness.keyDown(treeEl.querySelector('.vcs-tree-group-head'), '}')
     assert.equal(harness.document.activeElement?.dataset?.rowKey, 'unstaged|a.js')
     assert.equal(fileHead().attributes.get('aria-expanded'), 'true')
 
@@ -4028,20 +4113,36 @@ test('ChangeTree stages the line under the cursor with s, moves on to the next l
     press('j')
     assert.equal(harness.document.activeElement, line('new2'))
     assert.deepEqual(selected(), ['new1', 'new2'])
-    for (const key of ['h', 'l', 'ArrowLeft', 'ArrowRight', '[', ']', 'Enter', ' ', 'f', 'PageDown', 'End']) {
+    for (const key of ['h', 'l', 'ArrowLeft', 'ArrowRight', '{', '}', 'Enter', ' ', 'f']) {
       assert.equal(press(key).prevented, true, `${key} is held back in v mode`)
       assert.equal(harness.document.activeElement, line('new2'))
     }
     assert.deepEqual(selected(), ['new1', 'new2'])
-    press('k')
-    assert.deepEqual(selected(), ['new1'])
 
-    // `J` / `K` extend to a hunk edge: its last line going down, its first
-    // going up. Like a gutter range, the selection marks only changed lines.
+    // Every vertical move extends the range, stopping at its comparison's
+    // edge: a page, or Home and End, reach its first or last line.
+    press('PageDown')
+    assert.equal(harness.document.activeElement, line('b'))
+    press('Home')
+    assert.equal(harness.document.activeElement, line('a'))
+    assert.deepEqual(selected(), ['new1'])
+    press('End')
+    assert.equal(harness.document.activeElement, line('b'))
+    press('K', { shiftKey: true })
+    assert.equal(harness.document.activeElement, line('a'))
     press('J', { shiftKey: true })
     assert.equal(harness.document.activeElement, line('b'))
     assert.deepEqual(selected(), ['new1', 'new2'])
-    press('ArrowUp', { shiftKey: true })
+    press('k')
+    press('k')
+    assert.deepEqual(selected(), ['new1'])
+
+    // `]` / `[` extend to a hunk edge: its last line going down, its first
+    // going up. Like a gutter range, the selection marks only changed lines.
+    press(']')
+    assert.equal(harness.document.activeElement, line('b'))
+    assert.deepEqual(selected(), ['new1', 'new2'])
+    press('[')
     assert.equal(harness.document.activeElement, line('a'))
     assert.deepEqual(selected(), ['new1'])
 
@@ -6206,6 +6307,13 @@ test('Timeline virtualization, paging, ChangeTree hunk entry, header scroll-back
 
     harness.keyDown(harness.document.activeElement, 'PageDown')
     assert.equal(selected, 5)
+    // `J` / `K` and Shift with the arrows page as the paging keys do.
+    scrollEl.querySelector(`[data-timeline-index="${selected}"]`).focus()
+    harness.keyDown(harness.document.activeElement, 'J', { shiftKey: true })
+    assert.equal(selected, 8)
+    scrollEl.querySelector(`[data-timeline-index="${selected}"]`).focus()
+    harness.keyDown(harness.document.activeElement, 'ArrowUp', { shiftKey: true })
+    assert.equal(selected, 5)
     harness.keyDown(harness.document.activeElement, 'End')
     assert.equal(selected, commits.length)
     scrollEl.querySelector(`[data-timeline-index="${selected}"]`).focus()
@@ -6215,7 +6323,7 @@ test('Timeline virtualization, paging, ChangeTree hunk entry, header scroll-back
     assert.equal(selected, 0)
   })
 
-  // Part B: ChangeTree `→` enters hunk 0, `↑`/`[` at top row scroll header to 0, PageUp/PageDown/Home/End, diff click vs selection.
+  // Part B: ChangeTree `→` enters hunk 0, `↑`/`{` at top row scroll header to 0, PageUp/PageDown/Home/End, diff click vs selection.
   await withHarness(async harness => {
     const { ChangeTree } = await loadClientModule('src/client/detail/ChangeTree.tsx', harness)
     const groups = [{
@@ -6282,15 +6390,15 @@ test('Timeline virtualization, paging, ChangeTree hunk entry, header scroll-back
     headers[2].offsetTop = 44
     headers[3].offsetTop = 260
 
-    // Row 0 (`group`) scrolled down -> `[` / `ArrowUp` scrolls scrollTop back to 0 for the commit header.
+    // Row 0 (`group`) scrolled down -> `{` / `ArrowUp` scrolls scrollTop back to 0 for the commit header.
     const groupBtn = treeEl.querySelector('.vcs-tree-group-head')
     groupBtn.focus()
     treeEl.scrollTop = 80
     harness.keyDown(groupBtn, 'ArrowUp')
     assert.equal(treeEl.scrollTop, 0, 'ArrowUp on top row scrolls header into view')
 
-    // `]` onto open file a.js, then `ArrowRight` enters hunk 0 directly.
-    harness.keyDown(groupBtn, ']')
+    // `}` onto open file a.js, then `ArrowRight` enters hunk 0 directly.
+    harness.keyDown(groupBtn, '}')
     assert.equal(harness.document.activeElement?.dataset?.rowKey, 'unstaged|a.js')
     harness.keyDown(harness.document.activeElement, 'ArrowRight')
     assert.equal(harness.document.activeElement, headers[0], 'Right on open file steps into its first hunk')

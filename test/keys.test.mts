@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   BACK, canClaimFocusFrom, changeStep, DOWN, FORWARD, isDiscreteActionButton, isEditableTarget,
-  isNavigationStop, isOverlayOrMenuTarget, isOverlayTarget, movement, rowStep, unmodified, UP, zoneOf,
+  isNavigationStop, isOverlayOrMenuTarget, isOverlayTarget, movement, pageStep, rowStep, unmodified, UP, zoneOf,
 } from '../lib/client/keys.js'
 
 test('movement maps arrows and vim keys to one direction', () => {
@@ -36,24 +36,27 @@ test('movement reads a letter by itself, so Caps Lock keeps the line stride', ()
   assert.equal(movement({ key: 'L' }), FORWARD)
 })
 
-test('changeStep maps Shift with up/down or j/k to one change step', () => {
-  assert.equal(changeStep({ key: 'J', shiftKey: true }), 1)
-  assert.equal(changeStep({ key: 'ArrowDown', shiftKey: true }), 1)
-  assert.equal(changeStep({ key: 'K', shiftKey: true }), -1)
-  assert.equal(changeStep({ key: 'ArrowUp', shiftKey: true }), -1)
+test('pageStep maps Shift with up/down, J/K, and the paging keys to one page step', () => {
+  assert.equal(pageStep({ key: 'J', shiftKey: true }), 1)
+  assert.equal(pageStep({ key: 'ArrowDown', shiftKey: true }), 1)
+  assert.equal(pageStep({ key: 'PageDown' }), 1)
+  assert.equal(pageStep({ key: 'K', shiftKey: true }), -1)
+  assert.equal(pageStep({ key: 'ArrowUp', shiftKey: true }), -1)
+  assert.equal(pageStep({ key: 'PageUp' }), -1)
   // Caps Lock with Shift types a lowercase letter; Shift still decides the stride.
-  assert.equal(changeStep({ key: 'j', shiftKey: true }), 1)
+  assert.equal(pageStep({ key: 'j', shiftKey: true }), 1)
 })
 
-test('changeStep rejects unshifted keys, the horizontal pair, and command modifiers', () => {
-  assert.equal(changeStep({ key: 'j' }), 0)
-  assert.equal(changeStep({ key: 'J' }), 0, 'Caps Lock alone is not Shift')
-  assert.equal(changeStep({ key: 'ArrowDown' }), 0)
-  assert.equal(changeStep({ key: 'H', shiftKey: true }), 0)
-  assert.equal(changeStep({ key: 'ArrowRight', shiftKey: true }), 0)
-  assert.equal(changeStep({ key: 'J', shiftKey: true, metaKey: true }), 0)
-  assert.equal(changeStep({ key: 'ArrowDown', shiftKey: true, ctrlKey: true }), 0)
-  assert.equal(changeStep({ key: ']', shiftKey: true }), 0)
+test('pageStep rejects unshifted keys, the horizontal pair, and command modifiers', () => {
+  assert.equal(pageStep({ key: 'j' }), 0)
+  assert.equal(pageStep({ key: 'J' }), 0, 'Caps Lock alone is not Shift')
+  assert.equal(pageStep({ key: 'ArrowDown' }), 0)
+  assert.equal(pageStep({ key: 'H', shiftKey: true }), 0)
+  assert.equal(pageStep({ key: 'ArrowRight', shiftKey: true }), 0)
+  assert.equal(pageStep({ key: 'J', shiftKey: true, metaKey: true }), 0)
+  assert.equal(pageStep({ key: 'ArrowDown', shiftKey: true, ctrlKey: true }), 0)
+  assert.equal(pageStep({ key: 'PageDown', ctrlKey: true }), 0)
+  assert.equal(pageStep({ key: ']', shiftKey: true }), 0)
 })
 
 test('unmodified reports the command modifiers', () => {
@@ -63,20 +66,28 @@ test('unmodified reports the command modifiers', () => {
   assert.equal(unmodified({ key: 'x', metaKey: true }), false)
 })
 
-test('rowStep maps the bracket keys to a row step', () => {
-  assert.equal(rowStep({ key: ']' }), 1)
-  assert.equal(rowStep({ key: '[' }), -1)
-  // On a US layout `]` is typed with Shift; Shift is not a command modifier.
-  assert.equal(rowStep({ key: ']', shiftKey: true }), 1)
-  assert.equal(rowStep({ key: ']', ctrlKey: true }), 0)
-  assert.equal(rowStep({ key: 'j' }), 0)
+test('changeStep maps the brackets and rowStep the braces, by the character typed', () => {
+  assert.equal(changeStep({ key: ']' }), 1)
+  assert.equal(changeStep({ key: '[' }), -1)
+  assert.equal(rowStep({ key: '}' }), 1)
+  assert.equal(rowStep({ key: '{' }), -1)
+  // On a US layout braces are typed with Shift; Shift is not a command modifier.
+  assert.equal(rowStep({ key: '}', shiftKey: true }), 1)
+  assert.equal(changeStep({ key: ']', shiftKey: true }), 1)
+  // Each pair answers only for itself.
+  assert.equal(rowStep({ key: ']' }), 0)
+  assert.equal(changeStep({ key: '}' }), 0)
+  assert.equal(changeStep({ key: ']', ctrlKey: true }), 0)
+  assert.equal(rowStep({ key: '}', metaKey: true }), 0)
+  assert.equal(changeStep({ key: 'j' }), 0)
 })
 
 test('AltGr is a character modifier, not a command modifier', () => {
   const altGraph = { altKey: true, getModifierState: key => key === 'AltGraph' }
   assert.equal(unmodified(altGraph), true)
   assert.equal(movement({ ...altGraph, key: 'j' }), DOWN)
-  assert.equal(rowStep({ ...altGraph, key: ']' }), 1, 'German and French layouts type brackets with AltGr')
+  assert.equal(changeStep({ ...altGraph, key: ']' }), 1, 'German and French layouts type brackets with AltGr')
+  assert.equal(rowStep({ ...altGraph, key: '}' }), 1, 'and braces too')
   assert.equal(unmodified({ altKey: true, getModifierState: () => false }), false)
   assert.equal(unmodified({ altKey: true }), false, 'an event without modifier state keeps Alt as a command key')
 })

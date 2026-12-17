@@ -15,7 +15,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MutableRefObje
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import type { Api, DiffTarget, TreeListing } from '../api.js'
 import { formatCount, formatPlural, shortSha, statusKey } from '../format.js'
-import { BACK, DOWN, FORWARD, UP, changeStep, findAncestor, hasAttr, isEditableTarget, movement, unmodified } from '../keys.js'
+import { BACK, DOWN, FORWARD, UP, changeStep, findAncestor, hasAttr, isEditableTarget, movement, pageStep, rowStep, unmodified } from '../keys.js'
 import { Input, SearchIcon } from '../primitives.js'
 import { Chevron, CheckIcon, CopyIcon, IconButton, LineStat } from '../ui.jsx'
 import {
@@ -433,7 +433,7 @@ export function FileView({
   }
 
   /**
-   * `J` / `K`: jump to the next or previous start of a change run, a changed
+   * `]` / `[`: jump to the next or previous start of a change run, a changed
    * line after an unchanged one or a deletion mark, across open files.
    */
   const moveChange = (direction: number, rowIndex: number, from: number) => {
@@ -451,7 +451,46 @@ export function FileView({
     if (target !== undefined) focusLine(target.path, target.element, 'align')
   }
 
-  /** Keys on a text line: `j` / `k` walk the lines, `J` / `K` the changes; Enter, Space and `h` fold the file. */
+  /**
+   * `J` / `K` and the paging keys: scroll almost a page and move the cursor as
+   * far, keeping its place on screen; at either end of the view it goes the
+   * rest of the way. Rows and the lines of open files are one list.
+   */
+  const movePage = (direction: number, from: HTMLElement | undefined) => {
+    const root = scrollRef.current
+    if (root === null || root.clientHeight <= 0) return
+    const distance = Math.max(LINE_HEIGHT, root.clientHeight - LINE_HEIGHT * 2) * direction
+    const viewTop = () => root.getBoundingClientRect().top
+    const at = from === undefined ? undefined : from.getBoundingClientRect().top - viewTop()
+    const shown = at !== undefined && at >= STICKY_HEIGHT && at < root.clientHeight
+    const before = root.scrollTop
+    const maxTop = typeof root.scrollHeight === 'number' ? Math.max(0, root.scrollHeight - root.clientHeight) : Number.POSITIVE_INFINITY
+    root.scrollTop = Math.max(0, Math.min(maxTop, before + distance))
+    const goal = (shown ? at : STICKY_HEIGHT) + distance - (root.scrollTop - before)
+    const stops = navRows.flatMap(row => {
+      const element = rowEls.current.get(row.key)
+      const lines = row.kind === 'file' && row.expanded ? fileLines(row.path) : []
+      return [...(element === undefined ? [] : [element]), ...lines].map(stop => ({ path: row.path, element: stop }))
+    })
+    if (stops.length === 0) return
+    // The lowest stop at or above the goal; the list is in reading order, so search it by halves.
+    let low = 0
+    let high = stops.length - 1
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2)
+      if (stops[middle].element.getBoundingClientRect().top - viewTop() <= goal) low = middle
+      else high = middle - 1
+    }
+    // Going up, the first stop at or below the goal, so `K` lands where `J` started.
+    if (direction < 0 && low + 1 < stops.length && stops[low].element.getBoundingClientRect().top - viewTop() < goal) low += 1
+    const current = stops.findIndex(stop => stop.element === from)
+    // A page that holds no other stop still moves one.
+    const target = stops[low === current ? Math.max(0, Math.min(stops.length - 1, current + direction)) : low]
+    if (hasAttr(target.element, 'data-file-line')) focusLine(target.path, target.element, 'reveal')
+    else setCursor(target.path, true)
+  }
+
+  /** Keys on a text line: `j` / `k` walk the lines, `[` / `]` the changes; Enter, Space and `h` fold the file. */
   const handleLineKey = (event: ReactKeyboardEvent<HTMLElement>, line: { path: string, at: number, lines: HTMLElement[] }): boolean => {
     const rowIndex = navRows.findIndex(row => row.kind === 'file' && row.path === line.path)
     const row = navRows[rowIndex]
@@ -460,6 +499,19 @@ export function FileView({
     if (change !== 0) {
       event.preventDefault()
       moveChange(change, rowIndex, line.at)
+      return true
+    }
+    const page = pageStep(event)
+    if (page !== 0) {
+      event.preventDefault()
+      movePage(page, line.lines[line.at])
+      return true
+    }
+    const rowMove = rowStep(event)
+    if (rowMove !== 0) {
+      event.preventDefault()
+      const next = navRows[Math.max(0, Math.min(navRows.length - 1, rowIndex + rowMove))]
+      if (next !== undefined) setCursor(next.path, true)
       return true
     }
     const direction = movement(event)
@@ -505,7 +557,20 @@ export function FileView({
       moveChange(change, index, -1)
       return true
     }
+    const page = pageStep(event)
+    if (page !== 0) {
+      event.preventDefault()
+      movePage(page, row === undefined ? undefined : rowEls.current.get(row.key))
+      return true
+    }
+    const rowMove = rowStep(event)
     const direction = movement(event)
+    if (rowMove !== 0) {
+      event.preventDefault()
+      const next = navRows[Math.max(0, Math.min(navRows.length - 1, index + rowMove))]
+      if (next !== undefined) setCursor(next.path, true)
+      return true
+    }
     if (direction === UP || direction === DOWN) {
       event.preventDefault()
       // An open file's lines sit between its row and the next one.

@@ -3,9 +3,10 @@
  *
  * The timeline and the change tree share one vocabulary: up/down or `k`/`j`
  * move through one vertical list, left/right or `h`/`l` move between panes or
- * into a row, Shift with up/down or `K`/`J` takes the change stride (one hunk
- * or change mark), and brackets move between tree rows. Each arrow is its
- * letter, and Shift means the same on both, so a mode that reads one reads
+ * into a row, and Shift makes a key go further: Shift with up/down or `K`/`J`
+ * pages as PageUp/PageDown do, brackets jump to the previous or next change
+ * (a hunk or a change mark), and braces move between tree rows. Each arrow is
+ * its letter, and Shift means the same on both, so a mode that reads one reads
  * the other. Each zone decides what a direction means; command modifiers keep
  * the key's usual meaning.
  */
@@ -28,9 +29,13 @@ const DIRECTIONS = new Map<string, string>([
   ['l', FORWARD],
 ])
 
+/** Keys that jump to the next or previous change: a hunk header or a change mark. */
+const CHANGE_NEXT = ']'
+const CHANGE_PREV = '['
+
 /** Keys that move to the next or previous row of the change tree. */
-const ROW_NEXT = ']'
-const ROW_PREV = '['
+const ROW_NEXT = '}'
+const ROW_PREV = '{'
 
 /** The attributes surface a real element or a test stub may expose. */
 interface AttributeMapLike {
@@ -137,23 +142,40 @@ export function movement(event: KeyEventLike): string | null {
 }
 
 /**
- * The change step a key event asks for: `J` or `Shift+↓` 1, `K` or `Shift+↑`
- * -1, 0 none. `Shift+←` / `Shift+→` stay unbound, as `H` / `L` do.
+ * The page step a key event asks for: `J`, `Shift+↓` or PageDown 1; `K`,
+ * `Shift+↑` or PageUp -1; 0 none. `Shift+←` / `Shift+→` stay unbound, as
+ * `H` / `L` do.
  */
-export function changeStep(event: KeyEventLike): number {
-  if (!unmodified(event) || event.shiftKey !== true) return 0
+export function pageStep(event: KeyEventLike): number {
+  if (!unmodified(event)) return 0
+  if (event.key === 'PageDown') return 1
+  if (event.key === 'PageUp') return -1
+  if (event.shiftKey !== true) return 0
   const direction = DIRECTIONS.get(movementKey(event))
   if (direction === DOWN) return 1
   if (direction === UP) return -1
   return 0
 }
 
-/** The row step a key event asks for: 1 forward, -1 backward, 0 none. */
-export function rowStep(event: KeyEventLike): number {
+/**
+ * Read one key of a bracket pair by the character typed, whatever the layout
+ * needed to type it: 1 for the closing key, -1 for the opening one, 0 none.
+ */
+function pairStep(event: KeyEventLike, next: string, previous: string): number {
   if (!unmodified(event)) return 0
-  if (event.key === ROW_NEXT) return 1
-  if (event.key === ROW_PREV) return -1
+  if (event.key === next) return 1
+  if (event.key === previous) return -1
   return 0
+}
+
+/** The change step a key event asks for: `]` 1, `[` -1, 0 none. */
+export function changeStep(event: KeyEventLike): number {
+  return pairStep(event, CHANGE_NEXT, CHANGE_PREV)
+}
+
+/** The row step a key event asks for: `}` 1, `{` -1, 0 none. */
+export function rowStep(event: KeyEventLike): number {
+  return pairStep(event, ROW_NEXT, ROW_PREV)
 }
 
 /**

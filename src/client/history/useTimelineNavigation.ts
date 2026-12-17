@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { UIEvent } from 'react'
-import { DOWN, FORWARD, isDiscreteActionButton, isEditableTarget, movement, unmodified, UP } from '../keys.js'
+import { DOWN, FORWARD, isDiscreteActionButton, isEditableTarget, movement, pageStep, unmodified, UP } from '../keys.js'
 import { RENDER_BUFFER_ROWS } from './Graph.jsx'
 import { DEFAULT_ROW_HEIGHT as ROW_HEIGHT } from './layout.js'
 
@@ -125,15 +125,17 @@ export function useTimelineNavigation({
   if (focusRow >= 0 && focusRow < first) indices.push(focusRow)
   for (let index = first; index < last; index += 1) indices.push(index)
   if (focusRow >= last && focusRow < rowCount) indices.push(focusRow)
-  const pageStep = Math.max(1, Math.floor((viewport > 0 ? viewport : ROW_HEIGHT * 8) / ROW_HEIGHT) - 1)
+  const pageRows = Math.max(1, Math.floor((viewport > 0 ? viewport : ROW_HEIGHT * 8) / ROW_HEIGHT) - 1)
 
   const runKeyDown = useCallback((event: TimelineKeyEvent) => {
-    if (!unmodified(event) || (unshifted && event.shiftKey)) return false
+    // `J` / `K` and Shift with up/down page as the paging keys do, even where other Shift keys belong to the zone.
+    const page = pageStep(event)
+    if (!unmodified(event) || (unshifted && event.shiftKey && page === 0)) return false
     if (event.isComposing === true || isEditableTarget(event.target)) return false
     if (event.key === 'Enter' && isDiscreteActionButton(event.target, scrollRef.current)) return false
     const direction = movement(event)
     const delta = direction === DOWN ? 1 : direction === UP ? -1
-      : event.key === 'PageDown' ? pageStep : event.key === 'PageUp' ? -pageStep
+      : page !== 0 ? page * pageRows
         : event.key === 'Home' ? -Math.max(1, rowCount) : event.key === 'End' ? Math.max(1, rowCount) : 0
     if (delta !== 0) {
       event.preventDefault()
@@ -146,7 +148,7 @@ export function useTimelineNavigation({
       return true
     }
     return onKey?.(event) === true
-  }, [onKey, onMove, onOpen, pageStep, rowCount, unshifted])
+  }, [onKey, onMove, onOpen, pageRows, rowCount, unshifted])
 
   const restoreFocus = useCallback(() => {
     const scroll = scrollRef.current

@@ -182,14 +182,14 @@ test('FileView walks an open file by line, jumps between its changes, and folds 
     press('k')
     assert.equal(active(), row(harness, 'src/a.js'))
 
-    // `J` / `K` jump to where each change starts: the rewritten line, then the deletion mark.
-    press('J', { shiftKey: true })
+    // `]` / `[` jump to where each change starts: the rewritten line, then the deletion mark.
+    press(']')
     assert.equal(active(), lines[1])
-    press('J', { shiftKey: true })
+    press(']')
     assert.equal(active(), lines[4])
-    assert.equal(press('J', { shiftKey: true }).prevented, true, 'the last change holds the cursor')
+    assert.equal(press(']').prevented, true, 'the last change holds the cursor')
     assert.equal(active(), lines[4])
-    press('K', { shiftKey: true })
+    press('[')
     assert.equal(active(), lines[1])
     press('J')
     assert.equal(active(), lines[2], 'Caps Lock keeps the line stride')
@@ -204,9 +204,45 @@ test('FileView walks an open file by line, jumps between its changes, and folds 
     assert.equal(active(), lines[4])
     assert.equal(state.browse.cursor, 'src/a.js')
 
+    // `}` / `{` move by row from a line as from its file's row.
+    press('{')
+    assert.equal(active(), row(harness, 'src/deep/'))
+    press('j')
+    press('j')
+    assert.equal(active(), lines[0])
+    press('}')
+    assert.equal(active(), row(harness, 'src/b.js'))
+    press('k')
+
+    // `J` / `K` and the paging keys scroll a page and move the cursor as far.
+    // Rows and lines sit 28px apart in a 200px view under 68px of sticky
+    // heads, so a page is 144px and the content can scroll 176px.
+    const view = harness.document.body.querySelector('.vcs-browse')
+    const order = ['docs/guide/', 'src/', 'src/deep/', 'src/a.js'].map(path => row(harness, path))
+    order.forEach((element, at) => { element.offsetTop = 40 + 28 * at })
+    lines.forEach((line, at) => { line.offsetTop = 152 + 28 * at })
+    ;['src/b.js', 'README.md', 'link'].forEach((path, at) => { row(harness, path).offsetTop = 292 + 28 * at })
+    view.clientHeight = 200
+    view.scrollHeight = 376
+    view.scrollTop = 0
+    row(harness, 'src/a.js').focus()
+    press('J', { shiftKey: true })
+    assert.equal(active(), lines[4])
+    assert.equal(view.scrollTop, 144)
+    press('K', { shiftKey: true })
+    assert.equal(active(), row(harness, 'src/a.js'), 'K returns to the row J left')
+    assert.equal(view.scrollTop, 0)
+    press('PageDown')
+    press('J', { shiftKey: true })
+    assert.equal(active(), row(harness, 'link'), 'at the end of the view the cursor goes the rest of the way')
+    assert.equal(view.scrollTop, 176)
+    press('ArrowUp', { shiftKey: true })
+    assert.equal(active(), lines[2])
+    assert.equal(view.scrollTop, 36, 'the page lands at 32, then shows the 4px of the line below the view')
+
     // `l` on a line does nothing; Enter folds the file and puts the cursor on its row.
     assert.equal(press('l').prevented, true)
-    assert.equal(active(), lines[4])
+    assert.equal(active(), lines[2])
     press('Enter')
     await harness.settle()
     assert.deepEqual(state.browse.files, [])

@@ -43,7 +43,7 @@ import {
   errorMessage, formatPlural,
 } from './format.js'
 import {
-  BACK, canClaimFocusFrom, findAncestor, hasClass, isDiscreteActionButton, isEditableTarget,
+  BACK, canClaimFocusFrom, changeStep, findAncestor, hasClass, isDiscreteActionButton, isEditableTarget,
   isNavigationStop, isOverlayOrMenuTarget, isOverlayTarget, movement, rowStep, zoneOf,
 } from './keys.js'
 import { dirKey } from './detail/tree.js'
@@ -2259,7 +2259,7 @@ export function VcsView({
         return
       }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') return
-      if (movement(event) === null && rowStep(event) === 0) return
+      if (movement(event) === null && rowStep(event) === 0 && changeStep(event) === 0) return
     }
     if (zoneOf(event.target, rootRef.current) !== null) {
       if (singleColumn && singleView === 'detail' && (event.key === 'Escape' || movement(event) === BACK)) {

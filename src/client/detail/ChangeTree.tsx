@@ -11,10 +11,11 @@
  *
  * Keyboard and scroll share one cursor over a single vertical list: tree rows
  * and the hunk headers, lines, and gap rows of open comparisons. Up/down or
- * `j`/`k` move one stop, Shift with them or `J`/`K` jump between hunk headers,
- * brackets move rows, and the wheel, trackpad or paging move the cursor to the
- * stop being read. Neither input overrides the other. `v` holds one end of a
- * line range while the cursor moves the other.
+ * `j`/`k` move one stop; Shift with them, `J`/`K`, or the paging keys move
+ * almost a page; brackets jump between hunk headers and braces move rows. The
+ * wheel and trackpad move the cursor to the stop being read. Neither input
+ * overrides the other. `v` holds one end of a line range while the cursor
+ * moves the other.
  */
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -32,7 +33,7 @@ import { mergeDiffs } from '../diff/merge.js'
 import { formatPlural, lineCounts, splitPath, statusKey } from '../format.js'
 import {
   BACK, changeStep, DOWN, findAncestor, FORWARD, hasAttr, hasClass, isDiscreteActionButton, isEditableTarget,
-  isNavigationStop, isOverlayOrMenuTarget, movement, rowStep, unmodified, UP,
+  isNavigationStop, isOverlayOrMenuTarget, movement, pageStep, rowStep, unmodified, UP,
 } from '../keys.js'
 import type { ElementLike } from '../keys.js'
 import { Chevron, IconButton, LineStat, UntrackedStat, WholeFileIcon } from '../ui.jsx'
@@ -348,8 +349,11 @@ const LINE_FOCUS_WAIT_MS = 4000
 /** Modifier keys pressed on their own, which start a shortcut rather than act. */
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock'])
 
-/** Named keys `v` mode holds back, since they would fold, page, or leave the file and lose the range. */
-const RANGE_INERT_KEYS = new Set(['Enter', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'])
+/** Named keys `v` mode holds back, since they would fold or leave the file and lose the range. */
+const RANGE_INERT_KEYS = new Set(['Enter', 'ArrowLeft', 'ArrowRight'])
+
+/** How far a range end moves: a line, to a hunk edge, almost a page, or to the comparison's end. */
+type RangeStride = 'line' | 'hunk' | 'page' | 'end'
 
 /** Props of one file's comparison body. */
 interface FileBodyProps {
@@ -1442,8 +1446,8 @@ export function ChangeTree({
   }, [focusRowElement, focusStop, navRows, report])
 
   /**
-   * `J` / `K`: jump to the next or previous hunk header in the flow, across
-   * files. Folded files hold none; inside a hunk `K` first reaches its header.
+   * `]` / `[`: jump to the next or previous hunk header in the flow, across
+   * files. Folded files hold none; inside a hunk `[` first reaches its header.
    */
   const moveChange = useCallback((direction: number) => {
     if (navRows.length === 0) return
@@ -1461,6 +1465,70 @@ export function ChangeTree({
       }
     }
   }, [diffStops, focusStop, isRowFolded, navRows])
+
+  /** The distance one page move scrolls: the view less two rows, so the rows at its edge stay in sight. */
+  const pageDistance = useCallback(() => {
+    const root = scrollRef.current
+    return root === null || root.clientHeight <= 0 ? 0 : Math.max(ROW_HEIGHT, root.clientHeight - ROW_HEIGHT * 2)
+  }, [])
+
+  /** Scroll the view by a distance, clamped to its ends, and say how far it moved. */
+  const scrollBy = useCallback((delta: number) => {
+    const root = scrollRef.current
+    if (root === null) return 0
+    const before = root.scrollTop
+    const maxTop = typeof root.scrollHeight === 'number' ? Math.max(0, root.scrollHeight - root.clientHeight) : Number.POSITIVE_INFINITY
+    lastInputRef.current = 'keyboard'
+    root.scrollTop = Math.max(0, Math.min(maxTop, before + delta))
+    return root.scrollTop - before
+  }, [])
+
+  /**
+   * `J` / `K` and the paging keys: scroll almost a page and move the cursor as
+   * far, so it keeps its place on screen and `K` undoes `J`. Where the view
+   * cannot scroll further the cursor goes the rest of the way, to the first or
+   * last stop; a cursor out of view starts from the line being read.
+   */
+  const movePage = useCallback((direction: number) => {
+    const root = scrollRef.current
+    const distance = pageDistance()
+    if (root === null || navRows.length === 0 || distance === 0) return
+    const stickyBottom = (grouped ? ROW_HEIGHT : 0) + ROW_HEIGHT
+    const current = Math.max(0, Math.min(cursorRef.current.row, navRows.length - 1))
+    const row = navRows[current]
+    const stop = cursorRef.current.stop >= 0 && row.kind === 'file' && !isRowFolded(row)
+      ? diffStops(row.key)[cursorRef.current.stop]
+      : undefined
+    const head = rowEls.current.get(row.key)
+    const at = stop?.top ?? (head === undefined ? undefined : flowTop(head))
+    const shown = at !== undefined && at >= root.scrollTop + stickyBottom && at < root.scrollTop + root.clientHeight
+    const target = (shown ? at : root.scrollTop + stickyBottom) + distance * direction
+    scrollBy(distance * direction)
+    // Going down, the last stop at or above the target; going up, the first at
+    // or below it. Evenly spaced lines then make `K` land where `J` started.
+    let index = 0
+    navRows.forEach((candidate, position) => {
+      const element = rowEls.current.get(candidate.key)
+      if (element !== undefined && flowTop(element) <= target) index = position
+    })
+    let landed = navRows[index]
+    let inside = landed.kind === 'file' ? hunkAtLine(landed, target) : -1
+    const landedTop = inside >= 0 ? stopOffsets(landed)[inside] : flowTop(rowEls.current.get(landed.key) ?? root)
+    if (direction < 0 && landedTop < target) {
+      if (inside + 1 < stopOffsets(landed).length) inside += 1
+      else if (index + 1 < navRows.length) {
+        index += 1
+        landed = navRows[index]
+        inside = -1
+      }
+    }
+    if (index === current && inside === cursorRef.current.stop) {
+      // The page held no other stop, as at either end of the list: step once instead.
+      if (direction > 0 ? index < navRows.length - 1 || inside < stopOffsets(landed).length - 1 : index > 0 || inside >= 0) moveStop(direction)
+      return
+    }
+    focusStop(index, inside)
+  }, [diffStops, flowTop, focusStop, grouped, hunkAtLine, isRowFolded, moveStop, navRows, pageDistance, scrollBy, stopOffsets])
 
   /** Clear the range's selection and leave `v` mode; false when no range was open. */
   const exitRange = useCallback(() => {
@@ -1524,10 +1592,11 @@ export function ChangeTree({
   }, [commandsFor, diffStops, focusStop, isRowFolded, navRows, showRange])
 
   /**
-   * Move the range's free end inside its comparison: one line, or to the next
-   * hunk edge, which is a hunk's last line going down and its first going up.
+   * Move the range's free end inside its comparison: one line; to the next
+   * hunk edge, which is a hunk's last line going down and its first going up;
+   * almost a page, scrolling the view as far; or to the comparison's end.
    */
-  const extendRange = useCallback((direction: number, byHunk: boolean) => {
+  const extendRange = useCallback((direction: number, stride: RangeStride) => {
     const range = rangeRef.current
     if (range === null) return
     const index = navIndexByKey.get(range.key)
@@ -1545,13 +1614,24 @@ export function ChangeTree({
       const hunk = hunkOf(at)
       return hunk !== null && (!isLine(at + direction) || hunkOf(at + direction) !== hunk)
     }
-    for (let at = cursorRef.current.stop + direction; at >= 0 && at < stops.length; at += direction) {
-      if (!isLine(at) || (byHunk && !isEdge(at))) continue
-      focusStop(index, at)
-      showRange()
-      return
+    const from = cursorRef.current.stop
+    const lines = stops.flatMap((_, at) => (isLine(at) ? [at] : []))
+    const ahead = lines.filter(at => (direction > 0 ? at > from : at < from))
+    if (ahead.length === 0) return
+    const ordered = direction > 0 ? ahead : [...ahead].reverse()
+    let target = ordered[0]
+    if (stride === 'hunk') target = ordered.find(isEdge) ?? ordered[ordered.length - 1]
+    if (stride === 'end') target = ordered[ordered.length - 1]
+    if (stride === 'page') {
+      const distance = pageDistance() * direction
+      const goal = stops[from].top + distance
+      // The farthest line the page reaches, and at least the next one.
+      target = ordered.filter(at => (direction > 0 ? stops[at].top <= goal : stops[at].top >= goal)).at(-1) ?? ordered[0]
+      scrollBy(distance)
     }
-  }, [commandsFor, diffStops, exitRange, focusStop, navIndexByKey, showRange])
+    focusStop(index, target)
+    showRange()
+  }, [commandsFor, diffStops, exitRange, focusStop, navIndexByKey, pageDistance, scrollBy, showRange])
 
   /**
    * Write the lines of a span in one direction from a keyboard key, keeping
@@ -1570,11 +1650,17 @@ export function ChangeTree({
   const runRangeKey = useCallback((event: KeyEvent): boolean => {
     const range = rangeRef.current
     if (range === null || !unmodified(event)) return false
+    // Every vertical move extends the range; it stops at its comparison's edge.
     const change = changeStep(event)
+    const page = pageStep(event)
     const direction = movement(event)
-    if (change !== 0 || direction === DOWN || direction === UP) {
+    const edge = event.key === 'End' ? 1 : event.key === 'Home' ? -1 : 0
+    if (change !== 0 || page !== 0 || edge !== 0 || direction === DOWN || direction === UP) {
       event.preventDefault()
-      extendRange(change !== 0 ? change : direction === DOWN ? 1 : -1, change !== 0)
+      if (change !== 0) extendRange(change, 'hunk')
+      else if (page !== 0) extendRange(page, 'page')
+      else if (edge !== 0) extendRange(edge, 'end')
+      else extendRange(direction === DOWN ? 1 : -1, 'line')
       return true
     }
     if (event.key === 's' || event.key === 'u') {
@@ -1777,6 +1863,12 @@ export function ChangeTree({
       moveChange(change)
       return true
     }
+    const page = pageStep(event)
+    if (page !== 0 && navRows.length > 0 && (scrollRef.current?.clientHeight ?? 0) > 0) {
+      event.preventDefault()
+      movePage(page)
+      return true
+    }
     if (unmodified(event) && navRows.length > 0) {
       if (event.key === 'Home') {
         event.preventDefault()
@@ -1794,28 +1886,6 @@ export function ChangeTree({
         const lastOffsets = lastRow.kind === 'file' && !isRowFolded(lastRow) ? stopOffsets(lastRow) : []
         focusStop(last, lastOffsets.length > 0 ? lastOffsets.length - 1 : -1, 'align')
         return true
-      }
-      if (event.key === 'PageUp' || event.key === 'PageDown') {
-        const root = scrollRef.current
-        if (root !== null && root.clientHeight > 0) {
-          event.preventDefault()
-          lastInputRef.current = 'scroll'
-          const step = Math.max(ROW_HEIGHT, root.clientHeight - ROW_HEIGHT * 2)
-          const delta = event.key === 'PageDown' ? step : -step
-          const maxTop = typeof root.scrollHeight === 'number' && root.scrollHeight > root.clientHeight
-            ? root.scrollHeight - root.clientHeight
-            : Number.POSITIVE_INFINITY
-          root.scrollTop = Math.max(0, Math.min(maxTop, root.scrollTop + delta))
-          report()
-          if (readingRef.current === null && event.key === 'PageUp') {
-            setCursorAt(0, -1)
-            const active = typeof document === 'undefined' ? null : document.activeElement
-            if (isNavigationStop(active, root)) focusRowElement(navRows[0].key)
-          } else {
-            syncCursorToScroll()
-          }
-          return true
-        }
       }
     }
     const direction = movement(event)
@@ -1853,7 +1923,8 @@ export function ChangeTree({
     return false
   }, [
     back, clearAnyDiffSelection, commandsFor, diffStops, enterRange, exitRange, focusRowElement, focusStop, forward, stopOffsets,
-    isExpanded, isRowFolded, moveChange, moveRow, moveStop, navRows, onLeave, rangeSpan, report, runRangeKey, setCursorAt, stageDisabled, stopHunk,
+    isExpanded, isRowFolded, moveChange, movePage, moveRow, moveStop, navRows, onLeave, rangeSpan, report, runRangeKey, setCursorAt,
+    stageDisabled, stopHunk,
     syncCursorToScroll, toggle, writeLines,
   ])
 
