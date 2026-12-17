@@ -11,6 +11,9 @@ function datasetKey(attr) {
   return attr.slice(5).replace(/-([a-z])/gu, (_, letter) => letter.toUpperCase())
 }
 
+/** The fields of an element that lead to other elements, its document, or React. */
+const TREE_LINKS = ['ownerDocument', 'props', 'children', 'parentElement', 'offsetParent', 'listeners', 'classList']
+
 /** Minimal DOM element supporting focus, layout offsets, and attribute queries. */
 export class FakeElement {
   constructor(tagName, ownerDocument) {
@@ -33,6 +36,11 @@ export class FakeElement {
         return typeof raw === 'string' && raw.split(/\s+/u).includes(token)
       },
     }
+    // A failed assertion prints both values without custom inspectors, a
+    // thousand levels deep. Through these links one element reaches the whole
+    // tree and React's elements, which takes gigabytes to print, so they stay
+    // non-enumerable and the message shows only the element's own fields.
+    for (const key of TREE_LINKS) Object.defineProperty(this, key, { enumerable: false, writable: true, value: this[key] })
   }
 
   applyProps(nextProps) {
