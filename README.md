@@ -94,6 +94,12 @@ The DeepSeek Harness interface is shown in Chinese.
   Source reads the whole file at that version with its changes marked, and unchanged files read as Source.
   **Jump to file** (`/`) searches every path of that version.
   Open unchanged folders and files stay open as you move along the timeline.
+- **Follow a file.** Pin an open file or press `p` on its row.
+  Press `Esc` to return to History, move with `↑` or `↓`, then press `→` to read the corresponding line.
+  Unchanged steps show the source even in **Changed**.
+  The panel follows one exact path per repository.
+  If a rename or deletion removes the path, the panel keeps your place until the path reappears.
+  Click the pinned name to return to the card or `×` to stop following and leave it open.
 - **Git & Jujutsu native.** Shows staged and unstaged groups (untracked items marked `U`,
   new additions `A`) and ahead/behind in Git.
   The visible panel follows local Git changes and updates status and history independently.
@@ -219,6 +225,7 @@ The DeepSeek Harness interface is shown in Chinese.
 | `Enter`, `Esc` | Confirm or cancel a branch, remote-branch, tag, commit, or stash action dialog |
 | `{` / `}` | Move to the previous / next tree row, skipping the hunk headers and lines of open diffs |
 | `f`, `/` | Read the file under the cursor as its diff or its source, keeping the line; focus **Jump to file** (`Esc` clears it, then returns to the tree) |
+| `p` | Open and follow the file under the cursor, or stop following it. Collapsing its card or all files also stops following. |
 | `T`, `/` | Tile the repositories or return to the timeline; search the open Repositories column (both commands can be bound in **Settings → Shortcuts**) |
 | `Space`, `o` | In **All repositories**, expand or fold the burst or shared change under the cursor; open the selected row in its repository |
 | `1`–`7`, `n`, `Esc` | While tiled, step to the next pointer of a state (`Shift` steps back), continue with `n`; `Esc` clears the step, then returns to the timeline |

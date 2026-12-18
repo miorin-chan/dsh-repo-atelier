@@ -83,6 +83,9 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   注入单行面包屑工作区切换器与会话右侧栏跳转按钮，不传 `presentation`。
   可选的 `['shortcuts', 'layout']` 作用域注册默认空绑定的 `vcs.workbench.toggle` 命令。
 - **右侧栏 ↔ 全局工作台双向互联**：
+  - 两个方向都由 Repo Atelier 的阅读快照携带当前仓库跟随的路径、读法、阅读行和版本。
+    目标先恢复原来的滚动位置，交接本身不触发跨版本比较。
+    `p` 由面板在文件上处理，宿主无需注册全局快捷键。
   - 右侧栏 `SidebarVcsView` 订阅工作台开关与 `useWorkspaces`（缺失时退回可选的 `ctx.workspaces`），当开关开启、
     当前会话命中已注册工作区且 `ctx.layout.selectPanel` 可用时，通过 `headerTrailing` 渲染 `OpenInWorkbenchButton`；
     点击调用 `handoffReadingState(sessionId, 'ws:<workspaceId>', { preserveTiled: true })`、
