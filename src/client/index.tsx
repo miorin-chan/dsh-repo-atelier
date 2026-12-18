@@ -32,6 +32,7 @@ import {
   provideAtelierTokenPrefix,
   RepoAtelier,
   sendPanelCommand,
+  Tooltip,
   ViewErrorBoundary,
 } from '@miorin/repo-atelier/react'
 import type {
@@ -685,16 +686,18 @@ export function apply(ctx: Context): void {
     const view = formatTabTitle(snapshot, props?.t ?? t, locale)
 
     return (
-      <span className="vcs-tab-title" title={view.tooltip}>
-        <GitBranchIcon size={16} className="vcs-tab-icon" />
-        <span className="vcs-tab-label">
-          {view.userNamed
-            ? scriptRuns(view.label).map((run, index) => (
-              <span key={index} data-script={run.script}>{run.text}</span>
-            ))
-            : view.label}
+      <Tooltip label={view.tooltip} side="bottom" delayMs={300} maxWidth={360}>
+        <span className="vcs-tab-title">
+          <GitBranchIcon size={16} className="vcs-tab-icon" />
+          <span className="vcs-tab-label">
+            {view.userNamed
+              ? scriptRuns(view.label).map((run, index) => (
+                <span key={index} data-script={run.script}>{run.text}</span>
+              ))
+              : view.label}
+          </span>
         </span>
-      </span>
+      </Tooltip>
     )
   }
 

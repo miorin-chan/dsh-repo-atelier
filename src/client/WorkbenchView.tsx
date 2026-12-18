@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import type { ComponentType, FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import { KnobRow, KnobsPanel } from '@miorin/dsh-plugin-knobs-ui'
-import { RepoAtelier, ViewErrorBoundary } from '@miorin/repo-atelier/react'
+import { RepoAtelier, Tooltip, ViewErrorBoundary } from '@miorin/repo-atelier/react'
 
 import { scriptRuns } from './script-runs.js'
 import { GitBranchIcon } from './TurnTail.jsx'
@@ -135,19 +135,20 @@ export interface OpenInWorkbenchButtonProps {
 export function OpenInWorkbenchButton({ workspaceName, onClick, t }: OpenInWorkbenchButtonProps) {
   const label = t('workbench.openInWorkbench')
   return (
-    <button
-      type="button"
-      className="vcs-icon-button vcs-workbench-jump"
-      aria-label={label}
-      title={t('workbench.openInWorkbenchTitle', { name: workspaceName })}
-      onMouseDown={event => { event.stopPropagation() }}
-      onClick={event => {
-        event.stopPropagation()
-        onClick()
-      }}
-    >
-      <OpenInWorkbenchGlyph />
-    </button>
+    <Tooltip label={t('workbench.openInWorkbenchTitle', { name: workspaceName })} side="bottom" align="end" delayMs={250} maxWidth={320}>
+      <button
+        type="button"
+        className="vcs-icon-button vcs-workbench-jump"
+        aria-label={label}
+        onMouseDown={event => { event.stopPropagation() }}
+        onClick={event => {
+          event.stopPropagation()
+          onClick()
+        }}
+      >
+        <OpenInWorkbenchGlyph />
+      </button>
+    </Tooltip>
   )
 }
 
@@ -166,19 +167,20 @@ export function OpenInSessionButton({ target, onClick, t }: OpenInSessionButtonP
       ? (target.title === null ? t('workbench.returnToCurrentSession') : t('workbench.returnToCurrentSessionTitle', { name: target.title }))
       : (target.title === null ? label : t('workbench.openInSessionTitle', { name: target.title }))
   return (
-    <button
-      type="button"
-      className="vcs-icon-button vcs-session-jump"
-      aria-label={label}
-      title={title}
-      onMouseDown={event => { event.stopPropagation() }}
-      onClick={event => {
-        event.stopPropagation()
-        onClick()
-      }}
-    >
-      <OpenInSessionGlyph />
-    </button>
+    <Tooltip label={title} side="bottom" align="end" delayMs={250} maxWidth={320}>
+      <button
+        type="button"
+        className="vcs-icon-button vcs-session-jump"
+        aria-label={label}
+        onMouseDown={event => { event.stopPropagation() }}
+        onClick={event => {
+          event.stopPropagation()
+          onClick()
+        }}
+      >
+        <OpenInSessionGlyph />
+      </button>
+    </Tooltip>
   )
 }
 
@@ -337,30 +339,37 @@ export function WorkspaceSwitcher({ items, active, sessionWorkspace, onSelect, t
   return (
     <div className="vcs-ws-crumb" onBlur={onWrapBlur}>
       <div className="vcs-picker-wrap vcs-ws-picker-wrap">
-        <button
-          ref={triggerRef}
-          type="button"
-          className="vcs-picker-button vcs-ws-button"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-label={t('workbench.switchAria', { name: activeName })}
-          title={active.path}
-          onMouseDown={event => { event.stopPropagation() }}
-          onClick={event => {
-            event.stopPropagation()
-            toggleMenu(event.detail === 0)
-          }}
-          onKeyDown={event => {
-            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-            event.preventDefault()
-            event.stopPropagation()
-            if (!open) openMenu(true)
-          }}
+        <Tooltip
+          label={`${t('workbench.switchAria', { name: activeName })}\n${active.path}`}
+          side="bottom"
+          disabled={open}
+          delayMs={250}
+          maxWidth={360}
         >
-          <FolderGlyph />
-          <span className="vcs-picker-label vcs-ws-label"><BalancedLabel text={activeName} /></span>
-          <ChevronGlyph open={open} />
-        </button>
+          <button
+            ref={triggerRef}
+            type="button"
+            className="vcs-picker-button vcs-ws-button"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-label={t('workbench.switchAria', { name: activeName })}
+            onMouseDown={event => { event.stopPropagation() }}
+            onClick={event => {
+              event.stopPropagation()
+              toggleMenu(event.detail === 0)
+            }}
+            onKeyDown={event => {
+              if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+              event.preventDefault()
+              event.stopPropagation()
+              if (!open) openMenu(true)
+            }}
+          >
+            <FolderGlyph />
+            <span className="vcs-picker-label vcs-ws-label"><BalancedLabel text={activeName} /></span>
+            <ChevronGlyph open={open} />
+          </button>
+        </Tooltip>
         {open && position !== null ? (
           <div
             ref={menuRef}
@@ -375,14 +384,15 @@ export function WorkspaceSwitcher({ items, active, sessionWorkspace, onSelect, t
               <span className="vcs-picker-header-title" aria-hidden="true">{t('workbench.menuTitle')}</span>
               {sessionWorkspace !== null && sessionWorkspace.workspaceId !== active.workspaceId ? (
                 <span className="vcs-picker-actions">
-                  <button
-                    type="button"
-                    className="vcs-ws-session-btn"
-                    title={t('workbench.currentSessionTitle')}
-                    onClick={() => { choose(sessionWorkspace.workspaceId) }}
-                  >
-                    {t('workbench.currentSession')}
-                  </button>
+                  <Tooltip label={t('workbench.currentSessionTitle')} side="bottom" delayMs={250}>
+                    <button
+                      type="button"
+                      className="vcs-ws-session-btn"
+                      onClick={() => { choose(sessionWorkspace.workspaceId) }}
+                    >
+                      {t('workbench.currentSession')}
+                    </button>
+                  </Tooltip>
                 </span>
               ) : null}
             </div>
@@ -413,25 +423,25 @@ export function WorkspaceSwitcher({ items, active, sessionWorkspace, onSelect, t
                 const name = workspaceDisplayName(item)
                 const current = item.workspaceId === active.workspaceId
                 return (
-                  <button
-                    key={item.workspaceId}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={current}
-                    tabIndex={-1}
-                    className="vcs-menu-item vcs-ws-item"
-                    data-current={current ? 'true' : undefined}
-                    title={item.path}
-                    onClick={() => { choose(item.workspaceId) }}
-                  >
-                    <span className="vcs-ws-item-check" aria-hidden="true">
-                      {current ? <CheckGlyph /> : null}
-                    </span>
-                    <span className="vcs-ws-item-body">
-                      <span className="vcs-ws-item-name"><BalancedLabel text={name} /></span>
-                      <span className="vcs-ws-item-path">{shortenWorkspacePath(item.path)}</span>
-                    </span>
-                  </button>
+                  <Tooltip key={item.workspaceId} label={item.path} side="right" delayMs={400} maxWidth={380}>
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={current}
+                      tabIndex={-1}
+                      className="vcs-menu-item vcs-ws-item"
+                      data-current={current ? 'true' : undefined}
+                      onClick={() => { choose(item.workspaceId) }}
+                    >
+                      <span className="vcs-ws-item-check" aria-hidden="true">
+                        {current ? <CheckGlyph /> : null}
+                      </span>
+                      <span className="vcs-ws-item-body">
+                        <span className="vcs-ws-item-name"><BalancedLabel text={name} /></span>
+                        <span className="vcs-ws-item-path">{shortenWorkspacePath(item.path)}</span>
+                      </span>
+                    </button>
+                  </Tooltip>
                 )
               })}
             </div>

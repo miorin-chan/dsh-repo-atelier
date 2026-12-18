@@ -12,7 +12,7 @@
 import type { ReactNode } from 'react'
 import type { Translate, TurnHead, TurnSummary } from '@miorin/repo-atelier/react'
 
-import { formatCount, formatPlural, shortChangeId } from '@miorin/repo-atelier/react'
+import { formatCount, formatPlural, shortChangeId, Tooltip } from '@miorin/repo-atelier/react'
 import { turnChangedFiles } from './turn.js'
 import type { TrackedTurn } from './turn.js'
 
@@ -140,30 +140,33 @@ export function TurnTailChanges({ turn, summary = null, locale, t, onOpen }: Tur
   const openLabel = counts === null ? hint
     : graphs.length === 0 ? t('turn.openSummary', { added, deleted }) : `${hint} (+${added} −${deleted})`
   const label = [repoCount, head.text, counts === null ? '' : leftText, openLabel, coverage].filter(Boolean).join(' · ')
+  const tooltip = [hint, coverage].filter(Boolean).join(' · ')
   const button = (
-    <button type="button" className="vcs-turn-banner" title={[hint, coverage].filter(Boolean).join(' · ')} aria-label={label} onClick={onOpen}>
-      <span className="vcs-turn-left" aria-hidden="true">
-        <GitBranchIcon className="vcs-turn-glyph" />
-        {graphLabel === '' && head.node === null ? null : (
-          <>
-            {graphLabel === '' ? null : <span className="vcs-turn-head">{graphLabel}</span>}
-            {graphLabel !== '' && head.node !== null ? <span className="vcs-turn-sep">·</span> : null}
-            {head.node}
-            <span className="vcs-turn-sep">·</span>
-          </>
-        )}
-        <span className="vcs-turn-files">{leftText}</span>
-      </span>
-      <span className="vcs-turn-right" aria-hidden="true">
-        {counts === null ? null : (
-          <span className="vcs-turn-stat">
-            <span className="vcs-add">+{added}</span>
-            <span className="vcs-del">−{deleted}</span>
-          </span>
-        )}
-        <PopoutIcon />
-      </span>
-    </button>
+    <Tooltip label={tooltip} side="top" delayMs={300} maxWidth={360}>
+      <button type="button" className="vcs-turn-banner" aria-label={label} onClick={onOpen}>
+        <span className="vcs-turn-left" aria-hidden="true">
+          <GitBranchIcon className="vcs-turn-glyph" />
+          {graphLabel === '' && head.node === null ? null : (
+            <>
+              {graphLabel === '' ? null : <span className="vcs-turn-head">{graphLabel}</span>}
+              {graphLabel !== '' && head.node !== null ? <span className="vcs-turn-sep">·</span> : null}
+              {head.node}
+              <span className="vcs-turn-sep">·</span>
+            </>
+          )}
+          <span className="vcs-turn-files">{leftText}</span>
+        </span>
+        <span className="vcs-turn-right" aria-hidden="true">
+          {counts === null ? null : (
+            <span className="vcs-turn-stat">
+              <span className="vcs-add">+{added}</span>
+              <span className="vcs-del">−{deleted}</span>
+            </span>
+          )}
+          <PopoutIcon />
+        </span>
+      </button>
+    </Tooltip>
   )
   return <div className="vcs-turn-tail">{partial ? <>{button}<small className="vcs-turn-coverage">{coverage}</small></> : button}</div>
 }

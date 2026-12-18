@@ -97,8 +97,11 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   改由样式规则 `[data-turn-tail] [data-changed-files] { display: none !important; }` 仅隐藏文件卡片，
   保留改动记录器与 `present` 交付卡片。
   宿主 DOM 标记变更时仅退化为重新显示原卡片。
-- **原语、主题与词条**：`apply` 先把宿主模块表里的 `@deepseek-ai/dsh-client-ui-primitives`（`try/catch` 可
-  选读取）交给 `provideAtelierPrimitives`，并以 `provideAtelierTokenPrefix('--dsw-')` 让内联颜色解析到 DSH 主题；
+- **原语、主题与词条**：`apply` 先把宿主模块表里的 `@deepseek-ai/dsh-client-ui-primitives`（`try/catch`
+  可选读取）交给 `provideAtelierPrimitives`（涵盖 `Button`、`Input`、`SegmentedControl`、
+  `Checkbox`、`StateDot`、`Tooltip`、搜索图标与代码高亮），插件自身的页签标题、轮末横幅、工作区切换器与互
+  跳按钮也共用 `@miorin/repo-atelier/react` 导出的 `Tooltip` 包装（宿主存在 `Tooltip` 时不留原生 `title`，
+  缺失时退回原生 `title`），并以 `provideAtelierTokenPrefix('--dsw-')` 让内联颜色与委托气泡解析到 DSH 主题；
   样式把 `atelierStyles('--dsw-')` 与插件自有的 [styles.css](src/client/styles.css)（轮末横幅、
   页签标题与隐藏宿主改动卡片规则）拼入单个 `<style data-plugin="dsh-repo-atelier">`。
   `vcs` 命名空间注册的是 Repo Atelier 词条与插件入口文案（[entry-locales.ts](src/client/entry-locales.ts)：

@@ -27,6 +27,20 @@ DSH 集成见本仓库的 `DESIGN.md` 与 `IMPLEMENTATION.md`，变更记录见 
 
 ## 当前状态
 
+- 2026-12-17：全量补齐并升级 Repo Atelier 与 DSH 入口的 tooltips：
+  `@miorin/repo-atelier` 在 `primitives.ts` 接入宿主 `Tooltip` 原语（导出 `Tooltip` 与 `hasHostTooltip`，
+  宿主存在时统一走 `portal: true` 的宿主气泡并省略原生 `title`、在下拉菜单打开期间抑制触发器气泡、
+  在暂存撤销/重做隐藏旧版 `.vcs-stage-history-preview` 避免焦点双重浮层，无宿主时平滑退回原生 `title`），
+  并为差异行与全文改动标记等千行级视图新增零额外纤维的 `useDelegatedTooltip` 委托 `document.body` 气泡；
+  同步补齐全景栏折叠按钮、静默仓库路径、状态筛选筹码、活动展开按钮与时间线绝对时间等缺失提示，
+  并在 `styles.test.mts` 增加 React 18 `ref` 安全与零裸 `title` 静态守卫。
+  `@miorin/dsh-repo-atelier` 将页签标题、轮末横幅、工作区切换器与互跳按钮全部接入共享 `Tooltip`。
+  自动化检查通过（`packages/repo-atelier` 599/599，`plugins/dsh-repo-atelier` 38/38，工作区护栏全绿）。
+  一次性 DSH Web + Chromium（`fixture`，1440×900 明暗双主题）实机验证：右侧栏与全局工作台内零原生 `title` 残留、
+  旧版 `.vcs-stage-history-preview` 数量为 0、顶栏按钮/页签/全景筛选与折叠/差异 hunk 均渲染 DSH 原生气泡、
+  工作区切换器展开后触发器气泡自动抑制、差异行委托气泡与宿主气泡视觉一致且脱离滚动容器裁剪，
+  控制台错误与未捕获异常均为 0。
+
 - 2026-12-17：完成右侧栏与全局「版本工作台」双向互联：
   `@miorin/repo-atelier` 新增可选 `headerTrailing?: ReactNode` 顶栏槽位与宿主无关的阅读态交接工具（`handoff.ts`），
   按 `(scopeKey, repository)` 交接仓库、工作树集合、选中节点、历史范围、改动/文件子视图、

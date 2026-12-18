@@ -13,6 +13,14 @@ function loadBundle({ onEffect, reactOverrides, primitives } = {}) {
   const react = {
     Component: class {},
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+    cloneElement: (element, extraProps, ...children) => ({
+      ...element,
+      props: {
+        ...element.props,
+        ...(extraProps ?? {}),
+        ...(children.length === 1 ? { children: children[0] } : children.length > 1 ? { children } : {}),
+      },
+    }),
     Fragment: Symbol('Fragment'),
     forwardRef: fn => Object.assign((props, ref) => fn(props, ref), { $$typeof: Symbol('forwardRef'), render: fn }),
     useCallback: fn => fn,
@@ -37,6 +45,11 @@ function loadBundle({ onEffect, reactOverrides, primitives } = {}) {
     throw new Error(`unexpected require(${name})`)
   })
   return { plugin, registered }
+}
+
+/** Unwrap a single outer `Tooltip` wrapper in shallow element tests. */
+function renderTooltip(node) {
+  return typeof node?.type === 'function' ? node.type(node.props) : node
 }
 
 /** A locale service stub that reports one active language. */
@@ -239,7 +252,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.equal(title.options.key, 'dsh-vcs-panel')
     assert.equal(title.options.locale, 'vcs')
     assert.equal(typeof title.component, 'function')
-    const fallbackTitle = title.component()
+    const fallbackTitle = renderTooltip(title.component())
     assert.equal(fallbackTitle.type, 'span')
     assert.equal(fallbackTitle.props.className, 'vcs-tab-title')
     assert.equal(fallbackTitle.props.title, 'vcs:view.label')
@@ -272,16 +285,16 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
       ahead: 1,
       behind: 0,
     })
-    const liveTitle = title.component({ sessionId: 'session-1' })
+    const liveTitle = renderTooltip(title.component({ sessionId: 'session-1' }))
     assert.equal(liveTitle.props.title, 'dsh-vcs-panel · main · vcs:timeline.changes.other · ↑1')
     const [, liveLabel] = liveTitle.props.children
     assert.equal(liveLabel.props.children.length, 1)
     assert.equal(liveLabel.props.children[0].props['data-script'], 'alphabetic')
     assert.equal(liveLabel.props.children[0].props.children, 'main')
-    const slotTranslatedTitle = title.component({
+    const slotTranslatedTitle = renderTooltip(title.component({
       sessionId: 'session-1',
       t: (key, vars) => (vars && 'count' in vars ? `vcs:${key}:${vars.count}` : `vcs:${key}`),
-    })
+    }))
     assert.equal(slotTranslatedTitle.props.title, 'dsh-vcs-panel · main · vcs:timeline.changes.other:2 · ↑1')
 
     const previousStorage = globalThis.sessionStorage
@@ -289,7 +302,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
       getItem: key => (key === 'vcs:session-saved' ? JSON.stringify({ repo: '/ws/saved-repo' }) : null),
     }
     try {
-      const recoveredTitle = title.component({ sessionId: 'session-saved' })
+      const recoveredTitle = renderTooltip(title.component({ sessionId: 'session-saved' }))
       assert.equal(recoveredTitle.props.title, 'saved-repo')
       assert.equal(recoveredTitle.props.children[1].props.children[0].props.children, 'saved-repo')
     } finally {
@@ -339,7 +352,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     capturingEffects = true
     const rendered = renderBanner(props)
     assert.equal(rendered.props.className, 'vcs-turn-tail')
-    const button = rendered.props.children
+    const button = renderTooltip(rendered.props.children)
     assert.equal(button.type, 'button')
     assert.equal(button.props.className, 'vcs-turn-banner')
     assert.equal(button.props['aria-label'], 'vcs:turn.openHint')
@@ -365,13 +378,13 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
       '/api/vcs.turn?scopeId=session-1&turn=2&seq=24',
     ])
 
-    const withCounts = renderBanner(props).props.children
+    const withCounts = renderTooltip(renderBanner(props).props.children)
     assert.equal(withCounts.props.title, 'vcs:turn.openGraph:alpha')
     assert.equal(withCounts.props['aria-label'], 'feat/turn-1 · vcs:turn.filesChanged.other:2 · vcs:turn.openGraph:alpha (+1,234 −0)')
     withCounts.props.onClick()
     const graph = { path: '/workspace/alpha', name: 'alpha', files: 2 }
     assert.deepEqual(sidebarOpened[1], ['vcs', { params: { scopeId: 'session-1', graphs: [graph] } }])
-    renderBanner({ ...props, sessionId: 'background' }).props.children.props.onClick()
+    renderTooltip(renderBanner({ ...props, sessionId: 'background' }).props.children).props.onClick()
     assert.equal(sidebarOpened.length, 2, 'a retained transcript cannot navigate the visible session')
     const navigated = body.component({
       sessionId: 'session-1',
@@ -393,17 +406,18 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
       head: null, changed: 4, added: 3, deleted: 1,
       graphs: [graph, { path: '/workspace/beta', name: 'beta', files: 1 }],
     }, onOpen() {} })
-    const [chooseButton, coverage] = partial.props.children.props.children
+    const [chooseWrapped, coverage] = partial.props.children.props.children
+    const chooseButton = renderTooltip(chooseWrapped)
     assert.match(chooseButton.props['aria-label'], /vcs:all.count.other:2.*vcs:turn.chooseGraph/u)
     assert.equal(coverage.props.children, 'vcs:turn.graphPartial')
 
-    const jjBanner = renderBanner({ ...props, turn: makeTurn(2, 24) }).props.children
+    const jjBanner = renderTooltip(renderBanner({ ...props, turn: makeTurn(2, 24) }).props.children)
     assert.equal(jjBanner.props['aria-label'], '@ qpvuntsm · vcs:turn.filesChanged.other:1 · vcs:turn.openSummary:5:2')
 
     // A turn with recorded branch but no line counts shows branch + Open VCS.
     renderBanner({ ...props, turn: makeTurn(3) })
     const cleanupTurn3 = await flushEffects()
-    const headOnly = renderBanner({ ...props, turn: makeTurn(3) }).props.children
+    const headOnly = renderTooltip(renderBanner({ ...props, turn: makeTurn(3) }).props.children)
     assert.equal(headOnly.props['aria-label'], 'main · vcs:turn.openHint')
     assert.equal(headOnly.props.children[1].props.children[0], null)
 
@@ -439,7 +453,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     summariesDisposer()
     tabTitlesDisposer()
     assert.equal(style.removed, true)
-    assert.equal(title.component({ sessionId: 'session-1' }).props.children[1].props.children, 'vcs:view.label')
+    assert.equal(renderTooltip(title.component({ sessionId: 'session-1' })).props.children[1].props.children, 'vcs:view.label')
   } finally {
     globalThis.document = previousDocument
     globalThis.fetch = previousFetch
@@ -740,7 +754,7 @@ test('VcsTabTitle subscribes to live snapshots and switches between single-repo,
     useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
   }).props.children.props
 
-  const initial = renderTitle()
+  const initial = renderTooltip(renderTitle())
   assert.equal(initial.props.children[1].props.children, 'vcs:view.label')
 
   // Multi-repo repository mode displays repository name and notifies title subscriber.
@@ -757,19 +771,19 @@ test('VcsTabTitle subscribes to live snapshots and switches between single-repo,
     behind: 0,
   })
   assert.equal(renders, beforeRenders + 1)
-  const multiRepo = renderTitle()
+  const multiRepo = renderTooltip(renderTitle())
   assert.equal(multiRepo.props.title, 'dsh-vcs-panel · main')
   assert.equal(multiRepo.props.children[1].props.children[0].props['data-script'], 'alphabetic')
   assert.equal(multiRepo.props.children[1].props.children[0].props.children, 'dsh-vcs-panel')
 
   // All-repositories mode shows plain localized label without scriptRuns spans.
   bodyProps.onTitleChange({ mode: 'all', repositoryCount: 3 })
-  const allView = renderTitle()
+  const allView = renderTooltip(renderTitle())
   assert.equal(allView.props.children[1].props.children, 'vcs:all.title')
 
   // Tiled mode shows plain localized label without scriptRuns spans.
   bodyProps.onTitleChange({ mode: 'tiled', repositoryCount: 3 })
-  const tiledView = renderTitle()
+  const tiledView = renderTooltip(renderTitle())
   assert.equal(tiledView.props.children[1].props.children, 'vcs:tile.title')
 
   // Unmount title subscription cleanly.
@@ -1064,7 +1078,7 @@ test('bidirectional interconnection hands off reading context between right side
     })
     const sidebarJump = sidebarTree.props.children.props.headerTrailing
     assert.ok(sidebarJump, 'right sidebar exposes OpenInWorkbenchButton when workspace matches')
-    const sidebarJumpBtn = sidebarJump.type(sidebarJump.props)
+    const sidebarJumpBtn = renderTooltip(sidebarJump.type(sidebarJump.props))
     assert.equal(sidebarJumpBtn.props['aria-label'], 'vcs:workbench.openInWorkbench')
     assert.equal(sidebarJumpBtn.props.title, 'vcs:workbench.openInWorkbenchTitle:Beta')
 
@@ -1100,7 +1114,7 @@ test('bidirectional interconnection hands off reading context between right side
     assert.equal(workbenchPanel.props.focusRequest, 1, 'ascending bumps workbench focusRequest')
     const sessionJump = workbenchPanel.props.headerTrailing
     assert.ok(sessionJump, 'global workbench exposes OpenInSessionButton')
-    const sessionJumpBtn = sessionJump.type(sessionJump.props)
+    const sessionJumpBtn = renderTooltip(sessionJump.type(sessionJump.props))
     assert.equal(sessionJumpBtn.props['aria-label'], 'vcs:workbench.openInSession')
     assert.equal(sessionJumpBtn.props.title, 'vcs:workbench.returnToCurrentSessionTitle:Beta Chat')
 
@@ -1135,7 +1149,7 @@ test('bidirectional interconnection hands off reading context between right side
     const gammaPanel = gammaPage.type(gammaPage.props).props.children.props.children
     assert.equal(gammaPanel.props.scopeId, 'ws:ws-3')
     const gammaJump = gammaPanel.props.headerTrailing
-    const gammaJumpBtn = gammaJump.type(gammaJump.props)
+    const gammaJumpBtn = renderTooltip(gammaJump.type(gammaJump.props))
     assert.equal(gammaJumpBtn.props.title, 'vcs:workbench.openInNewSessionTitle')
     gammaJumpBtn.props.onClick({ stopPropagation() {} })
     await Promise.resolve()
@@ -1156,6 +1170,114 @@ test('bidirectional interconnection hands off reading context between right side
   } finally {
     globalThis.localStorage = previousLocalStorage
     globalThis.sessionStorage = previousSessionStorage
+    globalThis.document = previousDocument
+  }
+})
+
+test('host Tooltip primitive wraps entry surfaces and omits native title attributes', () => {
+  const HostTooltip = ({ children, ...rest }) => ({ type: 'dsh-tooltip', props: rest, children })
+  const { plugin } = loadBundle({
+    primitives: { Tooltip: HostTooltip },
+  })
+  const activeSlots = new Map()
+  let turnDef = null
+  const storageMap = new Map()
+  const previousLocalStorage = globalThis.localStorage
+  const previousDocument = globalThis.document
+  globalThis.localStorage = {
+    getItem: key => storageMap.get(key) ?? null,
+    setItem: (key, value) => { storageMap.set(key, value) },
+  }
+  globalThis.document = {
+    head: { appendChild() {} },
+    createElement() { return { dataset: {}, textContent: '', remove() {} } },
+  }
+  const workspaces = [
+    { workspaceId: 'ws-1', title: 'Alpha', path: '/Users/dev/alpha', sessionIds: ['s1'] },
+  ]
+  const useWorkspaces = selector => selector({ items: workspaces, archivedSessionIds: [], state: 'idle', phase: 'ready' })
+  try {
+    const sessions = {
+      list: { getSnapshot: () => ({ byId: { s1: { id: 's1', title: 'Alpha Chat', retainedBy: { mainView: 1 } } } }), subscribe: () => () => {} },
+    }
+    const ctx = {
+      get(name) {
+        if (name === 'layout') return { panelInfo: { getSnapshot: () => ({ activePanelId: null }) }, selectPanel() {} }
+        if (name === 'workspaces') return { list: { getSnapshot: () => ({ items: workspaces, archivedSessionIds: [] }), subscribe: () => () => {} } }
+        if (name === 'uiWorkspace') return { openSession() {}, openWorkspace: async () => {} }
+        if (name === 'sessions') return sessions
+        return undefined
+      },
+      inject(_deps, fn) { fn(ctx) },
+      effect(fn) { fn() },
+      on() {},
+      locale: localeStub('en'),
+      slots: {
+        inject(_name, register) { return register() },
+        register(options, component) {
+          activeSlots.set(options.name, { options, component })
+          return () => { activeSlots.delete(options.name) }
+        },
+      },
+      uiConversation: { events: { register(def) { turnDef = def } } },
+      sidebarRight: { isExpanded: () => false, active: () => undefined, openTab() {}, hide() {}, mounted: { getSnapshot: () => 's1' } },
+      sidebarRightTabs: { register() {} },
+      sessions,
+      shortcuts: { register() {} },
+    }
+    plugin.apply(ctx)
+
+    // 1. Tab title renders through HostTooltip with portal and no native title on its span.
+    const tabTitleWrap = renderTooltip(activeSlots.get('sidebar.right.pane.tab.title').component())
+    assert.equal(tabTitleWrap.type, HostTooltip)
+    assert.equal(tabTitleWrap.props.label, 'vcs:view.label')
+    assert.equal(tabTitleWrap.props.side, 'bottom')
+    assert.equal(tabTitleWrap.props.portal, true)
+    assert.equal(tabTitleWrap.children[0].props.title, undefined)
+
+    // 2. Turn-tail banner renders through HostTooltip with top placement and no native title.
+    const turnSlot = activeSlots.get('conversation.chat.turnTail')
+    const turnBannerOuter = turnSlot.component({
+      turn: { turn: 1, data: { get: key => (key === 'vcs-changes' ? { changed: true, seq: 4 } : undefined) } },
+      sessionId: 's1',
+      t: key => `vcs:${key}`,
+    })
+    const turnBannerRendered = turnBannerOuter.type(turnBannerOuter.props)
+    const turnBannerInner = turnBannerRendered.type(turnBannerRendered.props)
+    const bannerWrap = renderTooltip(turnBannerInner.props.children)
+    assert.equal(bannerWrap.type, HostTooltip)
+    assert.equal(bannerWrap.props.label, 'vcs:turn.openHint')
+    assert.equal(bannerWrap.props.side, 'top')
+    assert.equal(bannerWrap.props.portal, true)
+    assert.equal(bannerWrap.children[0].props.title, undefined)
+
+    // 3. Sidebar jump button and workbench jump button both delegate to HostTooltip without native title.
+    const sidebarTree = activeSlots.get('sidebar.right.pane.tab').component({
+      sessionId: 's1',
+      t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
+      useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
+      useWorkspaces,
+    })
+    const jumpWrap = renderTooltip(sidebarTree.props.children.props.headerTrailing.type(
+      sidebarTree.props.children.props.headerTrailing.props,
+    ))
+    assert.equal(jumpWrap.type, HostTooltip)
+    assert.equal(jumpWrap.props.label, 'vcs:workbench.openInWorkbenchTitle:Alpha')
+    assert.equal(jumpWrap.props.align, 'end')
+    assert.equal(jumpWrap.children[0].props.title, undefined)
+
+    const wbPage = activeSlots.get('main').component({
+      t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
+      useWorkspaces,
+    })
+    const wbPanel = wbPage.type(wbPage.props).props.children.props.children
+    const backWrap = renderTooltip(wbPanel.props.headerTrailing.type(wbPanel.props.headerTrailing.props))
+    assert.equal(backWrap.type, HostTooltip)
+    assert.equal(backWrap.props.label, 'vcs:workbench.returnToCurrentSessionTitle:Alpha Chat')
+    assert.equal(backWrap.props.align, 'end')
+    assert.equal(backWrap.children[0].props.title, undefined)
+  } finally {
+    globalThis.localStorage = previousLocalStorage
     globalThis.document = previousDocument
   }
 })
