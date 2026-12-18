@@ -54,6 +54,6 @@ test('Chinese UI surfaces consistently use 版本工作台 with distinct sidebar
   assert.equal(ENTRY_DICTIONARIES.zh['workbench.navLabel'], '版本工作台')
   assert.equal(ENTRY_DICTIONARIES.zh['shortcut.toggle'], '切换右侧栏版本工作台')
   assert.equal(ENTRY_DICTIONARIES.zh['shortcut.workbench'], '切换全局版本工作台')
-  assert.equal(ENTRY_DICTIONARIES.zh['shortcut.overview'], '切换版本工作台全景')
+  assert.equal(ENTRY_DICTIONARIES.zh['shortcut.overview'], '切换版本工作台仓库栏')
   assert.equal(ENTRY_DICTIONARIES.zh['shortcut.tile'], '切换版本工作台平铺')
 })
