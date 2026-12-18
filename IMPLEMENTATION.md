@@ -53,7 +53,7 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   `(sessionId, turn, seq)` 读取一次 `/api/vcs.turn`，切回 Chat 直接同步渲染；缺失的轮次回退展示“打开版本工作台”；
   净改动文件数为 0 的轮次隐藏横幅；连接重置（`connection/reset`）时仅重拉未就绪条目。
   点击横幅通过 `ctx.sidebarRight.openTab('vcs', { params })` 把该会话的候选发给页签。
-  面板只消费一次当前导航 revision，先重新发现仓库，再进入单仓库时间线或打开多仓库全景筛选。
+  面板只消费一次当前导航 revision，先重新发现仓库，再进入单仓库时间线或打开仓库栏的多仓库筛选。
   候选筛选不写入会话存储，显式仓库导航可取消正在等待发现的推荐。
 - **入口与键盘焦点**：轮末横幅与全局快捷键打开同一个右侧栏页签。
   快捷键 `vcs.view.toggle` 在可选的 `['shortcuts', 'sessions']` 作用域注册（默认键位冲突时回退为空绑定），
@@ -62,11 +62,12 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   避免关闭页签后先卸载内容再收起造成的跳变；否则 `openTab('vcs')` 打开或显示页签。
   正文通过框架注入的 `useTabInfo()` 读取 `tab`：`SidebarVcsView` 跟踪 `tab.visible` 与 `tab.navigation.revision`，
   从隐藏切为可见时即使 `revision === 0` 也递增 `focusRequest`，面板据此按自己的焦点规则认领焦点。
-- **全景与平铺的全屏与命令**：`SidebarVcsView` 从 `useTabInfo()` 读取 `sidebar.fullscreen` 与 `panel.isFloating`，
+- **仓库栏与平铺的全屏与命令**：`SidebarVcsView` 从 `useTabInfo()` 读取 `sidebar.fullscreen` 与 `panel.isFloating`，
   需要宽度时用 `ctx.sidebarRight.commandTarget(.vcs-root)` 取得本页签所在窗格，再调用 `toggleFullscreen(target)`，
   与右侧栏自己的全屏按钮走同一个动作，不需要 `ctx.shortcuts.invoke()`。
-  全景栏要求面板宽于“全景栏宽度 + 760px”，平铺要求 900px；浮动窗格、已全屏或足够宽时不请求，面板只归还自己请求过的全屏。
-  「切换全景」`vcs.view.overview` 与「切换平铺」`vcs.view.tile` 在同一可选作用域注册，`defaults: {}`；
+  只有平铺请求全屏：面板窄于 900px 时请求，浮动窗格或已全屏时不请求，退出平铺时只归还自己请求过的全屏；
+  仓库栏按三栏的折叠规则放进现有宽度，不请求全屏。
+  「切换仓库栏」`vcs.view.overview` 与「切换平铺」`vcs.view.tile` 在同一可选作用域注册，`defaults: {}`；
   命令解析出屏幕上的会话后，必要时先打开页签，再经 Repo Atelier 的 `sendPanelCommand` 按会话投递。
 - **全局版本工作台与详情页开关**：在 `plugins.bundle.config`（`key: '@miorin/dsh-repo-atelier'`）
   基于 `@miorin/dsh-plugin-knobs-ui` 渲染「在左侧栏显示版本工作台」开关（`view === 'page'` 时显示，

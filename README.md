@@ -29,41 +29,42 @@ The DeepSeek Harness interface is shown in Chinese.
   The tab title pairs a branch icon with the active branch, working copy, repository,
   or layout view (with full details on hover).
   The Turn banner and the shortcut open the same tab.
-  A header toggle shows the timeline beside the changes, or one column at a time
-  so a wide Sidebar gives the diff its full width.
+  The panel reads left to right in three columns, **Repositories**, **History**, and the selected **Step**,
+  each with one header; fold a column and its name stays as a crumb in the next header.
+  A narrow Sidebar shows one column at a time, and folding both left columns gives the diff the full width.
 - **Global VCS workbench & bidirectional handoff.** A quiet **VCS workbench** entry
   in the left sidebar panel list (no badge, toggleable in the plugin detail page)
   opens the same panel full-width outside a conversation.
-  A workspace breadcrumb at the leading edge of the top bar switches between registered workspaces
+  A workspace switcher at the start of the Repositories header switches between registered workspaces
   (with quick filtering and a shortcut to the current session's workspace),
   preserving each workspace's own reading state and `.dsh/vcs-panel.json` discovery rules.
-  Matching trailing top-bar buttons jump directly between the right-sidebar tab and the global workbench,
-  handing off the active repository, selected node, file view, and reading position
-  while keeping each surface's layout preferences.
+  Matching buttons at the end of the rightmost header jump directly between the right-sidebar tab
+  and the global workbench, handing off the active repository, selected node, files shown,
+  and reading position while keeping each surface's own folded columns and widths.
 - **Timeline & lane graph.** Browse working changes and topological commit history together,
   with branches, bookmarks, and tags.
-  The timeline shows one repository at a time, named on the leftmost header button.
-- **Overview and repository switching.** The repository button pushes in an overview
-  of every repository's branches, detached checkouts, and stashes, each counted against its own trunk
-  and colored by what needs attention: unsaved changes, commits only this machine has,
-  divergence, falling behind, merged, stashed, or an operation in progress.
+  The timeline shows one repository at a time, named in the History header.
+- **Repositories and switching.** The Repositories column lists every repository's branches, detached checkouts,
+  and stashes, each counted against its own trunk and colored by what needs attention: unsaved changes,
+  commits only this machine has, divergence, falling behind, merged, stashed, or an operation in progress.
   Click a repository to read its timeline, even while its pointers are still loading, or click a pointer to jump to it.
-  The gear in the overview header opens **Manage repositories**, where you preview and add a folder of repositories
+  The gear in the Repositories header opens **Manage repositories**, where you preview and add a folder of repositories
   or register a specific nested repository, and pick Git or Jujutsu for a repository that carries both markers.
   **Load limit** there caps how many repositories the panel reads (50 by default, up to 500 or no limit).
   Discovery rules are saved relative to the session directory in `.dsh/vcs-panel.json`.
   Use **Scan for unlisted repositories** in **Manage repositories** to look
   for additional repositories under the session folder.
   Add the results you want to the draft, then save to update discovery.
-- **Tiled repositories.** The tile half of the repository button (`T`) lays every repository out
-  as a column of pointers, ordered by attention or by folder; `1`–`7` step through one state,
-  and `Enter` opens the focused pointer in the timeline.
-- **All repositories.** The pinned row at the top of the overview turns the timeline
+- **Tiled repositories.** **Tile repositories** in the Repositories header (`T`) folds History and widens the column
+  to lay every repository out as a column of pointers, ordered by attention or by folder;
+  `1`–`7` step through one state, the focused pointer's card offers its usual next actions,
+  and `Enter` (or unfolding History) opens it in the timeline.
+- **All repositories.** The pinned row at the top of the Repositories column turns the timeline
   into one read-only history of every repository, grouped by day.
   The same commit message landing in several repositories within half an hour folds into one row,
   and a repository's commits less than 45 minutes apart fold into one burst of work; expand either in place.
-  Select a row to read its changes, and press `o`, double-click it, or use the repository button
-  in the detail toolbar to open the same commit or stash in its own repository, where the menus act on it.
+  Select a row to read its changes, and press `o`, double-click it, or use the repository button in the Step header
+  to open the same commit or stash in its own repository, where the menus act on it.
 - **Worktrees on one graph.** In **Worktrees**, check Git worktrees or Jujutsu workspaces
   and switch **Commits** between **All** (default) and **Selected** in the menu header;
   in single-worktree Git, the branch menu header offers the same synced **All** / **HEAD** switch.
@@ -83,14 +84,16 @@ The DeepSeek Harness interface is shown in Chinese.
 - **Inline change tree.** Browse changed files as a collapsible list, or expand any file to read its diff
   in place with sticky headers, unified or split view, and line wrapping (on by default).
   Gap rows between hunks reveal unchanged lines 20 at a time or all at once, and each node keeps what you expanded.
-  **Whole file** in the toolbar, or the button on a file's header, reads files in full with changes marked in place;
-  in a narrow pane the display switches gather in a **Display** menu.
-- **Files at a version.** **Changes / Files** in the detail toolbar (`f`) shows the whole repository tree
-  of the selected commit, stash, or working tree.
-  Open any file to read it in full, with changed lines marked; folders show how many changes they hold.
+  **Whole file**, or the button on a file's header, reads files in full with changes marked in place.
+  The display preferences (whole file, split view, line wrap, keep cursor in view,
+  merged staging) live in one **Display** menu at every width; only collapse/expand all stays in the Step header.
+- **Files at a version.** **Changed | All files** above the tree adds every unchanged path of the selected commit,
+  stash, or working tree to the same tree, dimmed and loaded one folder at a time;
+  changed, deleted, and staged rows stay where they are.
+  Each changed file's header switches between **Diff** and **Source** (`f`), keeping the line you are on;
+  Source reads the whole file at that version with its changes marked, and unchanged files read as Source.
   **Jump to file** (`/`) searches every path of that version.
-  The open folders and files stay as you move along the timeline, so you can follow one file through history;
-  a path the version lacks shows as **Not in this version**.
+  Open unchanged folders and files stay open as you move along the timeline.
 - **Git & Jujutsu native.** Shows staged and unstaged groups (untracked items marked `U`,
   new additions `A`) and ahead/behind in Git.
   The visible panel follows local Git changes and updates status and history independently.
@@ -108,13 +111,13 @@ The DeepSeek Harness interface is shown in Chinese.
   a mixed hunk checkbox stages its remaining changes.
   Staging is available when only the repository's default Git worktree is selected.
   It updates the index and preserves working file contents.
-  Use the list icon in the Git worktree toolbar to switch between the default merged view (one row per file)
-  and separate Staged/Unstaged groups, where each file and folder in the merged view shows a checkbox:
+  Use **Merge staged and unstaged changes** in the **Display** menu to switch between the default merged view (one row
+  per file) and separate Staged/Unstaged groups, where each file and folder in the merged view shows a checkbox:
   empty for unstaged, a check for staged, and a dash for partially staged.
   In the merged view, clicking a dash stages the remaining changes,
   and the file’s **…** menu can unstage all staged changes.
-- **Undo and redo staging.** Use the curved arrows in the worktree detail toolbar to undo
-  or redo whole-file and selected-line staging actions made in the panel.
+- **Undo and redo staging.** Use the curved arrows in the working tree's Step header
+  to undo or redo whole-file and selected-line staging actions made in the panel.
   Hover or focus an arrow to see the file and scope.
   If the affected index entries or `HEAD` have changed, the panel keeps the current changes and reports the conflict.
   A new staging action after undo clears redo history.
@@ -122,14 +125,14 @@ The DeepSeek Harness interface is shown in Chinese.
 - **Turn banner & shortcut.** File-changing turns end with a compact VCS banner showing that turn's branch (or `@`),
   changed-file count, and `+` / `−` line totals in place of Chat's changed-files card.
   Click the banner to open the graph for the repository changed that turn,
-  or choose among matching repositories in the overview.
+  or choose among matching repositories in the Repositories column.
   Open the Sidebar tab from anywhere with `⌘⇧G` / `Ctrl+Shift+G`, and press it again to slide back to the conversation.
 - **Remote fetch & sync context menu.** While the VCS tab is in the focused window,
   the idle current Git repository checks its remote every three minutes.
-  Opening the overview or tiles checks only a few visible repositories.
+  Opening the Repositories column or tiles checks only a few visible repositories.
   Background fetch never prompts.
-  Every **Sync** control (in the header, each overview Git row, **All repositories**,
-  each tiled column header, and the tiled action bar) opens a context menu on right-click
+  Every **Sync** control (in the History header, each Git repository row, the batch sync in the Repositories header,
+  each tiled column header, and a tiled pointer's card) opens a context menu on right-click
   or `Shift+F10` with **Fetch** (useful too for remotes needing a credential helper or custom SSH config),
   **Pull (fast-forward)**, **Pull (rebase)** (aborting automatically on conflict),
   and **Push** (including publishing a branch with no upstream when a single or default push remote is configured).
@@ -137,16 +140,17 @@ The DeepSeek Harness interface is shown in Chinese.
   clicking it fetches the upstream, then fast-forwards or pushes.
   A diverged branch, a fast-forward that would overwrite local edits, or a branch without an upstream is left untouched
   with a note on what to do next (while right-clicking still offers **Fetch** and **Push**).
-  Every Git repository row in the overview and every column header in the tiled view carry the same button
+  Every Git repository row in the Repositories column and every column header in the tiled view carry the same button
   for its checked-out branch, so you can sync, fetch, pull, or push in place.
-  On **All repositories**, the button shows the total commits to push and pull, and both left-click sync
-  and the right-click batch menu operate across eligible repositories regardless of search or filters.
+  In the Repositories header, the batch sync button shows the total commits to push and pull,
+  and both left-click sync and the right-click batch menu operate across eligible repositories regardless
+  of search or filters.
 - **Branch switching.** The branch name opens the repository's local branches; picking one checks it out.
   Only local branches are listed—no implicit remote-tracking branches;
   remote branches are checked out explicitly from their history badges.
   Git refuses when local changes would be overwritten, so nothing is stashed, discarded, or forced.
 - **Branch actions.** Right-click the current branch, any branch in the list, a branch badge in the history timeline,
-  or click/activate a branch badge in the commit detail header (or press `Shift+F10` on the branch control)
+  or click/activate a branch badge in the commit's Step header (or press `Shift+F10` on the branch control)
   for checkout, rename, delete, merge into the current branch, rebase the current branch onto it, and push.
   The checked-out branch offers rename and push only (with `Push` disabled and explained
   when no upstream is configured).
@@ -154,7 +158,7 @@ The DeepSeek Harness interface is shown in Chinese.
   explicit confirmation; a conflicting merge or rebase is aborted and leaves the branch unchanged.
   Push sends exactly the named branch to its configured upstream and never forces.
 - **Remote branch actions.** Right-click a remote branch badge in history or click/activate it
-  in the commit detail header (such as `origin/topic`) for Checkout Branch, Delete Remote Branch,
+  in the commit's Step header (such as `origin/topic`) for Checkout Branch, Delete Remote Branch,
   Merge into current branch, and Pull into current branch.
   Checkout asks for the local name, creates a branch that tracks the remote, and checks it out;
   when a local branch with that name already exists (and is not checked out in another worktree),
@@ -164,7 +168,7 @@ The DeepSeek Harness interface is shown in Chinese.
   pull fetches the named remote branch first, then merges it.
   Merge and pull are omitted on a detached HEAD.
 - **Tag actions.** Right-click a tag badge in the history timeline or click/activate it
-  in the commit detail header for `Delete Tag…` and `Push Tag…`.
+  in the commit's Step header for `Delete Tag…` and `Push Tag…`.
   Delete removes only the local tag and states that a remote copy stays;
   push sends exactly that tag to a chosen configured remote and never forces,
   so a tag already on the remote with a different object is refused rather than moved.
@@ -178,12 +182,14 @@ The DeepSeek Harness interface is shown in Chinese.
   Actions known from loaded history to be inapplicable on or off the current branch are pruned automatically,
   and Drop is further checked on the Host; Reset chooses Soft, Mixed, or Hard,
   and only Hard discards staged and unstaged changes.
-  Timeline rows summarize more than three refs with `+N`, while the commit detail header keeps every ref clickable.
-- **Stashes.** **Stash Changes…** in the working-tree toolbar stashes every change, untracked files included by default.
+  Timeline rows summarize more than three refs with `+N`, while the commit's Step header keeps every ref clickable.
+- **Stashes.** **Stash Changes…** in the working tree's Step header stashes every change,
+  untracked files included by default.
   Each stash appears in the timeline just above the commit it was made on;
   select it to read its changes against that base.
-  Right-click a stash row (or press `Shift+F10`), its badge in the detail header, or its overview pointer
-  to Apply (optionally restoring the staged state and dropping the stash afterwards), Create Branch from Stash, or Drop.
+  Right-click a stash row (or press `Shift+F10`), its badge in the Step header,
+  or its pointer in the Repositories column to Apply (optionally restoring the staged state
+  and dropping the stash afterwards), Create Branch from Stash, or Drop.
   Before applying, the Host checks that the stash applies cleanly; a conflict,
   unstaged changes it would overwrite, or untracked files already in place leave everything untouched,
   and a conflicting stash can be recovered on a new branch at its base instead.
@@ -199,27 +205,27 @@ The DeepSeek Harness interface is shown in Chinese.
 | Keys | Action |
 | --- | --- |
 | `⌘⇧G` / `Ctrl+Shift+G` | Open the `VCS` tab in the right Sidebar, or collapse the Sidebar when it is showing (rebind in **Settings → Shortcuts**) |
-| `↑` `↓` or `j` `k` | Move through commits, or one stop at a time through tree rows and the hunk headers, lines, and gap rows of open diffs (returns to commit header at row 0); in files, through the lines of open files |
+| `↑` `↓` or `j` `k` | Move through commits, or one stop at a time through tree rows and the hunk headers, lines, and gap rows of open diffs and the lines of open sources (returns to commit header at row 0) |
 | `Shift+↑` `↓` or `J` `K`, `PageUp` `PageDown` | Move almost a page: the view scrolls and the cursor moves as far, keeping its place on screen |
-| `[` / `]` | Jump to the previous / next hunk header across files; in files, to the previous / next change |
+| `[` / `]` | Jump to the previous / next hunk header across files |
 | `s` / `u` | Stage or unstage the file, folder, group, hunk, or line under the cursor in a Git working tree |
 | `v` | Start a line range at the cursor: `j` `k` extend it by a line, `[` `]` to a hunk edge, `J` `K` by a page, `s` / `u` write it, `v` / `Esc` clear it; dragging or `Shift+Click` in the line numbers starts the same range |
 | `Tab`, `↑` `↓`, `Space` | Tab to a diff staging checkbox, use `↑` / `↓` to move between diff checkboxes, and press `Space` to stage or unstage. |
-| `Home` `End` | Jump to the ends of the timeline, change tree, or files |
+| `Home` `End` | Jump to the ends of the timeline or change tree |
 | `←` `→` or `h` `l` | Enter the change tree, expand a row, or step into an open file's diff; `←` / `h` closes an open file first, then returns to the timeline |
-| `Enter`, `Space`, `Esc` | Fold/expand the focused row, expand a whole gap, or activate a ref badge in the detail header; `Esc` returns to the timeline |
+| `Enter`, `Space`, `Esc` | Fold/expand the focused row, expand a whole gap, or activate a ref badge in the Step header; `Esc` returns to the timeline |
 | `↑` `↓`, `Home` `End` | Move inside an open worktree, branch, or actions menu; `Esc` closes it |
 | Right-click / `Shift+F10` | Right-click or activate a branch, remote-branch, tag, or stash badge for its actions; press `Shift+F10` on the branch control for branch actions, on a commit row for commit actions, or on a stash row for stash actions |
 | `Enter`, `Esc` | Confirm or cancel a branch, remote-branch, tag, commit, or stash action dialog |
 | `{` / `}` | Move to the previous / next tree row, skipping the hunk headers and lines of open diffs |
-| `f`, `/` | Switch the detail between changes and files, keeping the file and line under the cursor; in files, focus **Jump to file** (`Esc` clears it, then returns to the tree) |
-| `T`, `/` | Tile the repositories or return to the timeline; search the open overview (both commands can be bound in **Settings → Shortcuts**) |
+| `f`, `/` | Read the file under the cursor as its diff or its source, keeping the line; focus **Jump to file** (`Esc` clears it, then returns to the tree) |
+| `T`, `/` | Tile the repositories or return to the timeline; search the open Repositories column (both commands can be bound in **Settings → Shortcuts**) |
 | `Space`, `o` | In **All repositories**, expand or fold the burst or shared change under the cursor; open the selected row in its repository |
 | `1`–`7`, `n`, `Esc` | While tiled, step to the next pointer of a state (`Shift` steps back), continue with `n`; `Esc` clears the step, then returns to the timeline |
 
 Scrolling with the wheel or trackpad moves the cursor only when it would leave the view;
-turn off **Keep cursor in view** in the detail toolbar to leave it where it is.
-Clicking toolbar buttons or switching back to the window keeps keyboard focus ready on the active timeline
+turn off **Keep cursor in view** in the **Display** menu to leave it where it is.
+Clicking header buttons or switching back to the window keeps keyboard focus ready on the active timeline
 or diff stop without interrupting active inputs or dialogs.
 
 ## Install
