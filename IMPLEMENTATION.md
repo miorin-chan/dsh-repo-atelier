@@ -76,11 +76,23 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   在 `sidebar.panellist`（`id: 'dsh-repo-atelier-workbench'`、`order: 21`，
   紧邻原生「代码评审」`20`）挂载单色 `WorkbenchNavIcon`（不注册 `sidebar.panellist.trailing`）；
   关闭时若 `layout.panelInfo` 正指向该面板则先 `selectPanel(null)` 再卸载两个槽位，不额外干涉会话右侧栏。
-  `WorkbenchPage` 订阅 `main` 插槽的 `useWorkspaces`，
-  按「上次所选 `dsh-repo-atelier.workbench.workspace` → 当前活跃会话所属工作区 → 列表首项」解析活动工作区，
-  经 `<RepoAtelier key={scopeId} scopeId="ws:<id>" headerLeading={<WorkspaceSwitcher … />} />`
-  注入单行面包屑工作区切换器，不传 `presentation`。
+  `WorkbenchPage` 订阅 `main` 插槽的 `useWorkspaces` 与共享工作区选择存储 `createWorkspaceSelectionStore`，
+  按「上次所选 `dsh-repo-atelier.workbench.workspace` → 当前活跃会话所属工作区 → 列表首项」解析活动工作区，经
+  `<RepoAtelier key={scopeId} scopeId="ws:<id>" headerLeading={<WorkspaceSwitcher … />} headerTrailing={<OpenInSessionButton … />} />`
+  注入单行面包屑工作区切换器与会话右侧栏跳转按钮，不传 `presentation`。
   可选的 `['shortcuts', 'layout']` 作用域注册默认空绑定的 `vcs.workbench.toggle` 命令。
+- **右侧栏 ↔ 全局工作台双向互联**：
+  - 右侧栏 `SidebarVcsView` 订阅工作台开关与 `useWorkspaces`（缺失时退回可选的 `ctx.workspaces`），当开关开启、
+    当前会话命中已注册工作区且 `ctx.layout.selectPanel` 可用时，通过 `headerTrailing` 渲染 `OpenInWorkbenchButton`；
+    点击调用 `handoffReadingState(sessionId, 'ws:<workspaceId>', { preserveTiled: true })`、
+    更新共享工作区选择并递增工作台 `focusRequest`，再调用 `ctx.layout.selectPanel(WORKBENCH_PANEL_ID)`。
+  - 全局工作台 `WorkbenchPage` 经 `resolveWorkspaceTargetSession` 结合 `archivedSessionIds` 与 `ctx.sessions.list`
+    解析目标会话（当前活跃会话 → 最近活跃非空白未归档会话 → 最新空白会话 → 工作区新建/复用），在 `ctx.uiWorkspace`
+    （或回到当前会话时的 `ctx.layout.selectPanel(null)`）可用时通过 `headerTrailing` 渲染 `OpenInSessionButton`；
+    点击调用 `handoffReadingState('ws:<workspaceId>', targetSessionId, { preserveTiled: false })`（新建空白会
+    话时在 `ctx.uiWorkspace.openWorkspace(workspaceId, beforeOpen)` 的同步回调中交接），
+    随后通过 `scheduleSidebarVcsOpen` 在会话右侧栏 store 接管就绪后调用 `ctx.sidebarRight.openTab('vcs')`
+    （已驻留会话同步完成，首次打开的冷会话按帧重试并在切走或卸载时取消）。
 - **隐藏宿主改动卡片**：`workspace-changes` 拒绝 `maxFiles: 0`，因此 `cordis.patch.yml` 不改动宿主配置，
   改由样式规则 `[data-turn-tail] [data-changed-files] { display: none !important; }` 仅隐藏文件卡片，
   保留改动记录器与 `present` 交付卡片。

@@ -32,9 +32,13 @@ export const SHORTCUT_DEFAULTS: Readonly<Partial<Record<ShortcutProfile, Shortcu
   'web:windows': { code: 'KeyG', modifiers: ['primary', 'shift'] },
 })
 
-/** One row of DSH's runtime Session list, as this command reads it. */
+/** One row of DSH's runtime Session list, as this plugin reads it. */
 export interface SessionListRow {
   id?: string
+  title?: string
+  displayTitle?: string
+  blank?: boolean
+  updatedAt?: number
   /** The views that keep the Session resident; a resident main view is the open panel. */
   retainedBy?: {
     mainView?: number

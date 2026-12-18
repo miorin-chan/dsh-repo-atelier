@@ -34,8 +34,48 @@ export interface WorkbenchWorkspaceItem {
 /** Minimal snapshot shape produced by DSH's `useWorkspaces` hook. */
 export interface WorkspacesSnapshot {
   readonly items?: readonly WorkbenchWorkspaceItem[]
+  readonly archivedSessionIds?: readonly string[]
   readonly state?: 'idle' | 'loading' | 'error'
   readonly phase?: 'pending' | 'ready'
+}
+
+/** Minimal Session summary read from DSH's client Session list for workbench -> session jumps. */
+export interface WorkbenchSessionSummary {
+  readonly id?: string
+  readonly title?: string
+  readonly displayTitle?: string
+  readonly blank?: boolean
+  readonly updatedAt?: number
+  readonly retainedBy?: {
+    readonly mainView?: number
+  }
+}
+
+/** Destination resolved for jumping from the global workbench into a Session sidebar. */
+export type WorkbenchSessionTarget =
+  | { readonly kind: 'session'; readonly sessionId: string; readonly title: string | null; readonly current: boolean }
+  | { readonly kind: 'workspace'; readonly workspaceId: string }
+
+/** Subscribable store holding the active Workspace selection shared between workbench and handoff jumps. */
+export interface WorkspaceSelectionStore {
+  getSnapshot(): string | null
+  subscribe(listener: () => void): () => void
+  select(workspaceId: string): void
+}
+
+/** Minimal right-Sidebar controller surface used when scheduling a tab reveal after switching Sessions. */
+export interface SidebarOpenSurface {
+  readonly mounted?: {
+    getSnapshot?(): string | undefined
+    subscribe?(listener: () => void): () => void
+  }
+  openTab(kind: string): void
+}
+
+/** Options controlling bounded retries while waiting for a newly selected Session's right Sidebar to mount. */
+export interface ScheduleSidebarOpenOptions {
+  readonly maxAttempts?: number
+  readonly schedule?: (fn: () => void) => () => void
 }
 
 /** Minimal Storage slice for reading/writing client preferences safely. */
@@ -122,6 +162,186 @@ export function saveLastWorkspaceId(workspaceId: string, storage: StorageLike | 
   } catch {
     // Ignore restricted storage.
   }
+}
+
+/**
+ * Create a subscribable store for the workbench's selected Workspace id, backed
+ * by `localStorage`. Sharing one store lets right-sidebar handoffs switch the
+ * workbench cleanly whether `WorkbenchPage` mounts fresh or stays resident.
+ */
+export function createWorkspaceSelectionStore(storage: StorageLike | null = defaultStorage()): WorkspaceSelectionStore {
+  let current = loadLastWorkspaceId(storage)
+  const listeners = new Set<() => void>()
+  return {
+    getSnapshot: () => current,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    select(workspaceId) {
+      if (workspaceId === '') return
+      saveLastWorkspaceId(workspaceId, storage)
+      if (workspaceId === current) return
+      current = workspaceId
+      for (const listener of listeners) listener()
+    },
+  }
+}
+
+/** Readable title for one Session summary, or null when only an opaque id is known. */
+function sessionTitleOf(summary: WorkbenchSessionSummary | undefined): string | null {
+  if (summary === undefined) return null
+  const display = typeof summary.displayTitle === 'string' ? summary.displayTitle.trim() : ''
+  if (display !== '' && display !== summary.id) return display
+  const raw = typeof summary.title === 'string' ? summary.title.trim() : ''
+  return raw !== '' ? raw : null
+}
+
+/**
+ * Pick the Session a global-workbench jump should open for `workspace`:
+ * 1. The currently active Session, when it belongs to this Workspace and is not archived;
+ * 2. Otherwise the most recently updated non-archived Session in this Workspace
+ *    (preferring non-blank Sessions over leftover blanks, breaking ties by Host order);
+ * 3. Otherwise a Workspace-level open so the host connects or creates a blank Session.
+ */
+export function resolveWorkspaceTargetSession(
+  workspace: Pick<WorkbenchWorkspaceItem, 'workspaceId' | 'sessionIds'>,
+  options: {
+    readonly archivedSessionIds?: readonly string[]
+    readonly currentSessionId?: string | null
+    readonly sessionsById?: Readonly<Record<string, WorkbenchSessionSummary | undefined>> | null
+  } = {},
+): WorkbenchSessionTarget {
+  const archived = new Set(options.archivedSessionIds ?? [])
+  const byId = options.sessionsById ?? null
+  const hasCatalog = byId !== null && Object.keys(byId).length > 0
+  const candidates = (workspace.sessionIds ?? []).filter(id => (
+    typeof id === 'string'
+    && id !== ''
+    && !archived.has(id)
+    && (!hasCatalog || Object.prototype.hasOwnProperty.call(byId, id))
+  ))
+
+  const currentId = typeof options.currentSessionId === 'string' && options.currentSessionId !== ''
+    ? options.currentSessionId
+    : null
+  if (currentId !== null && candidates.includes(currentId)) {
+    return {
+      kind: 'session',
+      sessionId: currentId,
+      title: sessionTitleOf(byId?.[currentId]),
+      current: true,
+    }
+  }
+
+  if (candidates.length === 0) {
+    return { kind: 'workspace', workspaceId: workspace.workspaceId }
+  }
+
+  const nonBlank = hasCatalog ? candidates.filter(id => byId[id]?.blank !== true) : candidates
+  const pool = nonBlank.length > 0 ? nonBlank : candidates
+  let best = pool[0]
+  let bestTime = Number.NEGATIVE_INFINITY
+  for (const id of pool) {
+    const updatedAt = byId?.[id]?.updatedAt
+    const score = typeof updatedAt === 'number' && Number.isFinite(updatedAt) ? updatedAt : Number.NEGATIVE_INFINITY
+    if (score > bestTime) {
+      best = id
+      bestTime = score
+    }
+  }
+  return {
+    kind: 'session',
+    sessionId: best,
+    title: sessionTitleOf(byId?.[best]),
+    current: false,
+  }
+}
+
+/** Default per-frame scheduler used while waiting for a newly selected Session's right Sidebar to mount. */
+function defaultFrameSchedule(fn: () => void): () => void {
+  if (typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function') {
+    const id = requestAnimationFrame(fn)
+    return () => { cancelAnimationFrame(id) }
+  }
+  const id = setTimeout(fn, 16)
+  return () => { clearTimeout(id) }
+}
+
+/**
+ * Reveal `tabKind` in the right Sidebar for `targetSessionId` once that Session's
+ * right-Sidebar store is mounted and adopted.
+ *
+ * For an already-retained Session this succeeds synchronously on attempt 0. For a
+ * cold Session opened for the first time, `sidebarRight.mounted` flips before React
+ * commits the Session's right-Sidebar seat, so `openTab` retries for a bounded
+ * number of animation frames and aborts immediately if the user navigates elsewhere.
+ */
+export function scheduleSidebarVcsOpen(
+  sidebar: SidebarOpenSurface,
+  targetSessionId: string,
+  tabKind: string,
+  options: ScheduleSidebarOpenOptions = {},
+): () => void {
+  if (targetSessionId === '' || typeof sidebar.openTab !== 'function') return () => {}
+  const maxAttempts = Math.max(1, options.maxAttempts ?? 30)
+  const schedule = options.schedule ?? defaultFrameSchedule
+
+  const tryOpen = (): 'opened' | 'aborted' | 'retry' => {
+    const mounted = sidebar.mounted?.getSnapshot?.()
+    if (mounted !== undefined && mounted !== targetSessionId) return 'aborted'
+    if (mounted !== targetSessionId) return 'retry'
+    try {
+      sidebar.openTab(tabKind)
+      return 'opened'
+    } catch {
+      return 'retry'
+    }
+  }
+
+  const initial = tryOpen()
+  if (initial === 'opened' || initial === 'aborted') return () => {}
+
+  let cancelled = false
+  let attempts = 1
+  let cancelScheduled: (() => void) | undefined
+  let unsubscribeMounted: (() => void) | undefined
+
+  const cleanup = () => {
+    cancelled = true
+    cancelScheduled?.()
+    cancelScheduled = undefined
+    unsubscribeMounted?.()
+    unsubscribeMounted = undefined
+  }
+
+  const step = () => {
+    if (cancelled) return
+    cancelScheduled = undefined
+    const outcome = tryOpen()
+    if (outcome === 'opened' || outcome === 'aborted' || attempts >= maxAttempts) {
+      cleanup()
+      return
+    }
+    attempts += 1
+    cancelScheduled = schedule(step)
+  }
+
+  if (typeof sidebar.mounted?.subscribe === 'function') {
+    unsubscribeMounted = sidebar.mounted.subscribe(() => {
+      if (cancelled) return
+      const mounted = sidebar.mounted?.getSnapshot?.()
+      if (mounted !== undefined && mounted !== targetSessionId) {
+        cleanup()
+        return
+      }
+      if (mounted === targetSessionId && tryOpen() === 'opened') {
+        cleanup()
+      }
+    })
+  }
+  cancelScheduled = schedule(step)
+  return cleanup
 }
 
 /** Find the Workspace owning `sessionId`, or null when none matches. */

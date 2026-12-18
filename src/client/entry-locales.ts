@@ -33,6 +33,13 @@ const en: LocaleDict = Object.freeze({
   "settings.section": "Workbench",
   "settings.workbenchTitle": "Show VCS workbench in sidebar",
   "settings.workbenchHint": "Add a standalone entry in the left sidebar to switch workspaces and browse changes outside a conversation. Turning this off leaves the right-sidebar tab unchanged.",
+  "workbench.openInWorkbench": "Open in VCS workbench",
+  "workbench.openInWorkbenchTitle": "Open {name} in VCS workbench",
+  "workbench.openInSession": "Open in session sidebar",
+  "workbench.openInSessionTitle": "Open in session sidebar ({name})",
+  "workbench.returnToCurrentSession": "Return to current session sidebar",
+  "workbench.returnToCurrentSessionTitle": "Return to current session sidebar ({name})",
+  "workbench.openInNewSessionTitle": "Open in a new session sidebar",
 })
 
 /** Chinese. */
@@ -61,6 +68,13 @@ const zh: LocaleDict = Object.freeze({
   "settings.section": "版本工作台",
   "settings.workbenchTitle": "在左侧栏显示版本工作台",
   "settings.workbenchHint": "在左侧栏面板列表中添加独立入口，可脱离对话直接切换工作区并浏览改动与历史。关闭不影响会话右侧栏。",
+  "workbench.openInWorkbench": "在全局版本工作台打开",
+  "workbench.openInWorkbenchTitle": "在全局版本工作台打开「{name}」",
+  "workbench.openInSession": "在会话右侧栏打开",
+  "workbench.openInSessionTitle": "在会话右侧栏打开（{name}）",
+  "workbench.returnToCurrentSession": "返回当前会话右侧栏",
+  "workbench.returnToCurrentSessionTitle": "返回当前会话右侧栏（{name}）",
+  "workbench.openInNewSessionTitle": "在新会话右侧栏打开",
 })
 
 /** Japanese. */
@@ -89,6 +103,13 @@ const ja: LocaleDict = Object.freeze({
   "settings.section": "ワークベンチ",
   "settings.workbenchTitle": "左サイドバーに VCS ワークベンチを表示",
   "settings.workbenchHint": "左サイドバーに独立した入口を追加し、会話の外からワークスペースを切り替えて変更と履歴を確認できます。オフにしても右サイドバーのタブは変わりません。",
+  "workbench.openInWorkbench": "VCS ワークベンチで開く",
+  "workbench.openInWorkbenchTitle": "VCS ワークベンチで「{name}」を開く",
+  "workbench.openInSession": "セッションの右サイドバーで開く",
+  "workbench.openInSessionTitle": "セッションの右サイドバーで開く（{name}）",
+  "workbench.returnToCurrentSession": "現在のセッションの右サイドバーに戻る",
+  "workbench.returnToCurrentSessionTitle": "現在のセッションの右サイドバーに戻る（{name}）",
+  "workbench.openInNewSessionTitle": "新しいセッションの右サイドバーで開く",
 })
 
 /** Spanish. */
@@ -117,6 +138,13 @@ const es: LocaleDict = Object.freeze({
   "settings.section": "Espacio de VCS",
   "settings.workbenchTitle": "Mostrar el espacio de VCS en la barra lateral",
   "settings.workbenchHint": "Agrega una entrada independiente en la barra lateral izquierda para cambiar de espacio de trabajo y revisar cambios fuera de una conversación. Desactivarlo no afecta la pestaña de la barra lateral derecha.",
+  "workbench.openInWorkbench": "Abrir en el espacio de VCS",
+  "workbench.openInWorkbenchTitle": "Abrir {name} en el espacio de VCS",
+  "workbench.openInSession": "Abrir en la barra lateral de la sesión",
+  "workbench.openInSessionTitle": "Abrir en la barra lateral de la sesión ({name})",
+  "workbench.returnToCurrentSession": "Volver a la barra lateral de la sesión actual",
+  "workbench.returnToCurrentSessionTitle": "Volver a la barra lateral de la sesión actual ({name})",
+  "workbench.openInNewSessionTitle": "Abrir en la barra lateral de una nueva sesión",
 })
 
 /** French. */
@@ -145,6 +173,13 @@ const fr: LocaleDict = Object.freeze({
   "settings.section": "Espace VCS",
   "settings.workbenchTitle": "Afficher l’espace VCS dans la barre latérale",
   "settings.workbenchHint": "Ajoute une entrée dédiée dans la barre latérale gauche pour changer d’espace de travail et consulter les modifications hors d’une conversation. La désactivation laisse l’onglet de la barre latérale droite intact.",
+  "workbench.openInWorkbench": "Ouvrir dans l’espace VCS",
+  "workbench.openInWorkbenchTitle": "Ouvrir {name} dans l’espace VCS",
+  "workbench.openInSession": "Ouvrir dans la barre latérale de session",
+  "workbench.openInSessionTitle": "Ouvrir dans la barre latérale de session ({name})",
+  "workbench.returnToCurrentSession": "Revenir à la barre latérale de la session actuelle",
+  "workbench.returnToCurrentSessionTitle": "Revenir à la barre latérale de la session actuelle ({name})",
+  "workbench.openInNewSessionTitle": "Ouvrir dans la barre latérale d’une nouvelle session",
 })
 
 /** German. */
@@ -173,6 +208,13 @@ const de: LocaleDict = Object.freeze({
   "settings.section": "Arbeitsbereich",
   "settings.workbenchTitle": "VCS-Arbeitsbereich in der Seitenleiste anzeigen",
   "settings.workbenchHint": "Fügt links einen eigenen Eintrag hinzu, um unabhängig von einer Unterhaltung Arbeitsbereiche zu wechseln und Änderungen zu lesen. Das Ausblenden lässt den Tab in der rechten Seitenleiste unverändert.",
+  "workbench.openInWorkbench": "Im VCS-Arbeitsbereich öffnen",
+  "workbench.openInWorkbenchTitle": "{name} im VCS-Arbeitsbereich öffnen",
+  "workbench.openInSession": "In der rechten Sitzungsleiste öffnen",
+  "workbench.openInSessionTitle": "In der rechten Sitzungsleiste öffnen ({name})",
+  "workbench.returnToCurrentSession": "Zur aktuellen Sitzungsleiste zurückkehren",
+  "workbench.returnToCurrentSessionTitle": "Zur aktuellen Sitzungsleiste zurückkehren ({name})",
+  "workbench.openInNewSessionTitle": "In einer neuen Sitzungsleiste öffnen",
 })
 
 /** Russian. */
@@ -201,6 +243,13 @@ const ru: LocaleDict = Object.freeze({
   "settings.section": "Рабочая область VCS",
   "settings.workbenchTitle": "Показывать рабочую область VCS на боковой панели",
   "settings.workbenchHint": "Добавляет отдельный пункт в левую боковую панель, чтобы переключать рабочие области и просматривать изменения вне диалога. Отключение не затрагивает вкладку справа.",
+  "workbench.openInWorkbench": "Открыть в рабочей области VCS",
+  "workbench.openInWorkbenchTitle": "Открыть {name} в рабочей области VCS",
+  "workbench.openInSession": "Открыть на боковой панели сессии",
+  "workbench.openInSessionTitle": "Открыть на боковой панели сессии ({name})",
+  "workbench.returnToCurrentSession": "Вернуться на боковую панель текущей сессии",
+  "workbench.returnToCurrentSessionTitle": "Вернуться на боковую панель текущей сессии ({name})",
+  "workbench.openInNewSessionTitle": "Открыть на боковой панели новой сессии",
 })
 
 /** Portuguese. */
@@ -229,6 +278,13 @@ const pt: LocaleDict = Object.freeze({
   "settings.section": "Espaço VCS",
   "settings.workbenchTitle": "Mostrar espaço VCS na barra lateral",
   "settings.workbenchHint": "Adiciona uma entrada independente na barra lateral esquerda para alternar espaços de trabalho e ver alterações fora de uma conversa. Desativar mantém a aba da barra lateral direita inalterada.",
+  "workbench.openInWorkbench": "Abrir no espaço VCS",
+  "workbench.openInWorkbenchTitle": "Abrir {name} no espaço VCS",
+  "workbench.openInSession": "Abrir na barra lateral da sessão",
+  "workbench.openInSessionTitle": "Abrir na barra lateral da sessão ({name})",
+  "workbench.returnToCurrentSession": "Voltar à barra lateral da sessão atual",
+  "workbench.returnToCurrentSessionTitle": "Voltar à barra lateral da sessão atual ({name})",
+  "workbench.openInNewSessionTitle": "Abrir na barra lateral de uma nova sessão",
 })
 
 /** Entry-point copy keyed by locale id. */

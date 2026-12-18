@@ -27,6 +27,22 @@ DSH 集成见本仓库的 `DESIGN.md` 与 `IMPLEMENTATION.md`，变更记录见 
 
 ## 当前状态
 
+- 2026-12-17：完成右侧栏与全局「版本工作台」双向互联：
+  `@miorin/repo-atelier` 新增可选 `headerTrailing?: ReactNode` 顶栏槽位与宿主无关的阅读态交接工具（`handoff.ts`），
+  按 `(scopeKey, repository)` 交接仓库、工作树集合、选中节点、历史范围、改动/文件子视图、
+  文件浏览状态、展开/折叠与阅读行锚点及全部仓库/活动筛选，同时让两个表面保留各自的栏宽、
+  单双栏、折行与全景栏布局；上升到工作台时保留平铺，下降到窄右侧栏时退出平铺。
+  `@miorin/dsh-repo-atelier` 在右侧栏顶栏尾端提供「在版本工作台打开」（全局工作台关闭或未归属工作区时自动隐藏），
+  在全局工作台顶栏尾端提供一键「打开/回到会话侧栏」按钮（按当前活跃会话 → 工作区最近非空
+  白/非归档会话 → `uiWorkspace.openWorkspace` 新建会话的优先级解析目标），
+  并经 `scheduleSidebarVcsOpen` 自动展开或激活右侧栏 VCS 页签（含冷会话跨帧等待与令牌取消防竞态），
+  全部 8 种语言词条同步补齐。
+  自动化检查通过（`packages/repo-atelier` 594/594，`plugins/dsh-repo-atelier` 37/37，打包预检与工作区护栏全绿）。
+  一次性 DSH Web + Chromium（`alpha` / `beta` 双夹具工作区，1440×900 明暗双主题）实机验证：
+  右侧栏上升至全局工作台保持选中提交与文件视图、平铺态下降回暖会话自动退出平铺并展开右侧栏、
+  跨工作区下降到既有会话与零会话工作区经新建会话自动展开右侧栏且保持目标提交、
+  关闭插件详情页开关后右侧栏上升按钮立即隐藏并可恢复，全程控制台错误与未捕获异常均为 0。
+
 - 2026-12-17：完成全局「版本工作台」：
   Host 新增 `ws:<workspaceId>` 作用域经可选 `workspaceRegistry` 解析（保存 `.dsh/vcs-panel.json` 时省略 `sessionId`、
   保留 `workspace-write` 边界），Client 在 `main` 与 `sidebar.panellist`（`order: 21`，

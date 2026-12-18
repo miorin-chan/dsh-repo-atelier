@@ -31,11 +31,15 @@ The DeepSeek Harness interface is shown in Chinese.
   The Turn banner and the shortcut open the same tab.
   A header toggle shows the timeline beside the changes, or one column at a time
   so a wide Sidebar gives the diff its full width.
-- **Global VCS workbench.** A quiet **VCS workbench** entry in the left sidebar panel list (no badge,
-  toggleable in the plugin detail page) opens the same panel full-width outside a conversation.
+- **Global VCS workbench & bidirectional handoff.** A quiet **VCS workbench** entry
+  in the left sidebar panel list (no badge, toggleable in the plugin detail page)
+  opens the same panel full-width outside a conversation.
   A workspace breadcrumb at the leading edge of the top bar switches between registered workspaces
   (with quick filtering and a shortcut to the current session's workspace),
   preserving each workspace's own reading state and `.dsh/vcs-panel.json` discovery rules.
+  Matching trailing top-bar buttons jump directly between the right-sidebar tab and the global workbench,
+  handing off the active repository, selected node, file view, and reading position
+  while keeping each surface's layout preferences.
 - **Timeline & lane graph.** Browse working changes and topological commit history together,
   with branches, bookmarks, and tags.
   The timeline shows one repository at a time, named on the leftmost header button.

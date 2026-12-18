@@ -10,7 +10,7 @@
  * remote-branch, tag, or commit actions.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ComponentType, ReactNode } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 // Side-effect type import: the browser half declares the `connection/reset`
@@ -27,6 +27,7 @@ import {
   DICTIONARIES,
   fallbackTabTitleSnapshot,
   formatTabTitle,
+  handoffReadingState,
   provideAtelierPrimitives,
   provideAtelierTokenPrefix,
   RepoAtelier,
@@ -50,9 +51,28 @@ import type { TrackedTurn } from './turn.js'
 import { GitBranchIcon, TurnTailChanges } from './TurnTail.jsx'
 import { scriptRuns } from './script-runs.js'
 import {
-  createWorkbenchPreference, PACKAGE_NAME, WORKBENCH_PANEL_ID, WORKBENCH_PANEL_ORDER,
+  createWorkbenchPreference,
+  createWorkspaceSelectionStore,
+  PACKAGE_NAME,
+  resolveSessionWorkspaceId,
+  scheduleSidebarVcsOpen,
+  WORKBENCH_PANEL_ID,
+  WORKBENCH_PANEL_ORDER,
+  workspaceDisplayName,
+  workspaceScopeId,
 } from './workbench.js'
-import { WorkbenchDetailSettings, WorkbenchNavIcon, WorkbenchPage } from './WorkbenchView.jsx'
+import type {
+  SidebarOpenSurface,
+  WorkbenchSessionTarget,
+  WorkbenchWorkspaceItem,
+  WorkspacesSnapshot,
+} from './workbench.js'
+import {
+  OpenInWorkbenchButton,
+  WorkbenchDetailSettings,
+  WorkbenchNavIcon,
+  WorkbenchPage,
+} from './WorkbenchView.jsx'
 import type { HostSwitchProps, UseWorkspacesHook } from './WorkbenchView.jsx'
 import pluginStyles from './styles.css'
 
@@ -157,6 +177,30 @@ interface ClientLayoutService {
   selectPanel?(panelId: string | null): void
 }
 
+/** Optional browser Workspace navigation service (`ctx.uiWorkspace`). */
+interface ClientUiWorkspaceService {
+  openSession?(sessionId: string): void
+  openWorkspace?(workspaceId: string, beforeOpen?: (sessionId: string) => void): Promise<void>
+}
+
+/** Optional browser Workspace controller snapshot face (`ctx.workspaces`). */
+interface ClientWorkspacesService {
+  readonly list?: {
+    getSnapshot?(): WorkspacesSnapshot | undefined
+    subscribe?(listener: () => void): () => void
+  }
+}
+
+/** Stable empty defaults for optional host snapshot subscriptions. */
+const EMPTY_WORKSPACE_ITEMS: readonly WorkbenchWorkspaceItem[] = Object.freeze([])
+const EMPTY_WORKSPACES_SNAPSHOT: WorkspacesSnapshot = Object.freeze({
+  items: EMPTY_WORKSPACE_ITEMS,
+  archivedSessionIds: [],
+  state: 'idle',
+  phase: 'ready',
+})
+const NOOP_SUBSCRIBE = () => () => {}
+
 /** Props handed to the `main` keyed slot occupant. */
 interface MainWorkbenchSlotProps {
   t?: Translate
@@ -186,6 +230,7 @@ function readOptionalService<T>(ctx: Context, name: string): T | undefined {
 interface ClientSessionList {
   readonly list?: {
     getSnapshot?(): SessionListSnapshot | undefined
+    subscribe?(listener: () => void): () => void
   }
 }
 
@@ -194,6 +239,7 @@ interface SidebarVcsViewProps {
   sessionId: string
   t: Translate
   useTabInfo: UseSidebarRightTabInfo
+  useWorkspaces?: UseWorkspacesHook
 }
 
 /** Props of the right-Sidebar tab title: optional Session identity, translator, and tab info hook. */
@@ -420,6 +466,110 @@ export function apply(ctx: Context): void {
   const tabTitles = createTabTitleStore()
   ctx.effect(() => () => { tabTitles.dispose() }, 'dsh-repo-atelier: tab titles')
 
+  const workbenchPreference = createWorkbenchPreference()
+  const workspaceSelection = createWorkspaceSelectionStore()
+  let workbenchFocusRevision = 0
+  const workbenchFocusListeners = new Set<() => void>()
+  const bumpWorkbenchFocus = () => {
+    workbenchFocusRevision += 1
+    for (const listener of workbenchFocusListeners) listener()
+  }
+  const subscribeWorkbenchFocus = (listener: () => void) => {
+    workbenchFocusListeners.add(listener)
+    return () => { workbenchFocusListeners.delete(listener) }
+  }
+  const getWorkbenchFocus = () => workbenchFocusRevision
+
+  let handoffToken = 0
+  let cancelPendingSidebarOpen = () => {}
+  const clearPendingSidebarOpen = () => {
+    handoffToken += 1
+    cancelPendingSidebarOpen()
+    cancelPendingSidebarOpen = () => {}
+  }
+  ctx.effect(() => clearPendingSidebarOpen, 'dsh-repo-atelier: pending sidebar handoff')
+
+  const subscribeHostSessions = (listener: () => void) => (
+    readOptionalService<ClientSessionList>(ctx, 'sessions')?.list?.subscribe?.(listener) ?? NOOP_SUBSCRIBE()
+  )
+  const getHostSessionsById = () => readOptionalService<ClientSessionList>(ctx, 'sessions')?.list?.getSnapshot?.()?.byId ?? null
+  const subscribeHostWorkspaces = (listener: () => void) => (
+    readOptionalService<ClientWorkspacesService>(ctx, 'workspaces')?.list?.subscribe?.(listener) ?? NOOP_SUBSCRIBE()
+  )
+  const getHostWorkspacesSnapshot = () => (
+    readOptionalService<ClientWorkspacesService>(ctx, 'workspaces')?.list?.getSnapshot?.() ?? EMPTY_WORKSPACES_SNAPSHOT
+  )
+  const useFallbackWorkspaces: UseWorkspacesHook = selector => selector(
+    useSyncExternalStore(subscribeHostWorkspaces, getHostWorkspacesSnapshot),
+  )
+
+  const openWorkbenchFromSession = (sessionId: string, workspaceId: string) => {
+    const layout = readOptionalService<ClientLayoutService>(ctx, 'layout')
+    if (!workbenchPreference.getSnapshot() || typeof layout?.selectPanel !== 'function') return
+    clearPendingSidebarOpen()
+    handoffReadingState(sessionId, workspaceScopeId(workspaceId), { preserveTiled: true })
+    workspaceSelection.select(workspaceId)
+    bumpWorkbenchFocus()
+    try {
+      layout.selectPanel(WORKBENCH_PANEL_ID)
+    } catch {
+      // Main panel may be tearing down concurrently.
+    }
+  }
+
+  const canOpenSessionTarget = (target: WorkbenchSessionTarget): boolean => {
+    const uiWorkspace = readOptionalService<ClientUiWorkspaceService>(ctx, 'uiWorkspace')
+    const layout = readOptionalService<ClientLayoutService>(ctx, 'layout')
+    if (target.kind === 'workspace') return typeof uiWorkspace?.openWorkspace === 'function'
+    return typeof uiWorkspace?.openSession === 'function'
+      || (target.current && typeof layout?.selectPanel === 'function')
+  }
+
+  const openSessionFromWorkbench = (workspace: WorkbenchWorkspaceItem, target: WorkbenchSessionTarget) => {
+    const uiWorkspace = readOptionalService<ClientUiWorkspaceService>(ctx, 'uiWorkspace')
+    const layout = readOptionalService<ClientLayoutService>(ctx, 'layout')
+    const fromScopeId = workspaceScopeId(workspace.workspaceId)
+    const sidebarSurface = ctx.sidebarRight as unknown as SidebarOpenSurface
+    clearPendingSidebarOpen()
+
+    if (target.kind === 'session') {
+      handoffReadingState(fromScopeId, target.sessionId, { preserveTiled: false })
+      if (typeof uiWorkspace?.openSession === 'function') {
+        try {
+          uiWorkspace.openSession(target.sessionId)
+        } catch (error) {
+          console.warn('dsh-repo-atelier: could not open target session', error)
+          return
+        }
+      } else if (target.current && typeof layout?.selectPanel === 'function') {
+        try {
+          layout.selectPanel(null)
+        } catch {
+          return
+        }
+      } else {
+        return
+      }
+      cancelPendingSidebarOpen = scheduleSidebarVcsOpen(sidebarSurface, target.sessionId, TAB_KIND)
+      return
+    }
+
+    if (typeof uiWorkspace?.openWorkspace !== 'function') return
+    const token = handoffToken
+    let openedSessionId: string | null = null
+    void uiWorkspace.openWorkspace(target.workspaceId, sessionId => {
+      if (handoffToken !== token) return
+      openedSessionId = sessionId
+      handoffReadingState(fromScopeId, sessionId, { preserveTiled: false })
+    }).then(() => {
+      if (handoffToken === token && openedSessionId !== null) {
+        cancelPendingSidebarOpen = scheduleSidebarVcsOpen(sidebarSurface, openedSessionId, TAB_KIND)
+      }
+    }).catch(error => {
+      console.warn('dsh-repo-atelier: could not open workspace session', error)
+    })
+  }
+
   /**
    * Track the active UI locale so dates and counts follow the language switch.
    * The translate function reads the locale at call time; subscribing makes the
@@ -479,6 +629,17 @@ export function apply(ctx: Context): void {
       tabTitles.set(props.sessionId, snapshot)
     }, [props.sessionId])
 
+    const workbenchEnabled = useSyncExternalStore(workbenchPreference.subscribe, workbenchPreference.getSnapshot)
+    const readWorkspaces = props.useWorkspaces ?? useFallbackWorkspaces
+    const workspaceItems = readWorkspaces(snapshot => snapshot?.items ?? EMPTY_WORKSPACE_ITEMS)
+    const sessionWorkspace = useMemo(() => {
+      if (!workbenchEnabled) return null
+      const workspaceId = resolveSessionWorkspaceId(workspaceItems, props.sessionId)
+      return workspaceId === null ? null : workspaceItems.find(item => item.workspaceId === workspaceId) ?? null
+    }, [props.sessionId, workbenchEnabled, workspaceItems])
+    const canOpenWorkbench = sessionWorkspace !== null
+      && typeof readOptionalService<ClientLayoutService>(ctx, 'layout')?.selectPanel === 'function'
+
     return (
       <ViewErrorBoundary key={props.sessionId} t={t}>
         <RepoAtelier
@@ -489,6 +650,13 @@ export function apply(ctx: Context): void {
           focusRequest={focusRequest}
           presentation={presentation}
           turnGraph={turnGraph}
+          headerTrailing={canOpenWorkbench ? (
+            <OpenInWorkbenchButton
+              workspaceName={workspaceDisplayName(sessionWorkspace)}
+              onClick={() => { openWorkbenchFromSession(props.sessionId, sessionWorkspace.workspaceId) }}
+              t={props.t ?? t}
+            />
+          ) : undefined}
           onTitleChange={onTitleChange}
         />
       </ViewErrorBoundary>
@@ -620,8 +788,6 @@ export function apply(ctx: Context): void {
     }, TurnTailEntry)
   }), 'dsh-repo-atelier: turn tail')
 
-  const workbenchPreference = createWorkbenchPreference()
-
   /** Plugin detail settings panel (`plugins.bundle.config`) toggling the left-sidebar workbench entry. */
   function BundleConfigView(props: BundleConfigSlotProps) {
     return (
@@ -637,15 +803,22 @@ export function apply(ctx: Context): void {
   /** Full-width global VCS workbench (`main` slot), independent of per-Session right-sidebar tabs. */
   function MainWorkbenchView(props: MainWorkbenchSlotProps) {
     const locale = useActiveLocale()
+    const focusRequest = useSyncExternalStore(subscribeWorkbenchFocus, getWorkbenchFocus)
     return (
       <WorkbenchPage
         t={props.t ?? t}
         locale={locale}
         useWorkspaces={props.useWorkspaces}
+        workspaceSelection={workspaceSelection}
+        focusRequest={focusRequest}
         getCurrentSessionId={() => {
           const sessions = readOptionalService<ClientSessionList>(ctx, 'sessions')
           return mainSessionId(sessions?.list?.getSnapshot?.())
         }}
+        getSessionsById={getHostSessionsById}
+        subscribeSessions={subscribeHostSessions}
+        canOpenSessionTarget={canOpenSessionTarget}
+        onOpenInSession={openSessionFromWorkbench}
       />
     )
   }

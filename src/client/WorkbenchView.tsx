@@ -18,12 +18,20 @@ import {
   PACKAGE_NAME,
   resolveActiveWorkspace,
   resolveSessionWorkspaceId,
+  resolveWorkspaceTargetSession,
   saveLastWorkspaceId,
   shortenWorkspacePath,
   workspaceDisplayName,
   workspaceScopeId,
 } from './workbench.js'
-import type { WorkbenchPreference, WorkbenchWorkspaceItem, WorkspacesSnapshot } from './workbench.js'
+import type {
+  WorkbenchPreference,
+  WorkbenchSessionSummary,
+  WorkbenchSessionTarget,
+  WorkbenchWorkspaceItem,
+  WorkspaceSelectionStore,
+  WorkspacesSnapshot,
+} from './workbench.js'
 
 /** Width budget used when clamping the floating Workspace menu inside the viewport. */
 const MENU_WIDTH = 280
@@ -77,6 +85,100 @@ function CheckGlyph() {
     <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
       <path d="M2.5 6.25 4.9 8.65 9.5 3.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  )
+}
+
+/** Popout glyph for ascending from the right Sidebar tab into the full-width global workbench. */
+function OpenInWorkbenchGlyph() {
+  return (
+    <svg className="vcs-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M7 3H4.5A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13h7a1.5 1.5 0 0 0 1.5-1.5V9"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M9.5 3H13v3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M13 3 7.5 8.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** Right-sidebar dock glyph for returning from the global workbench to a Session's right Sidebar tab. */
+function OpenInSessionGlyph() {
+  return (
+    <svg className="vcs-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect
+        x="2.25"
+        y="2.75"
+        width="11.5"
+        height="10.5"
+        rx="1.75"
+        stroke="currentColor"
+        strokeWidth="1.4"
+      />
+      <path d="M10 2.75v10.5" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M4.75 8h3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <path d="M6.5 6.35 8.15 8 6.5 9.65" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export interface OpenInWorkbenchButtonProps {
+  workspaceName: string
+  onClick: () => void
+  t: Translate
+}
+
+/** Top-bar trailing icon button inside the right Sidebar tab that hands off into the global workbench. */
+export function OpenInWorkbenchButton({ workspaceName, onClick, t }: OpenInWorkbenchButtonProps) {
+  const label = t('workbench.openInWorkbench')
+  return (
+    <button
+      type="button"
+      className="vcs-icon-button vcs-workbench-jump"
+      aria-label={label}
+      title={t('workbench.openInWorkbenchTitle', { name: workspaceName })}
+      onMouseDown={event => { event.stopPropagation() }}
+      onClick={event => {
+        event.stopPropagation()
+        onClick()
+      }}
+    >
+      <OpenInWorkbenchGlyph />
+    </button>
+  )
+}
+
+export interface OpenInSessionButtonProps {
+  target: WorkbenchSessionTarget
+  onClick: () => void
+  t: Translate
+}
+
+/** Top-bar trailing icon button inside the global workbench that jumps back to a Workspace Session's right Sidebar. */
+export function OpenInSessionButton({ target, onClick, t }: OpenInSessionButtonProps) {
+  const label = t('workbench.openInSession')
+  const title = target.kind === 'workspace'
+    ? t('workbench.openInNewSessionTitle')
+    : target.current
+      ? (target.title === null ? t('workbench.returnToCurrentSession') : t('workbench.returnToCurrentSessionTitle', { name: target.title }))
+      : (target.title === null ? label : t('workbench.openInSessionTitle', { name: target.title }))
+  return (
+    <button
+      type="button"
+      className="vcs-icon-button vcs-session-jump"
+      aria-label={label}
+      title={title}
+      onMouseDown={event => { event.stopPropagation() }}
+      onClick={event => {
+        event.stopPropagation()
+        onClick()
+      }}
+    >
+      <OpenInSessionGlyph />
+    </button>
   )
 }
 
@@ -345,22 +447,54 @@ export interface WorkbenchPageProps {
   t: Translate
   locale: string
   useWorkspaces?: UseWorkspacesHook
+  workspaceSelection?: WorkspaceSelectionStore
+  focusRequest?: number
   getCurrentSessionId: () => string | null
+  getSessionsById?: () => Readonly<Record<string, WorkbenchSessionSummary | undefined>> | null
+  subscribeSessions?: (listener: () => void) => () => void
+  canOpenSessionTarget?: (target: WorkbenchSessionTarget) => boolean
+  onOpenInSession?: (workspace: WorkbenchWorkspaceItem, target: WorkbenchSessionTarget) => void
 }
 
-const EMPTY_WORKSPACES: WorkspacesSnapshot = Object.freeze({ items: [], state: 'idle', phase: 'ready' })
+const EMPTY_WORKSPACES: WorkspacesSnapshot = Object.freeze({ items: [], archivedSessionIds: [], state: 'idle', phase: 'ready' })
 const FALLBACK_USE_WORKSPACES: UseWorkspacesHook = selector => selector(EMPTY_WORKSPACES)
+const NOOP_SUBSCRIBE = () => () => {}
+const RETURN_NULL = () => null
 
 /**
  * Full-width global VCS workbench mounted in DSH's `main` keyed slot.
  * Renders the standard `<RepoAtelier>` for one selected Workspace at a time,
- * injecting the single-select Workspace breadcrumb at the top bar's leading edge.
+ * injecting the single-select Workspace breadcrumb at the top bar's leading edge
+ * and an optional jump-to-session-sidebar control at the trailing edge.
  */
-export function WorkbenchPage({ t, locale, useWorkspaces, getCurrentSessionId }: WorkbenchPageProps): ReactNode {
+export function WorkbenchPage({
+  t,
+  locale,
+  useWorkspaces,
+  workspaceSelection,
+  focusRequest = 0,
+  getCurrentSessionId,
+  getSessionsById,
+  subscribeSessions,
+  canOpenSessionTarget,
+  onOpenInSession,
+}: WorkbenchPageProps): ReactNode {
   const readWorkspaces = useWorkspaces ?? FALLBACK_USE_WORKSPACES
   const snapshot = readWorkspaces(state => state)
   const items = snapshot?.items ?? []
-  const [preferredId, setPreferredId] = useState<string | null>(() => loadLastWorkspaceId())
+  const archivedSessionIds = snapshot?.archivedSessionIds ?? []
+  const [localPreferredId, setLocalPreferredId] = useState<string | null>(() => (
+    workspaceSelection === undefined ? loadLastWorkspaceId() : null
+  ))
+  const sharedPreferredId = useSyncExternalStore(
+    workspaceSelection?.subscribe ?? NOOP_SUBSCRIBE,
+    workspaceSelection?.getSnapshot ?? RETURN_NULL,
+  )
+  const preferredId = workspaceSelection === undefined ? localPreferredId : sharedPreferredId
+  const sessionsById = useSyncExternalStore(
+    subscribeSessions ?? NOOP_SUBSCRIBE,
+    getSessionsById ?? RETURN_NULL,
+  )
   const currentSessionId = getCurrentSessionId()
 
   const active = useMemo(
@@ -371,11 +505,20 @@ export function WorkbenchPage({ t, locale, useWorkspaces, getCurrentSessionId }:
     const id = resolveSessionWorkspaceId(items, currentSessionId)
     return id === null ? null : items.find(item => item.workspaceId === id) ?? null
   }, [currentSessionId, items])
+  const sessionTarget = useMemo(() => (
+    active === null
+      ? null
+      : resolveWorkspaceTargetSession(active, { archivedSessionIds, currentSessionId, sessionsById })
+  ), [active, archivedSessionIds, currentSessionId, sessionsById])
 
   const handleSelect = useCallback((workspaceId: string) => {
-    setPreferredId(workspaceId)
+    if (workspaceSelection !== undefined) {
+      workspaceSelection.select(workspaceId)
+      return
+    }
+    setLocalPreferredId(workspaceId)
     saveLastWorkspaceId(workspaceId)
-  }, [])
+  }, [workspaceSelection])
 
   if (!useWorkspaces) {
     return (
@@ -410,6 +553,10 @@ export function WorkbenchPage({ t, locale, useWorkspaces, getCurrentSessionId }:
   }
 
   const scopeId = workspaceScopeId(active.workspaceId)
+  const showSessionJump = onOpenInSession !== undefined
+    && sessionTarget !== null
+    && (canOpenSessionTarget === undefined || canOpenSessionTarget(sessionTarget))
+
   return (
     <div className="vcs-workbench-shell" data-vcs-workbench="">
       <ViewErrorBoundary key={scopeId} t={t}>
@@ -419,6 +566,7 @@ export function WorkbenchPage({ t, locale, useWorkspaces, getCurrentSessionId }:
           t={t}
           locale={locale}
           visible={true}
+          focusRequest={focusRequest}
           headerLeading={
             <WorkspaceSwitcher
               items={items}
@@ -428,6 +576,13 @@ export function WorkbenchPage({ t, locale, useWorkspaces, getCurrentSessionId }:
               t={t}
             />
           }
+          headerTrailing={showSessionJump ? (
+            <OpenInSessionButton
+              target={sessionTarget}
+              onClick={() => { onOpenInSession(active, sessionTarget) }}
+              t={t}
+            />
+          ) : undefined}
         />
       </ViewErrorBoundary>
     </div>

@@ -934,3 +934,228 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     globalThis.document = previousDocument
   }
 })
+
+test('bidirectional interconnection hands off reading context between right sidebar and global workbench', async () => {
+  const { plugin } = loadBundle()
+  const activeSlots = new Map()
+  const selectedPanels = []
+  const openedSessions = []
+  const openedWorkspaces = []
+  const openedTabs = []
+  let activePanelId = null
+  let mountedSession = 's2'
+  let coldAdoptRemaining = 0
+
+  const localMap = new Map()
+  const sessionMap = new Map()
+  const previousLocalStorage = globalThis.localStorage
+  const previousSessionStorage = globalThis.sessionStorage
+  const previousDocument = globalThis.document
+  globalThis.localStorage = {
+    getItem: key => localMap.get(key) ?? null,
+    setItem: (key, value) => { localMap.set(key, value) },
+  }
+  globalThis.sessionStorage = {
+    getItem: key => sessionMap.get(key) ?? null,
+    setItem: (key, value) => { sessionMap.set(key, value) },
+  }
+  globalThis.document = {
+    head: { appendChild() {} },
+    createElement() { return { dataset: {}, textContent: '', remove() {} } },
+  }
+
+  const layout = {
+    panelInfo: { getSnapshot: () => ({ activePanelId }) },
+    selectPanel(panelId) {
+      selectedPanels.push(panelId)
+      activePanelId = panelId
+      if (panelId !== null) mountedSession = undefined
+    },
+  }
+  const sessions = {
+    list: {
+      getSnapshot: () => ({
+        byId: {
+          s1: { id: 's1', displayTitle: 'Alpha Chat', blank: false, updatedAt: 400 },
+          s2: { id: 's2', displayTitle: 'Beta Chat', blank: false, updatedAt: 200, retainedBy: { mainView: 1 } },
+        },
+      }),
+    },
+  }
+  const uiWorkspace = {
+    openSession(sessionId) {
+      openedSessions.push(sessionId)
+      activePanelId = null
+      mountedSession = sessionId
+    },
+    async openWorkspace(workspaceId, beforeOpen) {
+      openedWorkspaces.push(workspaceId)
+      const created = `blank-${workspaceId}`
+      beforeOpen?.(created)
+      activePanelId = null
+      mountedSession = created
+    },
+  }
+  const workspaces = [
+    { workspaceId: 'ws-1', title: 'Alpha', path: '/Users/dev/alpha', sessionIds: ['s1'] },
+    { workspaceId: 'ws-2', title: 'Beta', path: '/Users/dev/beta', sessionIds: ['s2'] },
+    { workspaceId: 'ws-3', title: 'Gamma', path: '/Users/dev/gamma', sessionIds: [] },
+  ]
+  const useWorkspaces = selector => selector({ items: workspaces, archivedSessionIds: [], state: 'idle', phase: 'ready' })
+
+  try {
+    plugin.apply({
+      get(name) {
+        if (name === 'layout') return layout
+        if (name === 'sessions') return sessions
+        if (name === 'uiWorkspace') return uiWorkspace
+        return undefined
+      },
+      inject: () => () => undefined,
+      effect: fn => fn(),
+      locale: localeStub('zh'),
+      uiConversation: { events: { register: () => () => undefined } },
+      sidebarRight: {
+        mounted: { getSnapshot: () => mountedSession },
+        isExpanded: () => false,
+        active: () => undefined,
+        openTab(kind) {
+          if (coldAdoptRemaining > 0) {
+            coldAdoptRemaining -= 1
+            throw new Error('sidebarRight: no session surface is mounted')
+          }
+          openedTabs.push({ session: mountedSession, kind })
+        },
+      },
+      sidebarRightTabs: { register: () => () => undefined },
+      slots: {
+        inject(_name, callback) { return callback() },
+        register(options, component) {
+          activeSlots.set(options.name, { options, component })
+          return () => { activeSlots.delete(options.name) }
+        },
+      },
+    })
+
+    // Seed sidebar reading state on s2 (tiled, custom repo + commit + files view) and workbench layout on ws:ws-2.
+    sessionMap.set('vcs:s2', JSON.stringify({
+      repo: '/Users/dev/beta/app',
+      node: 'abcdef1234567',
+      nodeChosen: true,
+      detailView: 'files',
+      tiled: true,
+      twoColumns: false,
+      overview: false,
+    }))
+    sessionMap.set('vcs:ws:ws-2', JSON.stringify({
+      repo: '/Users/dev/beta/old',
+      twoColumns: true,
+      overview: true,
+      sidebarWidth: 420,
+    }))
+
+    // 1. Right sidebar renders headerTrailing jump button for a session belonging to a registered workspace.
+    const sidebarSlot = activeSlots.get('sidebar.right.pane.tab')
+    const sidebarTree = sidebarSlot.component({
+      sessionId: 's2',
+      t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
+      useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
+      useWorkspaces,
+    })
+    const sidebarJump = sidebarTree.props.children.props.headerTrailing
+    assert.ok(sidebarJump, 'right sidebar exposes OpenInWorkbenchButton when workspace matches')
+    const sidebarJumpBtn = sidebarJump.type(sidebarJump.props)
+    assert.equal(sidebarJumpBtn.props['aria-label'], 'vcs:workbench.openInWorkbench')
+    assert.equal(sidebarJumpBtn.props.title, 'vcs:workbench.openInWorkbenchTitle:Beta')
+
+    // Ungrouped session hides the workbench jump button cleanly.
+    const ungroupedTree = sidebarSlot.component({
+      sessionId: 's-orphan',
+      useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
+      useWorkspaces,
+    })
+    assert.equal(ungroupedTree.props.children.props.headerTrailing, undefined)
+
+    // Clicking the sidebar jump button hands off reading content (preserving tiled + workbench geometry) and opens workbench.
+    sidebarJumpBtn.props.onClick({ stopPropagation() {} })
+    assert.equal(activePanelId, 'dsh-repo-atelier-workbench')
+    assert.equal(localMap.get('dsh-repo-atelier.workbench.workspace'), 'ws-2')
+    const handedToWorkbench = JSON.parse(sessionMap.get('vcs:ws:ws-2'))
+    assert.equal(handedToWorkbench.repo, '/Users/dev/beta/app')
+    assert.equal(handedToWorkbench.node, 'abcdef1234567')
+    assert.equal(handedToWorkbench.detailView, 'files')
+    assert.equal(handedToWorkbench.tiled, true, 'ascending to workbench preserves tiled view')
+    assert.equal(handedToWorkbench.overviewBeforeTile, true, 'workbench overview preference remembered')
+    assert.equal(handedToWorkbench.sidebarWidth, 420, 'workbench layout geometry preserved')
+
+    // 2. Global workbench renders headerTrailing button targeting the workspace's active/recent session.
+    const mainSlot = activeSlots.get('main')
+    const workbenchTree = mainSlot.component({
+      t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
+      useWorkspaces,
+    })
+    const workbenchPage = workbenchTree.type(workbenchTree.props)
+    const workbenchPanel = workbenchPage.props.children.props.children
+    assert.equal(workbenchPanel.props.scopeId, 'ws:ws-2')
+    assert.equal(workbenchPanel.props.focusRequest, 1, 'ascending bumps workbench focusRequest')
+    const sessionJump = workbenchPanel.props.headerTrailing
+    assert.ok(sessionJump, 'global workbench exposes OpenInSessionButton')
+    const sessionJumpBtn = sessionJump.type(sessionJump.props)
+    assert.equal(sessionJumpBtn.props['aria-label'], 'vcs:workbench.openInSession')
+    assert.equal(sessionJumpBtn.props.title, 'vcs:workbench.returnToCurrentSessionTitle:Beta Chat')
+
+    // Clicking the workbench jump button descends to s2, exits tiled mode, keeps sidebar geometry, and opens VCS tab.
+    sessionMap.set('vcs:ws:ws-2', JSON.stringify({
+      repo: '/Users/dev/beta/next',
+      node: '1122334455667',
+      nodeChosen: true,
+      detailView: 'changes',
+      tiled: true,
+      overview: false,
+      twoColumns: true,
+    }))
+    sessionJumpBtn.props.onClick({ stopPropagation() {} })
+    assert.deepEqual(openedSessions, ['s2'])
+    assert.deepEqual(openedTabs, [{ session: 's2', kind: 'vcs' }])
+    const handedToSidebar = JSON.parse(sessionMap.get('vcs:s2'))
+    assert.equal(handedToSidebar.repo, '/Users/dev/beta/next')
+    assert.equal(handedToSidebar.node, '1122334455667')
+    assert.equal(handedToSidebar.tiled, false, 'descending to right sidebar exits tiled mode')
+    assert.equal(handedToSidebar.twoColumns, false, 'sidebar layout geometry preserved')
+
+    // 3. Jumping from an empty workspace opens/creates a blank session via openWorkspace and hands off before mount.
+    localMap.set('dsh-repo-atelier.workbench.workspace', 'ws-3')
+    sessionMap.set('vcs:ws:ws-3', JSON.stringify({ repo: '/Users/dev/gamma', node: 'fedcba7654321', nodeChosen: true }))
+    // Select ws-3 through the switcher prop to update the shared selection store.
+    workbenchPanel.props.headerLeading.props.onSelect('ws-3')
+    const gammaPage = mainSlot.component({
+      t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
+      useWorkspaces,
+    })
+    const gammaPanel = gammaPage.type(gammaPage.props).props.children.props.children
+    assert.equal(gammaPanel.props.scopeId, 'ws:ws-3')
+    const gammaJump = gammaPanel.props.headerTrailing
+    const gammaJumpBtn = gammaJump.type(gammaJump.props)
+    assert.equal(gammaJumpBtn.props.title, 'vcs:workbench.openInNewSessionTitle')
+    gammaJumpBtn.props.onClick({ stopPropagation() {} })
+    await Promise.resolve()
+    assert.deepEqual(openedWorkspaces, ['ws-3'])
+    assert.equal(JSON.parse(sessionMap.get('vcs:blank-ws-3')).repo, '/Users/dev/gamma')
+    assert.deepEqual(openedTabs.at(-1), { session: 'blank-ws-3', kind: 'vcs' })
+
+    // 4. Turning off the global workbench in plugin settings immediately hides the right-sidebar jump button.
+    const configSlot = activeSlots.get('plugins.bundle.config')
+    const configTree = configSlot.component({ view: 'page' })
+    configTree.type(configTree.props).props.children.props.control.props.onChange(false)
+    const disabledSidebarTree = sidebarSlot.component({
+      sessionId: 's2',
+      useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
+      useWorkspaces,
+    })
+    assert.equal(disabledSidebarTree.props.children.props.headerTrailing, undefined)
+  } finally {
+    globalThis.localStorage = previousLocalStorage
+    globalThis.sessionStorage = previousSessionStorage
+    globalThis.document = previousDocument
+  }
+})
