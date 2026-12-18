@@ -70,7 +70,7 @@ function FolderGlyph() {
   )
 }
 
-/** 12px chevron indicator matching Repo Atelier's TopBar pickers (`.vcs-chevron` rotates right → down/up). */
+/** 12px chevron indicator matching Repo Atelier's header pickers (`.vcs-chevron` rotates right → down/up). */
 function ChevronGlyph({ open }: { open: boolean }) {
   return (
     <svg className="vcs-chevron" data-open={open ? 'true' : undefined} width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">

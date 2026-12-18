@@ -1057,14 +1057,13 @@ test('bidirectional interconnection hands off reading context between right side
       node: 'abcdef1234567',
       nodeChosen: true,
       detailView: 'files',
-      tiled: true,
-      twoColumns: false,
-      overview: false,
+      reposFolded: false,
+      historyFolded: true,
     }))
     sessionMap.set('vcs:ws:ws-2', JSON.stringify({
       repo: '/Users/dev/beta/old',
-      twoColumns: true,
-      overview: true,
+      reposFolded: true,
+      historyFolded: false,
       sidebarWidth: 420,
     }))
 
@@ -1098,8 +1097,8 @@ test('bidirectional interconnection hands off reading context between right side
     assert.equal(handedToWorkbench.repo, '/Users/dev/beta/app')
     assert.equal(handedToWorkbench.node, 'abcdef1234567')
     assert.equal(handedToWorkbench.detailView, 'files')
-    assert.equal(handedToWorkbench.tiled, true, 'ascending to workbench preserves tiled view')
-    assert.equal(handedToWorkbench.overviewBeforeTile, true, 'workbench overview preference remembered')
+    assert.equal(handedToWorkbench.reposFolded, false, 'ascending to workbench keeps the tiles: Repositories opens')
+    assert.equal(handedToWorkbench.historyFolded, true, 'and History folds beside it')
     assert.equal(handedToWorkbench.sidebarWidth, 420, 'workbench layout geometry preserved')
 
     // 2. Global workbench renders headerTrailing button targeting the workspace's active/recent session.
@@ -1124,9 +1123,9 @@ test('bidirectional interconnection hands off reading context between right side
       node: '1122334455667',
       nodeChosen: true,
       detailView: 'changes',
-      tiled: true,
-      overview: false,
-      twoColumns: true,
+      reposFolded: false,
+      historyFolded: true,
+      sidebarWidth: 360,
     }))
     sessionJumpBtn.props.onClick({ stopPropagation() {} })
     assert.deepEqual(openedSessions, ['s2'])
@@ -1134,8 +1133,8 @@ test('bidirectional interconnection hands off reading context between right side
     const handedToSidebar = JSON.parse(sessionMap.get('vcs:s2'))
     assert.equal(handedToSidebar.repo, '/Users/dev/beta/next')
     assert.equal(handedToSidebar.node, '1122334455667')
-    assert.equal(handedToSidebar.tiled, false, 'descending to right sidebar exits tiled mode')
-    assert.equal(handedToSidebar.twoColumns, false, 'sidebar layout geometry preserved')
+    assert.equal(handedToSidebar.historyFolded, false, 'descending to right sidebar leaves the tiles')
+    assert.equal(handedToSidebar.sidebarWidth, 320, 'sidebar layout geometry preserved')
 
     // 3. Jumping from an empty workspace opens/creates a blank session via openWorkspace and hands off before mount.
     localMap.set('dsh-repo-atelier.workbench.workspace', 'ws-3')
