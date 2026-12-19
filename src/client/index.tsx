@@ -15,7 +15,7 @@ import type { ComponentType, ReactNode } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 // Side-effect type import: the browser half declares the `connection/reset`
 // event this entry subscribes to through `ctx.on`.
-import type { ShortcutCommand, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { ShortcutCommand, ShortcutCommandId, Shortcuts } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { SidebarRightTabDefinition, UseSidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { SlotComponent, Translate } from '@deepseek-ai/dsh-client-ui-slots'
 
@@ -45,6 +45,7 @@ import type {
 import { ENTRY_DICTIONARIES } from './entry-locales.js'
 import {
   OVERVIEW_SHORTCUT_ID, SHORTCUT_DEFAULTS, SHORTCUT_ID, TILE_SHORTCUT_ID, WORKBENCH_SHORTCUT_ID, mainSessionId,
+  registerWorkspaceClose, workspaceCloseBinding,
 } from './shortcuts.js'
 import type { SessionListSnapshot } from './shortcuts.js'
 import { createTurnChangesDefinition, turnChangedFiles, turnChanges } from './turn.js'
@@ -480,6 +481,10 @@ export function apply(ctx: Context): void {
     return () => { workbenchFocusListeners.delete(listener) }
   }
   const getWorkbenchFocus = () => workbenchFocusRevision
+  const getCloseBinding = () => workspaceCloseBinding(readOptionalService<Shortcuts>(ctx, 'shortcuts'))
+  const subscribeCloseBinding = (listener: () => void) => (
+    readOptionalService<Shortcuts>(ctx, 'shortcuts')?.catalog?.subscribe(listener) ?? NOOP_SUBSCRIBE()
+  )
 
   let handoffToken = 0
   let cancelPendingSidebarOpen = () => {}
@@ -807,6 +812,7 @@ export function apply(ctx: Context): void {
   function MainWorkbenchView(props: MainWorkbenchSlotProps) {
     const locale = useActiveLocale()
     const focusRequest = useSyncExternalStore(subscribeWorkbenchFocus, getWorkbenchFocus)
+    const closeBinding = useSyncExternalStore(subscribeCloseBinding, getCloseBinding)
     return (
       <WorkbenchPage
         t={props.t ?? t}
@@ -814,6 +820,7 @@ export function apply(ctx: Context): void {
         useWorkspaces={props.useWorkspaces}
         icons={primitives ?? undefined}
         workspaceSelection={workspaceSelection}
+        closeBinding={closeBinding}
         focusRequest={focusRequest}
         getCurrentSessionId={() => {
           const sessions = readOptionalService<ClientSessionList>(ctx, 'sessions')
@@ -885,5 +892,12 @@ export function apply(ctx: Context): void {
   })
   ctx.inject(['shortcuts', 'layout'], scope => {
     scope.effect(() => registerWorkbenchShortcut(scope, t, workbenchPreference.getSnapshot), 'dsh-repo-atelier: workbench shortcut')
+    scope.effect(() => {
+      const layout = readOptionalService<ClientLayoutService>(scope, 'layout')
+      if (!layout?.panelInfo) return () => {}
+      return registerWorkspaceClose(scope.shortcuts, workspaceSelection, () => (
+        workbenchPreference.getSnapshot() && layout.panelInfo?.getSnapshot?.()?.activePanelId === WORKBENCH_PANEL_ID
+      ), () => t('shortcut.closeWorkspaceTab'))
+    }, 'dsh-repo-atelier: close workspace tab')
   })
 }

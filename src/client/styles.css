@@ -346,15 +346,6 @@ html[data-platform='darwin'] .vcs-ws-bar {
   padding-inline: 10px 28px;
 }
 
-.vcs-ws-tab:only-child {
-  background: transparent;
-}
-
-.vcs-ws-tab:only-child [role='tab'] {
-  padding-inline-end: 8px;
-  cursor: default;
-}
-
 .vcs-ws-tab svg {
   flex: none;
 }
@@ -536,6 +527,102 @@ html[data-platform='darwin'] .vcs-ws-bar {
   line-height: 15px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Workspace chooser after closing the last tab. The search stays above a
+   scrollable list, so filtering never moves the field under the pointer. */
+.vcs-ws-start {
+  --vcs-cursor-fill: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);
+  --vcs-cursor-ring-width: 1px;
+  display: flex;
+  flex-direction: column;
+  align-self: center;
+  box-sizing: border-box;
+  width: min(410px, 100%);
+  min-height: 0;
+  margin-block: auto;
+  padding: 16px 16px 40px;
+  overflow-y: auto;
+  color: var(--dsw-alias-label-primary);
+  text-align: center;
+}
+
+.vcs-ws-start .vcs-workbench-empty-icon {
+  flex: none;
+  align-self: center;
+  color: var(--dsw-specific-guide-hero, var(--dsw-alias-label-tertiary));
+}
+
+.vcs-ws-start h2 {
+  margin: 14px 0 18px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.vcs-ws-start .vcs-ws-search-wrap {
+  padding: 0 0 10px;
+}
+
+.vcs-ws-start .vcs-ws-search {
+  height: 34px;
+  padding-inline: 12px;
+}
+
+.vcs-ws-start .vcs-picker-choices {
+  display: grid;
+  grid-auto-rows: max-content;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  max-height: 352px;
+  min-height: 52px;
+}
+
+.vcs-ws-start:has(input) .vcs-picker-choices {
+  height: 352px;
+}
+
+.vcs-ws-start .vcs-ws-item {
+  box-sizing: border-box;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  min-height: 52px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-xl, 16px);
+  background-color: var(--dsw-alias-bg-layer-1);
+  text-align: start;
+}
+
+.vcs-ws-start:has(.vcs-ws-search:focus) .vcs-ws-item:first-child,
+.vcs-ws-start .vcs-ws-item:focus {
+  background: var(--vcs-cursor-fill);
+}
+
+/* A modifier chord can move focus without switching Chromium to :focus-visible. */
+.vcs-ws-start .vcs-ws-item:focus {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: calc(-1 * var(--dsw-focus-ring-width, 2px));
+}
+
+.vcs-ws-start .vcs-ws-item-check {
+  width: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.vcs-ws-start .vcs-ws-item-name {
+  font-size: 13px;
+}
+
+.vcs-ws-start .vcs-ws-opened {
+  max-width: 35%;
+  white-space: normal;
+}
+
+@media (hover: hover) {
+  .vcs-ws-start .vcs-ws-item:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 /* Fallback switch used only when host ui-primitives Switch is absent -------- */

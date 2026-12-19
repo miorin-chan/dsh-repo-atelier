@@ -37,9 +37,10 @@ The DeepSeek Harness interface is shown in Chinese.
   The menu marks workspaces already open.
   If the current session belongs to another workspace, choose **Current session** to switch to it.
   With more than six registered workspaces, you can filter by name or path.
-  Choosing an open workspace activates its tab.
-  Scroll horizontally to see more tabs. `×` closes only the tab.
-  The last tab stays open. The workbench remembers the tab order and active tab.
+  Choosing an open workspace activates its tab. Scroll horizontally to see more tabs.
+  `×` closes only the tab. The workbench remembers the tab order and the active tab.
+  Closing the last tab shows a workspace chooser that stays open across reloads.
+  Pick a workspace there or use `+` to open a tab again.
   Within the same browser session, each workspace keeps its reading position across tab switches and page reloads.
   You can hide the left sidebar entry on the plugin detail page.
 - **Move between the Sidebar and the workbench.** Use the button at the end of the rightmost column header.
@@ -217,7 +218,9 @@ The DeepSeek Harness interface is shown in Chinese.
 | Keys | Action |
 | --- | --- |
 | `⌘⇧G` / `Ctrl+Shift+G` | Open the `VCS` tab in the right Sidebar, or collapse the Sidebar when it is showing (rebind in **Settings → Shortcuts**) |
+| `⌥⌘W` / `Ctrl+Alt+W` | Close the active workspace tab with focus in the workbench. Rebind **Close active VCS workspace tab** on Desktop or **Close current page or window** on the Web. Linux Web starts unbound. |
 | `←` `→`, `Home` `End`, `Delete` | With a workspace tab focused, switch to the previous or next tab, jump to the first or last tab, or close the focused tab |
+| `↑` `↓`, `Enter` | Move through the workspace chooser and open a workspace. In the filter field, `Enter` opens the first match. |
 | `↑` `↓` or `j` `k` | Move through commits, or one stop at a time through tree rows and the hunk headers, lines, and gap rows of open diffs and the lines of open sources (returns to commit header at row 0) |
 | `Shift+↑` `↓` or `J` `K`, `PageUp` `PageDown` | Move almost a page: the view scrolls and the cursor moves as far, keeping its place on screen |
 | `[` / `]` | Jump to the previous / next hunk header across files |

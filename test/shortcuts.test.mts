@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { SHORTCUT_DEFAULTS, SHORTCUT_ID, mainSessionId } from '../lib/client/shortcuts.js'
+import { normalizeBinding, parseShortcutDefinitions, presentBinding } from '@deepseek-ai/dsh-client-shortcuts/protocol'
+import { SHORTCUT_DEFAULTS, SHORTCUT_ID, mainSessionId, registerWorkspaceClose, workspaceCloseBinding } from '../lib/client/shortcuts.js'
+import { createWorkspaceSelectionStore } from '../lib/client/workbench.js'
 
 test('the shortcut has one identity and platform-primary defaults', () => {
   assert.equal(SHORTCUT_ID, 'vcs.view.toggle')
@@ -25,4 +27,115 @@ test('mainSessionId selects the Session retained by the main view', () => {
   assert.equal(mainSessionId({ byId: { a: { id: 'a' } } }), null)
   assert.equal(mainSessionId({}), null)
   assert.equal(mainSessionId(undefined), null)
+})
+
+function closeFixture() {
+  const store = createWorkspaceSelectionStore(null)
+  store.select('alpha')
+  store.select('beta')
+  const shell = { isConnected: true, dataset: { vcsWorkbench: 'beta' } }
+  const target = { closest: selector => selector === '[data-vcs-workbench]' ? shell : null }
+  return { store, shell, context: { modal: null, region: 'page', target } }
+}
+
+test('Desktop registers a distinct, editable close shortcut and captures only the focused live tab', () => {
+  const { store, shell, context } = closeFixture()
+  let command, enabled = true
+  const dispose = registerWorkspaceClose({ runtime: 'desktop', register(value) {
+    command = value
+    return () => { command = undefined }
+  } }, store, () => enabled, () => 'Close workspace tab')
+  assert.equal(command.id, 'vcs.workbench.closeTab')
+  assert.equal(command.label(), 'Close workspace tab')
+  const native = { code: 'KeyW', modifiers: ['primary'] }
+  const web = { code: 'KeyW', modifiers: ['primary', 'alt'] }
+  assert.deepEqual(command.defaults, { 'desktop:macos': web, 'desktop:windows': web, 'desktop:linux': web })
+  parseShortcutDefinitions([
+    { id: 'page.close', defaults: { 'desktop:macos': native, 'desktop:windows': native, 'desktop:linux': native,
+      'web:macos': web, 'web:windows': web } },
+    { id: command.id, defaults: command.defaults },
+  ])
+  for (const change of [{ modal: 'other' }, { modal: 'platform' }, { region: 'terminal' }, { source: 'menu' },
+    { source: 'webview' }, { source: 'iframe' }, { target: null }, { target: { closest: () => null } }]) {
+    assert.equal(command.resolve({ ...context, ...change }).status, 'pass')
+  }
+  enabled = false
+  assert.equal(command.resolve(context).status, 'pass')
+  enabled = true
+  const stale = command.resolve(context)
+  store.select('alpha')
+  stale.run()
+  assert.deepEqual(store.getSnapshot().ids, ['alpha', 'beta'])
+  assert.equal(command.resolve(context).status, 'pass', 'the UI still shows beta')
+  shell.dataset.vcsWorkbench = 'alpha'
+  const detached = command.resolve(context)
+  shell.isConnected = false
+  detached.run()
+  assert.equal(command.resolve(context).status, 'pass')
+  assert.equal(store.getSnapshot().activeId, 'alpha')
+  shell.isConnected = true
+  command.resolve({ ...context, region: 'editable', source: 'keyboard' }).run()
+  assert.deepEqual(store.getSnapshot(), { ids: ['beta'], activeId: 'beta' })
+  shell.dataset.vcsWorkbench = 'beta'
+  command.resolve(context).run()
+  assert.deepEqual(store.getSnapshot().ids, [])
+  assert.equal(command.resolve(context).status, 'pass')
+  dispose()
+  assert.equal(command, undefined)
+})
+
+test('a conflicting Desktop default leaves a command that can be rebound in Settings', () => {
+  const attempts = []
+  registerWorkspaceClose({ runtime: 'desktop', register(command) {
+    attempts.push(command)
+    if (Object.keys(command.defaults).length) throw new Error('Conflicting or reserved shortcut default')
+    return () => {}
+  } }, createWorkspaceSelectionStore(null), () => true, () => 'Close tab')
+  assert.equal(attempts.length, 2)
+  assert.deepEqual(attempts[1], { ...attempts[0], defaults: {} })
+})
+
+test('Web follows the effective page.close keyboard setting without stealing input or repeating closes', () => {
+  const { store, shell, context } = closeFixture()
+  const entry = (code = 'KeyW') => {
+    const binding = normalizeBinding({ code, modifiers: ['primary', 'alt'] }, 'macos')
+    return { id: 'page.close', binding, ...presentBinding(binding, 'macos') }
+  }
+  let listener, catalog = [entry()]
+  const shortcuts = {
+    runtime: 'web', catalog: { getSnapshot: () => catalog },
+    observeFixedInput(fn) { listener = fn; return () => { listener = undefined } },
+  }
+  const dispose = registerWorkspaceClose(shortcuts, store, () => true, () => '')
+  assert.deepEqual(workspaceCloseBinding(shortcuts).keys, ['⌥', '⌘', 'W'])
+  const press = (changes = {}, owner = context) => {
+    let consumed = false
+    const gesture = { code: 'KeyW', meta: true, alt: true, control: false, shift: false, ...changes }
+    listener({ type: 'keydown', context: owner, gesture, consume() { consumed = true } })
+    return consumed
+  }
+  listener({ type: 'reset' })
+  for (const changes of [{ meta: false }, { alt: false }, { shift: true }, { control: true },
+    { composing: true }, { defaultPrevented: true }, { secondCode: 'KeyQ' }, { code: 'KeyA' }]) {
+    assert.equal(press(changes), false)
+  }
+  assert.equal(press({}, { ...context, modal: 'other' }), false)
+  assert.equal(press({}, { ...context, target: null }), false)
+  assert.equal(press({ repeat: true }), true)
+  for (const disabled of [[], [{ ...entry(), aria: undefined }], [{ ...entry(), id: 'some.other' }]]) {
+    catalog = disabled
+    assert.equal(workspaceCloseBinding(shortcuts), undefined)
+    assert.equal(press(), false)
+  }
+  assert.deepEqual(store.getSnapshot().ids, ['alpha', 'beta'])
+  catalog = [entry('KeyY')]
+  assert.equal(press(), false)
+  assert.equal(press({ code: 'KeyY' }), true)
+  assert.deepEqual(store.getSnapshot().ids, ['alpha'])
+  shell.dataset.vcsWorkbench = 'alpha'
+  assert.equal(press({ code: 'KeyY' }), true)
+  assert.equal(press({ code: 'KeyY' }), false)
+  assert.deepEqual(store.getSnapshot().ids, [])
+  dispose()
+  assert.equal(listener, undefined)
 })

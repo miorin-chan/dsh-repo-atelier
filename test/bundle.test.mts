@@ -62,7 +62,7 @@ function renderWorkbench(tree) {
     const [label, close] = tab.props.children
     return { button: label.props.children, close: close?.props.children }
   })
-  return { tabs, strip, picker, body, panel: body.props.children.props.children }
+  return { tabs, strip, picker, body, panel: body.props.children.props?.children }
 }
 
 /** A locale service stub that reports one active language. */
@@ -949,7 +949,8 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     assert.equal(strip.props.role, 'tablist')
     assert.equal(body.props.role, 'tabpanel')
     assert.equal(tabs.length, 1)
-    assert.equal(tabs[0].close, undefined, 'the last workspace remains open')
+    assert.equal(tabs[0].close.props['aria-label'], 'vcs:workbench.closeTab')
+    assert.equal(tabs[0].button.props['aria-keyshortcuts'], 'Delete')
     assert.equal(tabs[0].button.props['aria-controls'], body.props.id)
     assert.equal(tabs[0].button.props['aria-description'], '/Users/dev/beta')
     assert.equal(tabs[0].button.props.id, body.props['aria-labelledby'])
@@ -983,9 +984,28 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     key(1, 'Delete')
     assert.equal(render().panel.props.scopeId, 'ws:ws-2')
     picker.props.onSelect('ws-1')
-    render().tabs[0].close.props.onClick()
+    render().tabs[0].close.props.onClick({ detail: 1 })
     assert.equal(render().panel.props.scopeId, 'ws:ws-1', 'closing an inactive tab keeps the selected scope')
     assert.equal(render().tabs.length, 1)
+
+    key(0, 'Delete')
+    const closed = render()
+    assert.equal(closed.tabs.length, 0)
+    assert.equal(closed.strip.props.role, undefined)
+    assert.equal(closed.panel, undefined, 'no VCS panel or repository scan on the chooser')
+    assert.equal(closed.body.props.className, 'vcs-ws-start')
+    assert.equal(closed.body.props.children[1].props.children, 'vcs:workbench.menuLabel')
+    const choices = closed.body.props.children[2]
+    const rows = choices.type(choices.props).props.children[1].props.children
+    assert.equal(rows.length, 2)
+    assert.equal(rows[1].props.children[2].props.children, 'vcs:workbench.currentSession')
+    assert.equal(rows[0].props['aria-description'], '/Users/dev/alpha')
+    rows[0].props.onClick()
+    assert.equal(render().panel.props.scopeId, 'ws:ws-1')
+    render().tabs[0].close.props.onClick({ detail: 1 })
+    assert.equal(render().picker.props.active, null)
+    render().picker.props.onSelect('ws-2')
+    assert.equal(render().panel.props.scopeId, 'ws:ws-2')
 
     // Unbound global workbench shortcut toggles between main panel and conversation.
     const workbenchCmd = commands.find(cmd => cmd.id === 'vcs.workbench.toggle')
@@ -1236,12 +1256,21 @@ test('bidirectional interconnection hands off reading context between right side
     const returned = renderWorkbench(workbenchTree)
     assert.equal(returned.panel.props.scopeId, 'ws:ws-2')
     assert.deepEqual(returned.picker.props.tabs.map(item => item.workspaceId), ['ws-2', 'ws-3'])
-    returned.tabs[0].close.props.onClick()
+    returned.tabs[0].close.props.onClick({ detail: 1 })
     assert.equal(renderWorkbench(workbenchTree).panel.props.scopeId, 'ws:ws-3')
     sidebarJumpBtn.props.onClick({ stopPropagation() {} })
     assert.deepEqual(JSON.parse(localMap.get('dsh-repo-atelier.workbench.tabs')), ['ws-3', 'ws-2'])
     assert.equal(renderWorkbench(workbenchTree).panel.props.scopeId, 'ws:ws-2')
     assert.equal(JSON.parse(sessionMap.get('vcs:ws:ws-3')).node, 'fedcba7654321')
+
+    // The sidebar handoff is an explicit open, even after the user has closed every tab.
+    renderWorkbench(workbenchTree).tabs[1].close.props.onClick({ detail: 1 })
+    renderWorkbench(workbenchTree).tabs[0].close.props.onClick({ detail: 1 })
+    assert.equal(renderWorkbench(workbenchTree).panel, undefined)
+    assert.equal(JSON.parse(sessionMap.get('vcs:ws:ws-3')).node, 'fedcba7654321')
+    sidebarJumpBtn.props.onClick({ stopPropagation() {} })
+    assert.deepEqual(JSON.parse(localMap.get('dsh-repo-atelier.workbench.tabs')), ['ws-2'])
+    assert.equal(renderWorkbench(workbenchTree).panel.props.scopeId, 'ws:ws-2')
 
     // 4. Turning off the global workbench in plugin settings immediately hides the right-sidebar jump button.
     const configSlot = activeSlots.get('plugins.bundle.config')

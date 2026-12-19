@@ -67,7 +67,8 @@ export interface WorkspaceTabs {
 
 /** Shared by the workbench and right-sidebar handoffs, even before the workbench mounts. */
 export interface WorkspaceSelectionStore {
-  getSnapshot(): WorkspaceTabs
+  /** null needs a default. An empty list is the reader's explicit choice. */
+  getSnapshot(): WorkspaceTabs | null
   subscribe(listener: () => void): () => void
   select(workspaceId: string): void
   close(workspaceId: string): void
@@ -183,18 +184,22 @@ function workspaceTabs(ids: readonly string[], activeId: string | null): Workspa
   return Object.freeze({ ids: Object.freeze(ids), activeId })
 }
 
-function loadWorkspaceTabs(storage: StorageLike | null): WorkspaceTabs {
+function loadWorkspaceTabs(storage: StorageLike | null): WorkspaceTabs | null {
   const saved = loadLastWorkspaceId(storage)
   let ids: string[] = []
   try {
     const raw = storage?.getItem(WORKBENCH_TABS_STORAGE_KEY)
     const value: unknown = raw ? JSON.parse(raw) : null
-    if (Array.isArray(value)) ids = [...new Set(value.filter(isWorkspaceId))]
+    if (Array.isArray(value)) {
+      if (value.length === 0) return workspaceTabs([], null)
+      ids = [...new Set(value.filter(isWorkspaceId))]
+    }
   } catch {
     // A malformed or inaccessible tab list can still have a usable saved selection.
   }
   if (ids.length === 0 && saved !== null) ids.push(saved)
-  return workspaceTabs(ids, saved !== null && ids.includes(saved) ? saved : ids[0] ?? null)
+  if (ids.length === 0) return null
+  return workspaceTabs(ids, saved !== null && ids.includes(saved) ? saved : ids[0])
 }
 
 /** Keep the active tab or its first surviving right neighbor, then its last left neighbor. */
@@ -207,16 +212,19 @@ function retainWorkspaceTabs(tabs: WorkspaceTabs, keep: (id: string) => boolean)
 
 /** Compute the first render without persisting a partial or pending registry. */
 export function resolveWorkspaceTabs(
-  tabs: WorkspaceTabs,
+  tabs: WorkspaceTabs | null,
   items: readonly WorkbenchWorkspaceItem[],
   currentSessionId: string | null,
-): WorkspaceTabs {
+): WorkspaceTabs | null {
+  if (tabs?.ids.length === 0) return tabs
   const available = items.filter(item => isWorkspaceId(item.workspaceId))
-  const registered = new Set(available.map(item => item.workspaceId))
-  const retained = retainWorkspaceTabs(tabs, id => registered.has(id))
-  if (retained.ids.length > 0) return retained
+  if (tabs !== null) {
+    const registered = new Set(available.map(item => item.workspaceId))
+    const retained = retainWorkspaceTabs(tabs, id => registered.has(id))
+    if (retained.ids.length > 0) return retained
+  }
   const fallback = resolveSessionWorkspaceId(available, currentSessionId) ?? available[0]?.workspaceId
-  return fallback === undefined ? retained : workspaceTabs([fallback], fallback)
+  return fallback === undefined ? null : workspaceTabs([fallback], fallback)
 }
 
 /** Persist only after an explicit action or reconciliation with a ready registry. */
@@ -224,15 +232,15 @@ export function createWorkspaceSelectionStore(storage: StorageLike | null = defa
   let current = loadWorkspaceTabs(storage)
   let pendingRestore = true
   const listeners = new Set<() => void>()
-  const update = (next: WorkspaceTabs) => {
+  const update = (next: WorkspaceTabs | null) => {
     const changed = next !== current
     // The initial selection may have come from the legacy single-id preference.
-    if (!changed && !pendingRestore) return
+    if (!changed && (!pendingRestore || next === null)) return
     pendingRestore = false
     current = next
-    saveLastWorkspaceId(current.activeId, storage)
+    saveLastWorkspaceId(current?.activeId ?? null, storage)
     try {
-      storage?.setItem(WORKBENCH_TABS_STORAGE_KEY, JSON.stringify(current.ids))
+      storage?.setItem(WORKBENCH_TABS_STORAGE_KEY, JSON.stringify(current?.ids ?? null))
     } catch {
       // Restricted storage or quota exhaustion leaves the in-memory tabs usable.
     }
@@ -246,12 +254,13 @@ export function createWorkspaceSelectionStore(storage: StorageLike | null = defa
       return () => { listeners.delete(listener) }
     },
     select(workspaceId) {
-      if (!isWorkspaceId(workspaceId) || workspaceId === current.activeId) return
-      const ids = current.ids.includes(workspaceId) ? current.ids : [...current.ids, workspaceId]
+      if (!isWorkspaceId(workspaceId) || workspaceId === current?.activeId) return
+      const open = current?.ids ?? []
+      const ids = open.includes(workspaceId) ? open : [...open, workspaceId]
       update(workspaceTabs(ids, workspaceId))
     },
     close(workspaceId) {
-      if (current.ids.length <= 1 || !current.ids.includes(workspaceId)) return
+      if (!current?.ids.includes(workspaceId)) return
       update(retainWorkspaceTabs(current, id => id !== workspaceId))
     },
     reconcile(items, currentSessionId) {
