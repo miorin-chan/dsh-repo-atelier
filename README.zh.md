@@ -12,10 +12,13 @@
 
 ## 实拍截图
 
-![Git 提交图与所选提交的内联差异](docs/assets/screenshots/main-light.png)
+<picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-dark.png"> <img
+width="800" alt="Git 提交图与所选提交的内联差异" src="docs/assets/screenshots/main-light.png"> </picture>
 
-- 右侧栏引导入口 · [浅色](docs/assets/screenshots/entry-light.png) · [深色](docs/assets/screenshots/entry-dark.png)
-- 提交图与差异 · [浅色](docs/assets/screenshots/main-light.png) · [深色](docs/assets/screenshots/main-dark.png)
+**右侧栏引导入口**
+
+<picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/entry-dark.png">
+<img width="318" alt="右侧栏引导页的版本工作台入口" src="docs/assets/screenshots/entry-light.png"> </picture>
 
 ## 功能概览
 

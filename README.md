@@ -16,12 +16,15 @@ This plugin was published as `@miorin/dsh-vcs-panel` up to 0.1.7.
 
 English docs show the English interface; [README.zh.md](README.zh.md) shows the Chinese interface.
 
-![Git commit graph and the selected commit’s inline diff](docs/assets/screenshots/main-en-light.png)
+<picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-en-dark.png">
+<img width="800" alt="Git commit graph and the selected commit’s inline diff"
+src="docs/assets/screenshots/main-en-light.png"> </picture>
 
-- Sidebar guide entry · [Light](docs/assets/screenshots/entry-en-light.png) ·
-  [Dark](docs/assets/screenshots/entry-en-dark.png)
-- Commit graph and diff · [Light](docs/assets/screenshots/main-en-light.png) ·
-  [Dark](docs/assets/screenshots/main-en-dark.png)
+**Sidebar guide entry**
+
+<picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/entry-en-dark.png"> <img
+width="318" alt="Version control entry on the sidebar guide" src="docs/assets/screenshots/entry-en-light.png">
+</picture>
 
 ## Features
 
