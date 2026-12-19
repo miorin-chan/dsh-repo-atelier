@@ -73,15 +73,14 @@ The DeepSeek Harness interface is shown in Chinese.
   and a repository's commits less than 45 minutes apart fold into one burst of work; expand either in place.
   Select a row to read its changes, and press `o`, double-click it, or use the repository button in the Step header
   to open the same commit or stash in its own repository, where the menus act on it.
-- **Worktrees on one graph.** In **Worktrees**, check Git worktrees or Jujutsu workspaces
-  and switch **Commits** between **All** (default) and **Selected** in the menu header;
-  in single-worktree Git, the branch menu header offers the same synced **All** / **HEAD** switch.
-  Narrowing the history shows one compact filter indicator on the branch button (single-worktree Git)
-  or **Worktrees** button (multi-worktree or Jujutsu).
-  The session worktree is selected by default.
+- **Worktrees on one graph.** One combined branch and worktree menu in the History header manages Git worktrees
+  (or Jujutsu workspaces), local branches, and the **Commits** range (**All** by default,
+  or **HEAD** / **Selected**); narrowing the range shows one compact filter indicator inside the button.
+  The session worktree is selected by default; a single protected Git worktree collapses
+  to a compact **Worktrees + New** row above the local branches.
   Git shows a changes row for each selected worktree; Jujutsu marks each selected working-copy commit with `name@`.
   Checking a worktree leaves the session directory and checkouts in place.
-- **Create and remove working copies.** Use **+ New** in the worktree menu header
+- **Create and remove working copies.** Use **+ New** in the menu's worktrees section
   to create a Git worktree or Jujutsu workspace.
   A destination such as `../topic` creates a checkout beside the current repository.
   Git can create a branch, check out an available local branch, or detach `HEAD`.
