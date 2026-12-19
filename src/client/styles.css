@@ -315,9 +315,9 @@
   font-size: 12px;
 }
 
-.vcs-ws-search:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 0;
+.vcs-ws-search:focus {
+  outline: none;
+  border-color: var(--dsw-alias-state-business-primary);
 }
 
 @media (pointer: coarse) {

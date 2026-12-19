@@ -568,6 +568,14 @@ test('the panel shortcut opens the page, collapses the Sidebar, and reveals it a
   }
 })
 
+test('workspace search shows focus on its rounded border without a separate outline', () => {
+  const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
+  const focus = css.match(/\.vcs-ws-search:focus\s*\{([^}]+)\}/u)?.[1] ?? ''
+  assert.match(focus, /outline: none;/u)
+  assert.match(focus, /border-color: var\(--dsw-alias-state-business-primary\);/u)
+  assert.doesNotMatch(css, /\.vcs-ws-search:focus-visible\s*\{[^}]*outline: (?!none)/u)
+})
+
 test('the changed-files card stays hidden by style, never by unregistering the recorder', () => {
   const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
   assert.doesNotMatch(patch, /workspace-changes/u)
