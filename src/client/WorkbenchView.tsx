@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { ComponentType, FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+import type { ComponentType, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import { KnobRow, KnobsPanel } from '@miorin/dsh-plugin-knobs-ui'
@@ -33,11 +33,6 @@ import type {
   WorkspacesSnapshot,
 } from './workbench.js'
 
-/** Width budget used when clamping the floating Workspace menu inside the viewport. */
-const MENU_WIDTH = 280
-const MENU_MARGIN = 8
-const MENU_GAP = 6
-/** Show the filter input once the Workspace list grows past a glanceable menu. */
 const SEARCH_THRESHOLD = 6
 
 /** Minimal props of DSH's native Switch primitive when available from the host module table. */
@@ -58,7 +53,7 @@ export function WorkbenchNavIcon({ size }: { size?: number }) {
 
 /** Use the host's sprite when available, with standalone fallbacks for older shells. */
 export type WorkspaceIcons = Partial<Pick<typeof import('@deepseek-ai/dsh-client-ui-primitives'),
-  'IconPlusOutlineMedium' | 'IconCloseOutlineMedium' | 'IconFolderCloseRegular' | 'IconCheckOutlineMedium'>>
+  'IconPlusOutlineMedium' | 'IconCloseOutlineMedium' | 'IconFolderCloseRegular'>>
 
 function FolderGlyph() {
   return (
@@ -69,15 +64,6 @@ function FolderGlyph() {
         strokeWidth="1.4"
         strokeLinejoin="round"
       />
-    </svg>
-  )
-}
-
-/** 12px check mark for the selected Workspace row. */
-function CheckGlyph() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-      <path d="M2.5 6.25 4.9 8.65 9.5 3.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
@@ -189,29 +175,14 @@ function BalancedLabel({ text }: { text: string }) {
   )
 }
 
-/** Compute fixed menu coordinates anchored under the trigger inside the viewport. */
-function menuPositionOf(trigger: HTMLElement | null): { left: number; top: number } | null {
-  const rect = trigger?.getBoundingClientRect()
-  if (rect === undefined) return null
-  const viewport = typeof window === 'undefined' ? rect.left + MENU_WIDTH + MENU_MARGIN : window.innerWidth
-  return {
-    left: Math.max(MENU_MARGIN, Math.min(rect.left, viewport - MENU_WIDTH - MENU_MARGIN)),
-    top: rect.bottom + MENU_GAP,
-  }
-}
-
-interface WorkspacePickerProps {
-  items: readonly WorkbenchWorkspaceItem[]
-  getChoiceRanks: () => ReadonlyMap<string, number>
+interface WorkspaceListProps {
   tabs: readonly WorkbenchWorkspaceItem[]
-  active: WorkbenchWorkspaceItem | null
-  sessionWorkspace: WorkbenchWorkspaceItem | null
   onSelect: (workspaceId: string) => void
   icons?: WorkspaceIcons
   t: Translate
 }
 
-/** Follow visual order, including the optional session shortcut and search field. */
+/** Follow the same visible order for short lists and filtered results. */
 function navigateChoices(event: ReactKeyboardEvent<HTMLElement>) {
   if (event.nativeEvent.isComposing || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
   const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button, input'))
@@ -227,10 +198,15 @@ function navigateChoices(event: ReactKeyboardEvent<HTMLElement>) {
   rows[next]?.focus()
 }
 
-/** The empty workbench and the + menu use the same registry, filter and selection action. */
+interface WorkspaceChoicesProps extends WorkspaceListProps {
+  items: readonly WorkbenchWorkspaceItem[]
+  getChoiceRanks: () => ReadonlyMap<string, number>
+  sessionWorkspace: WorkbenchWorkspaceItem | null
+}
+
 function WorkspaceChoices({
-  items, getChoiceRanks, tabs, active, sessionWorkspace, onSelect, icons, t, inline = false,
-}: WorkspacePickerProps & { inline?: boolean }) {
+  items, getChoiceRanks, tabs, sessionWorkspace, onSelect, icons, t,
+}: WorkspaceChoicesProps) {
   const [query, setQuery] = useState('')
   // Background session updates must not move the row under the pointer or change Enter's target.
   const [ranks] = useState(getChoiceRanks)
@@ -238,8 +214,11 @@ function WorkspaceChoices({
     (ranks.get(a.workspaceId) ?? ranks.size) - (ranks.get(b.workspaceId) ?? ranks.size)
   )), [items, ranks])
   const results = useRef<HTMLDivElement>(null)
+  // Enter in the filter always opens the first result, even after navigating to the end.
+  const showFirstResult = () => {
+    if (results.current) results.current.scrollTop = 0
+  }
   const Folder = icons?.IconFolderCloseRegular ?? FolderGlyph
-  const Check = icons?.IconCheckOutlineMedium ?? CheckGlyph
   const opened = useMemo(() => new Set(tabs.map(item => item.workspaceId)), [tabs])
   const showSearch = items.length > SEARCH_THRESHOLD
   const filtered = useMemo(() => (showSearch ? filterWorkspaces(ordered, query) : ordered), [ordered, query, showSearch])
@@ -253,9 +232,10 @@ function WorkspaceChoices({
             value={query}
             placeholder={t('workbench.searchPlaceholder')}
             aria-label={t('workbench.searchPlaceholder')}
+            onFocus={showFirstResult}
             onChange={event => {
               setQuery(event.target.value)
-              if (results.current) results.current.scrollTop = 0
+              showFirstResult()
             }}
             onKeyDown={event => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing && filtered.length > 0) {
@@ -272,32 +252,26 @@ function WorkspaceChoices({
           <p className="vcs-picker-menu-note" role="status">{t('workbench.searchEmpty')}</p>
         ) : filtered.map(item => {
           const name = workspaceDisplayName(item)
-          const current = item.workspaceId === active?.workspaceId
-          const badge = inline
-            ? (item.workspaceId === sessionWorkspace?.workspaceId ? t('workbench.currentSession') : null)
-            : (!current && opened.has(item.workspaceId) ? t('workbench.opened') : null)
+          const badges = [
+            item.workspaceId === sessionWorkspace?.workspaceId && t('workbench.currentSession'),
+            opened.has(item.workspaceId) && t('workbench.opened'),
+          ].filter(Boolean)
           return (
             <button
               key={item.workspaceId}
               type="button"
-              role={inline ? undefined : 'menuitemradio'}
-              aria-checked={inline ? undefined : current}
               aria-description={item.path}
-              tabIndex={inline ? undefined : -1}
               className="vcs-menu-item vcs-ws-item"
-              data-current={current ? 'true' : undefined}
               onClick={() => { onSelect(item.workspaceId) }}
             >
-              <span className="vcs-ws-item-check" aria-hidden="true">
-                {inline ? <Folder size={18} /> : current ? <Check size={12} /> : null}
-              </span>
+              <span className="vcs-ws-item-icon" aria-hidden="true"><Folder size={18} /></span>
               <Tooltip label={item.path} side="right" delayMs={400} maxWidth={380}>
                 <span className="vcs-ws-item-body">
                   <span className="vcs-ws-item-name"><BalancedLabel text={name} /></span>
                   <span className="vcs-ws-item-path" aria-hidden="true"><bdi dir="ltr">{shortenWorkspacePath(item.path)}</bdi></span>
                 </span>
               </Tooltip>
-              {badge ? <span className="vcs-ws-opened">{badge}</span> : null}
+              {badges.length ? <span className="vcs-ws-status">{badges.join('\n')}</span> : null}
             </button>
           )
         })}
@@ -306,183 +280,37 @@ function WorkspaceChoices({
   )
 }
 
-/** Open a registered workspace or return to its tab. Only registry metadata is needed here. */
-function WorkspacePicker(props: WorkspacePickerProps) {
-  const { items, active, sessionWorkspace, onSelect, icons, t } = props
-  const [open, setOpen] = useState(false)
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
-  const triggerRef = useRef<HTMLButtonElement | null>(null)
-  const menuRef = useRef<HTMLDivElement | null>(null)
-  const openedByKeyboardRef = useRef(false)
-
-  const Plus = icons?.IconPlusOutlineMedium
-  const showSearch = items.length > SEARCH_THRESHOLD
-
-  const close = useCallback((restoreFocus: boolean) => {
-    setOpen(false)
-    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true })
-  }, [])
-
-  const openMenu = useCallback((byKeyboard: boolean) => {
-    openedByKeyboardRef.current = byKeyboard
-    setPosition(menuPositionOf(triggerRef.current))
-    setOpen(true)
-  }, [])
-
-  const toggleMenu = useCallback((byKeyboard: boolean) => {
-    if (open) close(byKeyboard)
-    else openMenu(byKeyboard)
-  }, [close, open, openMenu])
-
-  const choose = useCallback((workspaceId: string) => {
-    close(false)
-    onSelect(workspaceId)
-  }, [close, onSelect])
-
-  useLayoutEffect(() => {
-    if (!open) return
-    if (showSearch) {
-      menuRef.current?.querySelector('input')?.focus({ preventScroll: true })
-      return
-    }
-    if (openedByKeyboardRef.current && menuRef.current !== null) {
-      const current = menuRef.current.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]')
-        ?? menuRef.current.querySelector<HTMLElement>('[role="menuitemradio"]')
-      current?.focus()
-    } else {
-      menuRef.current?.focus({ preventScroll: true })
-    }
-  }, [open, showSearch])
-
-  useEffect(() => {
-    if (!open) return undefined
-    const hasDoc = typeof document !== 'undefined'
-    const hasWin = typeof window !== 'undefined'
-    const onPointer = (event: Event) => {
-      const target = event.target as Node | null
-      if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return
-      close(false)
-    }
-    const onResize = () => { close(false) }
-    const onScroll = (event: Event) => {
-      const target = event.target as Node | null
-      if (menuRef.current?.contains(target)) return
-      close(false)
-    }
-    if (hasDoc) {
-      document.addEventListener('pointerdown', onPointer, true)
-      document.addEventListener('scroll', onScroll, true)
-    }
-    if (hasWin) window.addEventListener('resize', onResize)
-    return () => {
-      if (hasDoc) {
-        document.removeEventListener('pointerdown', onPointer, true)
-        document.removeEventListener('scroll', onScroll, true)
-      }
-      if (hasWin) window.removeEventListener('resize', onResize)
-    }
-  }, [close, open])
-
-  const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing) return
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      close(true)
-      return
-    }
-    if (event.key === 'Tab') {
-      close(false)
-      return
-    }
-    navigateChoices(event)
-  }
-
-  const onWrapBlur = (event: ReactFocusEvent<HTMLDivElement>) => {
-    if (!open) return
-    const next = event.relatedTarget as Node | null
-    if (next !== null && (menuRef.current?.contains(next) || triggerRef.current?.contains(next))) return
-    close(false)
-  }
-
-  return (
-    <div className="vcs-picker-wrap vcs-ws-picker-wrap" onBlur={onWrapBlur}>
-      <Tooltip
-        label={t('workbench.openTab')}
-        side="bottom"
-        disabled={open}
-        delayMs={250}
-        maxWidth={360}
-      >
-        <button
-          ref={triggerRef}
-          type="button"
-          className="vcs-ws-add"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-label={t('workbench.openTab')}
-          onMouseDown={event => { event.stopPropagation() }}
-          onClick={event => {
-            event.stopPropagation()
-            toggleMenu(event.detail === 0)
-          }}
-          onKeyDown={event => {
-            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-            event.preventDefault()
-            event.stopPropagation()
-            if (!open) openMenu(true)
-          }}
-        >
-          {Plus ? <Plus size={16} /> : <span aria-hidden="true">+</span>}
-        </button>
-      </Tooltip>
-      {open && position !== null ? (
-        <div
-          ref={menuRef}
-          className="vcs-picker-menu vcs-ws-menu"
-          role="menu"
-          aria-label={t('workbench.menuLabel')}
-          tabIndex={-1}
-          style={position}
-          onKeyDown={onMenuKeyDown}
-        >
-          <div className="vcs-picker-header">
-            <span className="vcs-picker-header-title" aria-hidden="true">{t('workbench.menuTitle')}</span>
-            {sessionWorkspace !== null && sessionWorkspace.workspaceId !== active?.workspaceId ? (
-              <span className="vcs-picker-actions">
-                <Tooltip label={t('workbench.currentSessionTitle')} side="bottom" delayMs={250}>
-                  <button
-                    type="button"
-                    className="vcs-ws-session-btn"
-                    onClick={() => { choose(sessionWorkspace.workspaceId) }}
-                  >
-                    {t('workbench.currentSession')}
-                  </button>
-                </Tooltip>
-              </span>
-            ) : null}
-          </div>
-          <WorkspaceChoices {...props} onSelect={choose} />
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-interface WorkspaceTabBarProps extends WorkspacePickerProps {
+interface WorkspaceTabBarProps extends WorkspaceListProps {
   panelId: string
+  active: WorkbenchWorkspaceItem | null
+  onChoose: () => void
+  onCancel: () => void
   onClose: (workspaceId: string) => void
   closeBinding?: ShortcutCatalogEntry
 }
 
+function updateTabEdges(list: HTMLElement) {
+  const remaining = list.scrollWidth - list.clientWidth - list.scrollLeft
+  list.toggleAttribute('data-overflow-left', list.scrollLeft > 1)
+  list.toggleAttribute('data-overflow-right', remaining > 1)
+}
+
 /** The strip survives a workspace change. Only its active tab owns a live panel. */
-function WorkspaceTabBar({ panelId, onClose, closeBinding, ...props }: WorkspaceTabBarProps) {
-  const { tabs, active, onSelect, icons, t } = props
+function WorkspaceTabBar({
+  panelId, onChoose, onCancel, onClose, closeBinding, tabs, active, onSelect, icons, t,
+}: WorkspaceTabBarProps) {
   const Folder = icons?.IconFolderCloseRegular ?? FolderGlyph
   const Close = icons?.IconCloseOutlineMedium
+  const Plus = icons?.IconPlusOutlineMedium
+  // A null entry is the one temporary tab. An empty strip already shows the chooser.
+  const entries = !active && tabs.length ? [...tabs, null] : tabs
   const strip = useRef<HTMLDivElement>(null)
   const focusAfterChange = useRef<boolean | null>(null)
   const previous = useRef(active?.workspaceId)
+
+  const focusChoices = () => {
+    strip.current?.closest('[data-vcs-workbench]')?.querySelector<HTMLElement>('.vcs-ws-start input, .vcs-ws-start button')?.focus()
+  }
 
   useLayoutEffect(() => {
     const last = previous.current
@@ -491,14 +319,14 @@ function WorkspaceTabBar({ panelId, onClose, closeBinding, ...props }: Workspace
     const focus = focusAfterChange.current ?? (last !== active?.workspaceId && !tabs.some(tab => tab.workspaceId === last))
     focusAfterChange.current = null
     const list = strip.current
-    if (!active && focus) {
-      list?.closest('[data-vcs-workbench]')?.querySelector<HTMLElement>('.vcs-ws-start input, .vcs-ws-start button')?.focus()
-      return
-    }
+    if (!active && focus) focusChoices()
     const selected = list?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
     if (!list || !selected) return
-    if (focus) selected.focus({ preventScroll: true })
-    const reveal = () => selected.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (active && focus) selected.focus({ preventScroll: true })
+    const reveal = () => {
+      selected.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      updateTabEdges(list)
+    }
     reveal()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(reveal)
@@ -506,71 +334,75 @@ function WorkspaceTabBar({ panelId, onClose, closeBinding, ...props }: Workspace
     return () => { observer.disconnect() }
   }, [active, tabs])
 
-  const select = (id: string) => {
-    if (id === active?.workspaceId) {
-      // The user may have scrolled the current tab out of view before choosing it again.
-      onSelect(id)
-      strip.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus()
-      return
+  const choose = () => {
+    if (!active) {
+      strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      return focusChoices()
     }
     focusAfterChange.current = true
-    onSelect(id)
+    onChoose()
   }
-  const close = (id: string, keyboard: boolean) => {
+  const select = (item: WorkbenchWorkspaceItem | null) => {
+    if (!item) return focusChoices()
+    if (item !== active) focusAfterChange.current = true
+    onSelect(item.workspaceId)
+  }
+  const close = (item: WorkbenchWorkspaceItem | null, keyboard: boolean) => {
+    if (!item) return onCancel()
     // A tap on the last × should not summon the on-screen keyboard.
     focusAfterChange.current = keyboard || tabs.length > 1
-    onClose(id)
+    onClose(item.workspaceId)
   }
   const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     let next: number
     switch (event.key) {
-      case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break
-      case 'ArrowRight': next = (index + 1) % tabs.length; break
+      case 'ArrowLeft': next = (index + entries.length - 1) % entries.length; break
+      case 'ArrowRight': next = (index + 1) % entries.length; break
       case 'Home': next = 0; break
-      case 'End': next = tabs.length - 1; break
+      case 'End': next = entries.length - 1; break
       case 'Delete': next = -1; break
       default: return
     }
     event.preventDefault()
     event.stopPropagation()
     if (next === -1) {
-      if (!event.repeat) close(tabs[index].workspaceId, true)
-    } else select(tabs[next].workspaceId)
+      if (!event.repeat) close(entries[index], true)
+    } else select(entries[next])
   }
 
   return (
     <div className="vcs-ws-bar" data-window-drag="">
       <div
         className="vcs-ws-tabs"
-        role={active ? 'tablist' : undefined}
-        aria-label={active ? t('workbench.menuTitle') : undefined}
+        role={entries.length ? 'tablist' : undefined}
+        aria-label={entries.length ? t('workbench.tabList') : undefined}
         ref={strip}
+        onScroll={event => { updateTabEdges(event.currentTarget) }}
         onWheel={event => {
           if (!event.ctrlKey && event.deltaX === 0) event.currentTarget.scrollLeft += event.deltaY
         }}
       >
-        {tabs.map((item, index) => {
-          const id = item.workspaceId
-          const name = workspaceTabLabel(item, tabs)
-          const selected = id === active?.workspaceId
+        {entries.map((item, index) => {
+          const name = item ? workspaceTabLabel(item, tabs) : t('workbench.chooseWorkspace')
+          const selected = item === active
           const closeLabel = t('workbench.closeTab', { name })
           return (
-            <div key={id} className="vcs-ws-tab" data-selected={selected || undefined} role="presentation">
-              <Tooltip label={`${name}\n${item.path}`} side="bottom" delayMs={350} maxWidth={400}>
+            <div key={item?.workspaceId ?? ''} className="vcs-ws-tab" data-selected={selected || undefined} role="presentation">
+              <Tooltip label={item ? `${name}\n${item.path}` : name} side="bottom" delayMs={350} maxWidth={400}>
                 <button
                   type="button"
                   role="tab"
                   id={`${panelId}-${index}`}
                   aria-controls={panelId}
-                  aria-description={item.path}
+                  aria-description={item?.path}
                   aria-selected={selected}
-                  aria-keyshortcuts="Delete"
+                  aria-keyshortcuts={item ? 'Delete' : 'Delete Escape'}
                   tabIndex={selected ? 0 : -1}
-                  onClick={() => { select(id) }}
+                  onClick={() => { select(item) }}
                   onKeyDown={event => { onKeyDown(event, index) }}
                 >
-                  <Folder size={14} />
+                  {item ? <Folder size={14} /> : <GitBranchIcon size={14} />}
                   <span className="vcs-ws-label"><BalancedLabel text={name} /></span>
                 </button>
               </Tooltip>
@@ -581,7 +413,7 @@ function WorkspaceTabBar({ panelId, onClose, closeBinding, ...props }: Workspace
                   className="vcs-ws-close"
                   aria-label={closeLabel}
                   aria-keyshortcuts={selected ? closeBinding?.aria : undefined}
-                  onClick={event => { close(id, event.detail === 0) }}
+                  onClick={event => { close(item, event.detail === 0) }}
                 >
                   {Close ? <Close size={14} /> : <span aria-hidden="true">×</span>}
                 </button>
@@ -590,7 +422,22 @@ function WorkspaceTabBar({ panelId, onClose, closeBinding, ...props }: Workspace
           )
         })}
       </div>
-      <WorkspacePicker {...props} onSelect={select} />
+      <Tooltip label={t('workbench.openTab')} side="bottom" delayMs={250}>
+        <button
+          type="button"
+          className="vcs-ws-add"
+          aria-label={t('workbench.openTab')}
+          onClick={choose}
+          onKeyDown={event => {
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+            event.preventDefault()
+            event.stopPropagation()
+            choose()
+          }}
+        >
+          {Plus ? <Plus size={16} /> : <span aria-hidden="true">+</span>}
+        </button>
+      </Tooltip>
     </div>
   )
 }
@@ -654,12 +501,13 @@ export function WorkbenchPage({
   useLayoutEffect(() => {
     if (ready) workspaceSelection.reconcile(items, currentSessionId)
   }, [currentSessionId, items, ready, workspaceSelection])
-  const { active, tabs } = useMemo(() => {
+  const { active, tabs, returnId } = useMemo(() => {
     const resolved = resolveWorkspaceTabs(selection, items, currentSessionId)
-    if (resolved === null) return { active: null, tabs: [] }
+    if (resolved === null) return { active: null, tabs: [], returnId: null }
     const byId = new Map(items.map(item => [item.workspaceId, item]))
     return {
-      active: resolved.activeId === null ? null : byId.get(resolved.activeId) ?? null,
+      active: resolved.choosing || resolved.activeId === null ? null : byId.get(resolved.activeId) ?? null,
+      returnId: resolved.choosing ? resolved.activeId : null,
       tabs: resolved.ids.map(id => byId.get(id)).filter(item => item !== undefined),
     }
   }, [currentSessionId, items, selection])
@@ -696,23 +544,41 @@ export function WorkbenchPage({
     )
   }
 
-  const getChoiceRanks = () => workspaceChoiceRanks(items, workspaceSelection.getRecentIds(), sessionsById, archivedSessionIds)
-  const choices = { items, getChoiceRanks, tabs, active, sessionWorkspace, onSelect: workspaceSelection.select, icons, t }
-  const bar = <WorkspaceTabBar {...choices} panelId={panelId} onClose={workspaceSelection.close} closeBinding={closeBinding} />
+  const shared = { tabs, onSelect: workspaceSelection.select, icons, t }
+  const bar = (
+    <WorkspaceTabBar
+      {...shared} active={active} panelId={panelId} closeBinding={closeBinding}
+      onChoose={workspaceSelection.openChooser} onCancel={workspaceSelection.cancelChooser} onClose={workspaceSelection.close}
+    />
+  )
   if (active === null) {
+    const getChoiceRanks = () => workspaceChoiceRanks(items, workspaceSelection.getRecentIds(), sessionsById, archivedSessionIds)
     return (
-      <div className="vcs-workbench-shell" data-vcs-workbench="">
+      <div
+        className="vcs-workbench-shell"
+        data-vcs-workbench={returnId ?? ''}
+        data-vcs-choosing={returnId ? '' : undefined}
+        tabIndex={returnId ? -1 : undefined}
+        onKeyDown={event => {
+          if (!returnId || event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return
+          event.preventDefault()
+          event.stopPropagation()
+          workspaceSelection.cancelChooser()
+        }}
+      >
         {bar}
         <section
           className="vcs-ws-start"
-          aria-labelledby={panelId}
+          id={panelId}
+          role={returnId ? 'tabpanel' : undefined}
+          aria-labelledby={returnId ? `${panelId}-${tabs.length}` : `${panelId}-title`}
           onKeyDown={navigateChoices}
           onPointerEnter={revealScrollbar}
           onScrollCapture={revealScrollbar}
         >
           <GitBranchIcon size={46} className="vcs-workbench-empty-icon" />
-          <h2 id={panelId}>{t('workbench.menuLabel')}</h2>
-          <WorkspaceChoices {...choices} inline />
+          <h2 id={`${panelId}-title`}>{t('workbench.chooseWorkspace')}</h2>
+          <WorkspaceChoices {...shared} items={items} getChoiceRanks={getChoiceRanks} sessionWorkspace={sessionWorkspace} />
         </section>
       </div>
     )

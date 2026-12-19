@@ -65,7 +65,9 @@ export type WorkbenchSessionTarget =
 /** An empty tab strip has no active Workspace. */
 export interface WorkspaceTabs {
   readonly ids: readonly string[]
+  /** While choosing, keep the return workspace selected in durable state. */
   readonly activeId: string | null
+  readonly choosing?: true
 }
 
 /** Shared by the workbench and right-sidebar handoffs, even before the workbench mounts. */
@@ -74,6 +76,8 @@ export interface WorkspaceSelectionStore {
   getSnapshot(): WorkspaceTabs | null
   getRecentIds(): readonly string[]
   subscribe(listener: () => void): () => void
+  openChooser(): void
+  cancelChooser(): void
   select(workspaceId: string): void
   close(workspaceId: string): void
   reconcile(items: readonly WorkbenchWorkspaceItem[], currentSessionId: string | null): void
@@ -184,8 +188,9 @@ export function saveLastWorkspaceId(workspaceId: string | null, storage: Storage
   }
 }
 
-function workspaceTabs(ids: readonly string[], activeId: string | null): WorkspaceTabs {
-  return Object.freeze({ ids: Object.freeze(ids), activeId })
+function workspaceTabs(ids: readonly string[], activeId: string | null, choosing = false): WorkspaceTabs {
+  const tabs = { ids: Object.freeze(ids), activeId }
+  return Object.freeze(choosing && activeId !== null ? { ...tabs, choosing: true as const } : tabs)
 }
 
 /** Preserve an intentionally empty list, treating unusable data as missing. */
@@ -214,7 +219,7 @@ function retainWorkspaceTabs(tabs: WorkspaceTabs, keep: (id: string) => boolean)
   const ids = [...new Set(tabs.ids.filter(keep))]
   const activeIndex = tabs.activeId === null ? 0 : tabs.ids.indexOf(tabs.activeId)
   const activeId = tabs.ids.find((id, index) => index >= activeIndex && keep(id)) ?? ids.at(-1) ?? null
-  return ids.length === tabs.ids.length && activeId === tabs.activeId ? tabs : workspaceTabs(ids, activeId)
+  return ids.length === tabs.ids.length && activeId === tabs.activeId ? tabs : workspaceTabs(ids, activeId, tabs.choosing)
 }
 
 /** Compute the first render without persisting a partial or pending registry. */
@@ -228,7 +233,7 @@ export function resolveWorkspaceTabs(
   if (tabs !== null) {
     const registered = new Set(available.map(item => item.workspaceId))
     const retained = retainWorkspaceTabs(tabs, id => registered.has(id))
-    if (retained.ids.length > 0) return retained
+    if (retained.ids.length > 0 || tabs.choosing) return retained
   }
   const fallback = resolveSessionWorkspaceId(available, currentSessionId) ?? available[0]?.workspaceId
   return fallback === undefined ? null : workspaceTabs([fallback], fallback)
@@ -253,14 +258,16 @@ export function createWorkspaceSelectionStore(storage: StorageLike | null = defa
     }
     // The initial selection may have come from the legacy single-id preference.
     if (!changed && (!pendingRestore || next === null)) return
-    pendingRestore = false
-    current = next
-    saveLastWorkspaceId(current?.activeId ?? null, storage)
-    try {
-      storage?.setItem(WORKBENCH_TABS_STORAGE_KEY, JSON.stringify(current?.ids ?? null))
-    } catch {
-      // Restricted storage or quota exhaustion leaves the in-memory tabs usable.
+    if (pendingRestore || current?.ids !== next?.ids || current?.activeId !== next?.activeId) {
+      pendingRestore = false
+      saveLastWorkspaceId(next?.activeId ?? null, storage)
+      try {
+        storage?.setItem(WORKBENCH_TABS_STORAGE_KEY, JSON.stringify(next?.ids ?? null))
+      } catch {
+        // Restricted storage or quota exhaustion leaves the in-memory tabs usable.
+      }
     }
+    current = next
     if (!changed) return
     for (const listener of listeners) listener()
   }
@@ -271,10 +278,16 @@ export function createWorkspaceSelectionStore(storage: StorageLike | null = defa
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
+    openChooser() {
+      if (current?.activeId && !current.choosing) update(workspaceTabs(current.ids, current.activeId, true))
+    },
+    cancelChooser() {
+      if (current?.choosing) update(workspaceTabs(current.ids, current.activeId))
+    },
     select(workspaceId) {
       if (!isWorkspaceId(workspaceId)) return
       const visits = recent[0] === workspaceId ? recent : [workspaceId, ...recent.filter(id => id !== workspaceId)]
-      if (workspaceId === current?.activeId) return update(current, visits)
+      if (workspaceId === current?.activeId && !current.choosing) return update(current, visits)
       const open = current?.ids ?? []
       const ids = open.includes(workspaceId) ? open : [...open, workspaceId]
       update(workspaceTabs(ids, workspaceId), visits)

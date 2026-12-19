@@ -86,9 +86,12 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   首次打开或工作区全部失效且没有备选项时，快照为 `null`，等待有工作区可选。
   仅在 DSH 工作区列表就绪后校正选择，避免加载中的空列表清掉标签。
   `dsh-repo-atelier.workbench.recent` 独立保存按最近选择排序的工作区 ID，旧版有当前标签时用它初始化。
-  「＋」菜单和选择页在打开时用 `workspaceChoiceRanks` 确定顺序，保留至本次选择结束。
+  选择页在打开时用 `workspaceChoiceRanks` 确定顺序，保留至本次选择结束。
   缺少访问记录时只读取已有的会话摘要，排除空白和已归档会话。
   排序和恢复规则见[工作区标签栏](DESIGN.md#工作区标签栏)。
+- **临时选择标签。** `WorkspaceTabs.choosing` 仅在内存中存在，`activeId` 仍指向取消时要返回的工作区。
+  选择工作区、从会话跳转或取消时清除标记。关闭最后一个工作区后复用选择页，标签栏留空。
+  关闭快捷键同时核对工作区 ID 和 `data-vcs-choosing`，防止页面切换期间误关返回目标。
 - **关闭工作区标签。** [registerWorkspaceClose](src/client/shortcuts.ts) 要求工作台处于前台，
   焦点在当前工作台内且没有弹层。
   Web 在 `shortcuts.observeFixedInput` 中匹配 `shortcuts.catalog` 里生效的 `page.close` 按键，
@@ -99,8 +102,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   关闭按钮订阅快捷键目录，只在当前标签上提示有效键位。
 - **工作台布局与作用域。** `WorkbenchPage` 在面板上方渲染 `WorkspaceTabBar`。
   macOS 只在标签栏使用宿主的 `--dsh-frame-top-clearance` 与 `--dsh-frame-leading-clearance` 给窗口控件留出空间。
-  「＋」菜单和关闭全部标签后的选择页共用 `WorkspaceChoices`，直接使用宿主已有的工作区与会话元数据。
-  仅当前标签挂载 `RepoAtelier`，空白页与非当前标签不触发仓库扫描。
+  「＋」打开的临时标签与关闭全部标签后的空白页共用 `WorkspaceChoices`，直接使用宿主已有的工作区与会话元数据。
+  仅当前工作区标签挂载 `RepoAtelier`，选择页与非当前标签不触发仓库扫描。
   `ViewErrorBoundary` 的 `key` 和 `RepoAtelier` 的 `scopeId` 都取 `ws:<workspaceId>`，
   复用面板在 `sessionStorage` 按作用域保存的阅读状态。
   页面刷新后仍可恢复，新开浏览器会话时恢复标签顺序、当前项和最近选择记录。

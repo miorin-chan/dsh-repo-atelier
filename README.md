@@ -33,16 +33,15 @@ The DeepSeek Harness interface is shown in Chinese.
   each with one header; fold a column and its name stays as a crumb in the next header.
   A narrow Sidebar shows one column at a time, and folding both left columns gives the diff the full width.
 - **Workspace tabs.** Open **VCS workbench** in the left sidebar for a full-width view outside a conversation.
-  Use `+` above the columns to choose a registered DSH workspace.
-  The menu marks workspaces already open.
-  If the current session belongs to another workspace, choose **Current session** to switch to it.
+  Use `+` to open a temporary **Choose workspace** tab.
+  Press it again to refocus the same chooser.
+  The list puts recent choices first and marks open workspaces and the current session's workspace.
   With more than six registered workspaces, you can filter by name or path.
-  Choosing an open workspace activates its tab. Scroll horizontally to see more tabs.
-  `×` closes only the tab. The workbench remembers the tab order and the active tab.
-  Closing the last tab shows a workspace chooser that stays open across reloads.
-  Pick a workspace there or use `+` to open a tab again.
-  Both lists show your most recent workbench choices first.
-  Filtering keeps that order, and open tabs stay in place.
+  Your choice replaces the temporary tab or switches to the workspace's existing tab.
+  Press `Esc` or close the temporary tab to return to the previous workspace.
+  Closing the last workspace shows the same chooser, which stays open across reloads.
+  The workbench remembers the tab order and the active workspace.
+  Scroll horizontally to see more tabs.
   Within the same browser session, each workspace keeps its reading position across tab switches and page reloads.
   You can hide the left sidebar entry on the plugin detail page.
 - **Move between the Sidebar and the workbench.** Use the button at the end of the rightmost column header.
@@ -223,6 +222,7 @@ The DeepSeek Harness interface is shown in Chinese.
 | `⌥⌘W` / `Ctrl+Alt+W` | Close the active workspace tab with focus in the workbench. Rebind **Close active VCS workspace tab** on Desktop or **Close current page or window** on the Web. Linux Web starts unbound. |
 | `←` `→`, `Home` `End`, `Delete` | With a workspace tab focused, switch to the previous or next tab, jump to the first or last tab, or close the focused tab |
 | `↑` `↓`, `Enter` | Move through the workspace chooser and open a workspace. In the filter field, `Enter` opens the first match. |
+| `Esc` | Close the temporary **Choose workspace** tab and return to the previous workspace. |
 | `↑` `↓` or `j` `k` | Move through commits, or one stop at a time through tree rows and the hunk headers, lines, and gap rows of open diffs and the lines of open sources (returns to commit header at row 0) |
 | `Shift+↑` `↓` or `J` `K`, `PageUp` `PageDown` | Move almost a page: the view scrolls and the cursor moves as far, keeping its place on screen |
 | `[` / `]` | Jump to the previous / next hunk header across files |

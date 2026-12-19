@@ -46,11 +46,14 @@ export function registerWorkspaceClose(
     const tabs = selection.getSnapshot()
     const id = tabs?.activeId
     const shell = target?.closest<HTMLElement>('[data-vcs-workbench]')
-    if (!id || !shell?.isConnected || shell.dataset.vcsWorkbench !== id) return { status: 'pass' }
+    if (!id || !shell?.isConnected || shell.dataset.vcsWorkbench !== id
+      || (shell.dataset.vcsChoosing !== undefined) !== !!tabs.choosing) return { status: 'pass' }
     return {
       status: 'handled',
       run() {
-        if (shell.isConnected && isActive() && selection.getSnapshot() === tabs) selection.close(id)
+        if (!shell.isConnected || !isActive() || selection.getSnapshot() !== tabs) return
+        if (tabs.choosing) selection.cancelChooser()
+        else selection.close(id)
       },
     }
   }

@@ -57,12 +57,14 @@ function renderTooltip(node) {
 function renderWorkbench(tree) {
   const page = tree.type(tree.props)
   const [bar, body] = page.props.children
-  const [strip, picker] = bar.type(bar.props).props.children
+  const [strip, addTooltip] = bar.type(bar.props).props.children
   const tabs = strip.props.children.map(tab => {
     const [label, close] = tab.props.children
     return { button: label.props.children, close: close?.props.children }
   })
-  return { tabs, strip, picker, body, panel: body.props.children.props?.children }
+  const choices = body.props.children[2]
+  const rows = choices?.type(choices.props).props.children[1].props.children
+  return { page, tabs, strip, add: addTooltip.props.children, rows, body, panel: body.props.children.props?.children }
 }
 
 /** A locale service stub that reports one active language. */
@@ -947,7 +949,7 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     const activeTree = main.component({
       useWorkspaces: selector => selector({ items: workspaces, state: 'idle', phase: 'ready' }),
     })
-    const { panel, strip, tabs, picker, body } = renderWorkbench(activeTree)
+    const { panel, strip, tabs, add, body } = renderWorkbench(activeTree)
     assert.equal(panel.props.scopeId, 'ws:ws-2')
     assert.equal(panel.props.presentation, undefined, 'main panel uses full width without right-sidebar fullscreen')
     assert.equal(panel.props.headerLeading, false, 'the workspace dropdown no longer occupies the repository header')
@@ -962,14 +964,42 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     assert.equal(tabs[0].button.props['aria-controls'], body.props.id)
     assert.equal(tabs[0].button.props['aria-description'], '/Users/dev/beta')
     assert.equal(tabs[0].button.props.id, body.props['aria-labelledby'])
-    assert.equal(picker.props.active.workspaceId, 'ws-2')
-    const add = picker.type(picker.props).props.children[0].props.children
     assert.equal(add.props['aria-label'], 'vcs:workbench.openTab')
-    assert.equal(add.props['aria-expanded'], false)
+    assert.equal(add.props['aria-expanded'], undefined)
+    assert.equal(add.props['aria-haspopup'], undefined)
 
     const render = () => renderWorkbench(activeTree)
     const key = (index, key) => render().tabs[index].button.props.onKeyDown({ key, preventDefault() {}, stopPropagation() {} })
-    picker.props.onSelect('ws-1')
+    add.props.onClick()
+    const choosing = render()
+    assert.equal(choosing.panel, undefined)
+    assert.equal(choosing.body.props.role, 'tabpanel')
+    assert.equal(choosing.tabs[1].button.props.id, choosing.body.props['aria-labelledby'])
+    assert.equal(choosing.tabs[1].button.props['aria-controls'], choosing.body.props.id)
+    assert.equal(choosing.rows.find(row => row.props['aria-description'].endsWith('/beta')).props.children[2].props.children,
+      'vcs:workbench.currentSession\nvcs:workbench.opened')
+    const chooser = choosing.body.props.children[2]
+    const opened: string[] = []
+    const [filter, results] = chooser.type({
+      ...chooser.props,
+      items: Array.from({ length: 9 }, (_, i) => ({ ...workspaces[0], workspaceId: `extra-${i}` })),
+      getChoiceRanks: () => new Map([['extra-7', 0]]),
+      onSelect: (id: string) => opened.push(id),
+    }).props.children
+    const field = filter.props.children.props
+    results.props.ref.current = { scrollTop: 144 }
+    field.onFocus()
+    assert.equal(results.props.ref.current.scrollTop, 0, 'refocusing the filter reveals the Enter target')
+    const enter = (isComposing: boolean) => field.onKeyDown({
+      key: 'Enter', nativeEvent: { isComposing }, preventDefault() {}, stopPropagation() {},
+    })
+    enter(true)
+    enter(false)
+    assert.deepEqual(opened, ['extra-7'])
+    choosing.add.props.onClick()
+    assert.equal(render().tabs.length, 2)
+    const pick = path => render().rows.find(row => row.props['aria-description'].endsWith(path)).props.onClick()
+    pick('/alpha')
     assert.equal(render().panel.props.scopeId, 'ws:ws-1')
     assert.deepEqual(render().tabs.map(({ button }) => button.props.tabIndex), [-1, 0])
     assert.deepEqual(render().tabs.map(({ button }) => button.props['aria-selected']), [false, true])
@@ -983,7 +1013,24 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     assert.equal(render().panel.props.scopeId, 'ws:ws-1')
     render().tabs[0].button.props.onClick()
     assert.equal(render().panel.props.scopeId, 'ws:ws-2')
-    render().picker.props.onSelect('ws-1')
+    const previousRecent = storageMap.get('dsh-repo-atelier.workbench.recent')
+    render().add.props.onClick()
+    const escape = isComposing => render().page.props.onKeyDown({
+      key: 'Escape', nativeEvent: { isComposing }, preventDefault() {}, stopPropagation() {},
+    })
+    escape(true)
+    assert.equal(render().tabs.length, 3)
+    escape(false)
+    assert.equal(render().panel.props.scopeId, 'ws:ws-2', 'return to first tab, not the nearest tab')
+    render().add.props.onClick()
+    key(2, 'Delete')
+    assert.equal(render().panel.props.scopeId, 'ws:ws-2')
+    render().add.props.onClick()
+    render().tabs[2].close.props.onClick({ detail: 1 })
+    assert.equal(render().panel.props.scopeId, 'ws:ws-2')
+    assert.equal(storageMap.get('dsh-repo-atelier.workbench.recent'), previousRecent)
+    render().add.props.onClick()
+    pick('/alpha')
     assert.equal(render().tabs.length, 2, 'choosing an open workspace reuses its tab')
     for (const snapshot of [{ phase: 'pending' }, { state: 'loading' }, { state: 'error' }]) {
       activeTree.type({ ...activeTree.props, useWorkspaces: selector => selector({ items: [], ...snapshot }) })
@@ -991,7 +1038,8 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     }
     key(1, 'Delete')
     assert.equal(render().panel.props.scopeId, 'ws:ws-2')
-    picker.props.onSelect('ws-1')
+    render().add.props.onClick()
+    pick('/alpha')
     render().tabs[0].close.props.onClick({ detail: 1 })
     assert.equal(render().panel.props.scopeId, 'ws:ws-1', 'closing an inactive tab keeps the selected scope')
     assert.equal(render().tabs.length, 1)
@@ -1002,7 +1050,9 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     assert.equal(closed.strip.props.role, undefined)
     assert.equal(closed.panel, undefined, 'no VCS panel or repository scan on the chooser')
     assert.equal(closed.body.props.className, 'vcs-ws-start')
-    assert.equal(closed.body.props.children[1].props.children, 'vcs:workbench.menuLabel')
+    assert.equal(closed.body.props.children[1].props.children, 'vcs:workbench.chooseWorkspace')
+    closed.add.props.onClick()
+    assert.equal(render().tabs.length, 0)
     t.mock.timers.enable({ apis: ['setTimeout'] })
     const attributes = new Set<string>()
     const currentTarget = {
@@ -1022,8 +1072,7 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     t.mock.timers.tick(100)
     assert.equal(attributes.has('data-show-scrollbar'), false)
     t.mock.timers.reset()
-    const choices = closed.body.props.children[2]
-    const rows = choices.type(choices.props).props.children[1].props.children
+    const { rows } = closed
     assert.equal(rows.length, 2)
     assert.deepEqual(JSON.parse(storageMap.get('dsh-repo-atelier.workbench.recent')), ['ws-1', 'ws-2'])
     assert.equal(rows[1].props.children[2].props.children, 'vcs:workbench.currentSession')
@@ -1031,12 +1080,11 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     rows[0].props.onClick()
     assert.equal(render().panel.props.scopeId, 'ws:ws-1')
     render().tabs[0].close.props.onClick({ detail: 1 })
-    assert.equal(render().picker.props.active, null)
-    render().picker.props.onSelect('ws-2')
+    assert.equal(render().tabs.length, 0)
+    pick('/beta')
     assert.equal(render().panel.props.scopeId, 'ws:ws-2')
     key(0, 'Delete')
-    const reopened = render().body.props.children[2]
-    const reordered = reopened.type(reopened.props).props.children[1].props.children
+    const reordered = render().rows
     assert.deepEqual(reordered.map(row => row.props['aria-description']), ['/Users/dev/beta', '/Users/dev/alpha'])
     assert.deepEqual(workspaces.map(item => item.workspaceId), ['ws-1', 'ws-2'])
     reordered[0].props.onClick()
@@ -1239,7 +1287,7 @@ test('bidirectional interconnection hands off reading context between right side
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useWorkspaces,
     })
-    const { panel: workbenchPanel, picker } = renderWorkbench(workbenchTree)
+    const { panel: workbenchPanel, add } = renderWorkbench(workbenchTree)
     assert.equal(workbenchPanel.props.scopeId, 'ws:ws-2')
     assert.equal(workbenchPanel.props.focusRequest, 1, 'ascending bumps workbench focusRequest')
     const sessionJump = workbenchPanel.props.headerTrailing
@@ -1269,7 +1317,8 @@ test('bidirectional interconnection hands off reading context between right side
 
     // 3. Jumping from an empty workspace opens/creates a blank session via openWorkspace and hands off before mount.
     sessionMap.set('vcs:ws:ws-3', JSON.stringify({ repo: '/Users/dev/gamma', node: 'fedcba7654321', nodeChosen: true }))
-    picker.props.onSelect('ws-3')
+    add.props.onClick()
+    renderWorkbench(workbenchTree).rows.find(row => row.props['aria-description'].endsWith('/gamma')).props.onClick()
     const gammaPage = mainSlot.component({
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useWorkspaces,
@@ -1286,10 +1335,12 @@ test('bidirectional interconnection hands off reading context between right side
     assert.deepEqual(openedTabs.at(-1), { session: 'blank-ws-3', kind: 'vcs' })
 
     // Handing off to an existing tab must not reorder or duplicate tabs. A closed one is appended.
+    renderWorkbench(workbenchTree).add.props.onClick()
+    assert.equal(renderWorkbench(workbenchTree).tabs.length, 3)
     sidebarJumpBtn.props.onClick({ stopPropagation() {} })
     const returned = renderWorkbench(workbenchTree)
     assert.equal(returned.panel.props.scopeId, 'ws:ws-2')
-    assert.deepEqual(returned.picker.props.tabs.map(item => item.workspaceId), ['ws-2', 'ws-3'])
+    assert.deepEqual(returned.tabs.map(tab => tab.button.props['aria-description']), ['/Users/dev/beta', '/Users/dev/gamma'])
     assert.deepEqual(JSON.parse(localMap.get('dsh-repo-atelier.workbench.recent')).slice(0, 2), ['ws-2', 'ws-3'])
     returned.tabs[0].close.props.onClick({ detail: 1 })
     assert.equal(renderWorkbench(workbenchTree).panel.props.scopeId, 'ws:ws-3')

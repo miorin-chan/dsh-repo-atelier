@@ -294,9 +294,19 @@ html[data-platform='darwin'] .vcs-ws-bar {
   gap: 8px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
+  scroll-padding-inline: 20px;
   scrollbar-width: none;
   -webkit-app-region: no-drag;
 }
+
+/* Soften partial labels only at edges with more tabs beyond them. */
+.vcs-ws-tabs:is([data-overflow-left], [data-overflow-right]) {
+  mask-image: linear-gradient(to right, transparent, black var(--fade-left, 0px),
+    black calc(100% - var(--fade-right, 0px)), transparent);
+}
+
+.vcs-ws-tabs[data-overflow-left] { --fade-left: 20px; }
+.vcs-ws-tabs[data-overflow-right] { --fade-right: 20px; }
 
 .vcs-ws-tab {
   position: relative;
@@ -365,19 +375,12 @@ html[data-platform='darwin'] .vcs-ws-bar {
   pointer-events: auto;
 }
 
-.vcs-ws-picker-wrap {
-  -webkit-app-region: no-drag;
-}
-
 .vcs-ws-add {
+  flex: none;
+  -webkit-app-region: no-drag;
   width: 28px;
   color: var(--dsw-alias-label-secondary);
   font-size: 18px;
-}
-
-.vcs-ws-add[aria-expanded='true'] {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
 }
 
 @media (hover: hover) {
@@ -408,56 +411,26 @@ html[data-platform='darwin'] .vcs-ws-bar {
   font-weight: 500;
 }
 
-.vcs-ws-menu {
-  --vcs-cursor-fill: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);
-  --vcs-cursor-ring-width: 1px;
-  width: min(280px, calc(100vw - 16px));
-  -webkit-app-region: no-drag;
-}
-
-.vcs-ws-opened {
-  align-self: center;
+.vcs-ws-status {
   flex: none;
+  max-width: 35%;
+  white-space: pre-line;
+  text-align: end;
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;
-}
-
-.vcs-ws-session-btn {
-  height: 22px;
-  padding: 0 7px;
-  border: 0.5px solid var(--dsw-alias-border-l2, var(--dsw-alias-border-l1));
-  border-radius: var(--dsw-radius-sm, 6px);
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font: inherit;
-  font-size: 11px;
-  line-height: 20px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-@media (hover: hover) {
-  .vcs-ws-session-btn:hover {
-    color: var(--dsw-alias-label-primary);
-    background: var(--dsw-alias-interactive-bg-hover);
-  }
-}
-
-.vcs-ws-session-btn:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 1px;
+  line-height: 15px;
 }
 
 .vcs-ws-search-wrap {
   flex: none;
-  padding: 0 2px 6px;
+  padding-bottom: 10px;
 }
 
 .vcs-ws-search {
   box-sizing: border-box;
   width: 100%;
-  height: 28px;
-  padding: 0 8px;
+  height: 34px;
+  padding: 0 12px;
   border: 0.5px solid var(--dsw-alias-border-l2, var(--dsw-alias-border-l1));
   border-radius: var(--dsw-radius-sm, 8px);
   background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base));
@@ -477,26 +450,14 @@ html[data-platform='darwin'] .vcs-ws-bar {
   }
 }
 
-.vcs-ws-item {
-  height: auto;
-  min-height: 40px;
-  padding: 6px 8px;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.vcs-ws-item[data-current='true'] {
-  color: var(--dsw-alias-label-primary);
-}
-
-.vcs-ws-item-check {
+.vcs-ws-item-icon {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 14px;
+  width: 18px;
   height: 18px;
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .vcs-ws-item-body {
@@ -510,7 +471,7 @@ html[data-platform='darwin'] .vcs-ws-bar {
 .vcs-ws-item-name {
   overflow: hidden;
   color: var(--dsw-alias-label-primary);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 18px;
   font-weight: 500;
   text-overflow: ellipsis;
@@ -529,8 +490,7 @@ html[data-platform='darwin'] .vcs-ws-bar {
   white-space: nowrap;
 }
 
-/* Workspace chooser after closing the last tab. The search stays above a
-   scrollable list, so filtering never moves the field under the pointer. */
+/* The same chooser fills a temporary tab and an empty workbench. */
 .vcs-ws-start {
   --vcs-ws-row-height: 48px;
   display: flex;
@@ -571,15 +531,6 @@ html[data-platform='darwin'] .vcs-ws-bar {
   line-height: 22px;
 }
 
-.vcs-ws-start .vcs-ws-search-wrap {
-  padding: 0 0 10px;
-}
-
-.vcs-ws-start .vcs-ws-search {
-  height: 34px;
-  padding-inline: 12px;
-}
-
 .vcs-ws-start .vcs-picker-choices {
   display: grid;
   grid-auto-rows: max-content;
@@ -597,37 +548,23 @@ html[data-platform='darwin'] .vcs-ws-bar {
 
 .vcs-ws-start .vcs-ws-item {
   box-sizing: border-box;
+  height: auto;
   align-items: center;
   gap: 10px;
-  padding-inline: 12px;
+  padding: 6px 12px;
   min-height: var(--vcs-ws-row-height);
   border-radius: var(--dsw-radius-md, 12px);
   text-align: start;
 }
 
-.vcs-ws-start:has(.vcs-ws-search:focus) .vcs-ws-item:first-child,
+.vcs-ws-start:has(.vcs-ws-search:focus) .vcs-ws-item:first-child:not(:hover) {
+  background: color-mix(in srgb, var(--dsw-alias-interactive-bg-hover) 65%, transparent);
+}
+
 .vcs-ws-start .vcs-ws-item:focus {
   background: var(--dsw-alias-interactive-bg-hover);
-}
-
-/* A modifier chord can move focus without switching Chromium to :focus-visible. */
-.vcs-ws-start .vcs-ws-item:focus {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: calc(-1 * var(--dsw-focus-ring-width, 2px));
-}
-
-.vcs-ws-start .vcs-ws-item-check {
-  width: 18px;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.vcs-ws-start .vcs-ws-item-name {
-  font-size: 13px;
-}
-
-.vcs-ws-start .vcs-ws-opened {
-  max-width: 35%;
-  white-space: normal;
 }
 
 /* Fallback switch used only when host ui-primitives Switch is absent -------- */

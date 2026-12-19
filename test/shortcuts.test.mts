@@ -77,6 +77,13 @@ test('Desktop registers a distinct, editable close shortcut and captures only th
   command.resolve({ ...context, region: 'editable', source: 'keyboard' }).run()
   assert.deepEqual(store.getSnapshot(), { ids: ['beta'], activeId: 'beta' })
   shell.dataset.vcsWorkbench = 'beta'
+  store.openChooser()
+  assert.equal(command.resolve(context).status, 'pass', 'the chooser has not mounted yet')
+  shell.dataset.vcsChoosing = ''
+  command.resolve({ ...context, region: 'editable' }).run()
+  assert.deepEqual(store.getSnapshot(), { ids: ['beta'], activeId: 'beta' })
+  assert.equal(command.resolve(context).status, 'pass', 'the stale chooser cannot close the return tab')
+  delete shell.dataset.vcsChoosing
   command.resolve(context).run()
   assert.deepEqual(store.getSnapshot().ids, [])
   assert.equal(command.resolve(context).status, 'pass')
@@ -130,6 +137,11 @@ test('Web follows the effective page.close keyboard setting without stealing inp
   assert.deepEqual(store.getSnapshot().ids, ['alpha', 'beta'])
   catalog = [entry('KeyY')]
   assert.equal(press(), false)
+  store.openChooser()
+  shell.dataset.vcsChoosing = ''
+  assert.equal(press({ code: 'KeyY' }), true)
+  assert.deepEqual(store.getSnapshot(), { ids: ['alpha', 'beta'], activeId: 'beta' })
+  delete shell.dataset.vcsChoosing
   assert.equal(press({ code: 'KeyY' }), true)
   assert.deepEqual(store.getSnapshot().ids, ['alpha'])
   shell.dataset.vcsWorkbench = 'alpha'
