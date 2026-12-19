@@ -587,11 +587,15 @@ test('only the workspace tab row reserves space for macOS controls, independent 
   const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
   const bar = css.match(/\[data-platform='darwin'\] \.vcs-ws-bar\s*\{([^}]+)\}/u)?.[1] ?? ''
   assert.match(bar, /height: var\(--dsh-frame-top-clearance, 48px\);/u)
-  assert.match(bar, /padding-inline-start: var\(--dsh-frame-leading-clearance, 8px\);/u)
+  assert.match(bar, /padding-inline-start: var\(--dsh-frame-leading-clearance, 10px\);/u)
   assert.doesNotMatch(css, /vcs-workbench-leading|\.vcs-column-head\s*\{[^}]*(margin-top|padding-inline-start)/u)
   assert.match(css, /\.vcs-ws-tabs \{[^}]*min-width: 0;[^}]*overflow-x: auto;/u)
   assert.match(css, /\.vcs-crumbs \{[^}]*flex-shrink: 1;/u)
   assert.match(css, /\.vcs-crumb \{[^}]*flex-shrink: 1;[^}]*min-width: 26px;/u)
+  // Right-sidebar headers align to DSH's 76px conversation rule (38 + 38) with inset column rules;
+  // the global workbench restores 44px headers with flush T-junction dividers beneath its tab bar.
+  assert.match(css, /\.vcs-root \{[^}]*--vcs-header-height: 38px;[^}]*--vcs-divider-top: 6px;/u)
+  assert.match(css, /\.vcs-ws-panel \.vcs-root \{[^}]*--vcs-header-height: 44px;[^}]*--vcs-divider-top: 0;/u)
 })
 
 test('workspace tabs and the add button keep keyboard focus rings inside the scroll strip', () => {

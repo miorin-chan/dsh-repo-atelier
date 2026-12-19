@@ -184,6 +184,15 @@
   font-weight: 500;
 }
 
+/* Inside DSH's right Sidebar (dockkit), the 38px tab strip has no bottom
+   border: match native 38px pane headers so the rule aligns with the
+   conversation header at 76px, and inset vertical column rules below the
+   strip so they never collide with the pill edges. */
+.vcs-root {
+  --vcs-header-height: 38px;
+  --vcs-divider-top: 6px;
+}
+
 /* Global VCS workbench & workspace tabs ---------------------------------- */
 
 .vcs-workbench-shell {
@@ -204,6 +213,11 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+
+.vcs-ws-panel .vcs-root {
+  --vcs-header-height: 44px;
+  --vcs-divider-top: 0;
 }
 
 /* Atelier's localized repository count already names the column. Its folded
@@ -274,7 +288,7 @@
   min-width: 0;
   box-sizing: border-box;
   height: 44px;
-  padding: 0 12px 0 8px;
+  padding: 0 12px 0 10px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
   font-size: var(--dsh-content-font-size-secondary, 13px);
   user-select: none;
@@ -284,7 +298,7 @@
    share this row. The columns below never need per-column clearance. */
 html[data-platform='darwin'] .vcs-ws-bar {
   height: var(--dsh-frame-top-clearance, 48px);
-  padding-inline-start: var(--dsh-frame-leading-clearance, 8px);
+  padding-inline-start: var(--dsh-frame-leading-clearance, 10px);
   padding-top: 3px;
 }
 
@@ -323,7 +337,7 @@ html[data-platform='darwin'] .vcs-ws-bar {
   inset-inline-start: -4px;
   width: 0.5px;
   height: 14px;
-  background: var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-border-l4, var(--dsw-alias-border-l3));
   content: '';
 }
 
