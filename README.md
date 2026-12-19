@@ -41,6 +41,8 @@ The DeepSeek Harness interface is shown in Chinese.
   `×` closes only the tab. The workbench remembers the tab order and the active tab.
   Closing the last tab shows a workspace chooser that stays open across reloads.
   Pick a workspace there or use `+` to open a tab again.
+  Both lists show your most recent workbench choices first.
+  Filtering keeps that order, and open tabs stay in place.
   Within the same browser session, each workspace keeps its reading position across tab switches and page reloads.
   You can hide the left sidebar entry on the plugin detail page.
 - **Move between the Sidebar and the workbench.** Use the button at the end of the rightmost column header.

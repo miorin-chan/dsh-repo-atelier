@@ -19,6 +19,7 @@ import {
   resolveWorkspaceTabs,
   resolveWorkspaceTargetSession,
   shortenWorkspacePath,
+  workspaceChoiceRanks,
   workspaceDisplayName,
   workspaceScopeId,
   workspaceTabLabel,
@@ -201,6 +202,7 @@ function menuPositionOf(trigger: HTMLElement | null): { left: number; top: numbe
 
 interface WorkspacePickerProps {
   items: readonly WorkbenchWorkspaceItem[]
+  getChoiceRanks: () => ReadonlyMap<string, number>
   tabs: readonly WorkbenchWorkspaceItem[]
   active: WorkbenchWorkspaceItem | null
   sessionWorkspace: WorkbenchWorkspaceItem | null
@@ -227,15 +229,20 @@ function navigateChoices(event: ReactKeyboardEvent<HTMLElement>) {
 
 /** The empty workbench and the + menu use the same registry, filter and selection action. */
 function WorkspaceChoices({
-  items, tabs, active, sessionWorkspace, onSelect, icons, t, inline = false,
+  items, getChoiceRanks, tabs, active, sessionWorkspace, onSelect, icons, t, inline = false,
 }: WorkspacePickerProps & { inline?: boolean }) {
   const [query, setQuery] = useState('')
+  // Background session updates must not move the row under the pointer or change Enter's target.
+  const [ranks] = useState(getChoiceRanks)
+  const ordered = useMemo(() => [...items].sort((a, b) => (
+    (ranks.get(a.workspaceId) ?? ranks.size) - (ranks.get(b.workspaceId) ?? ranks.size)
+  )), [items, ranks])
   const results = useRef<HTMLDivElement>(null)
   const Folder = icons?.IconFolderCloseRegular ?? FolderGlyph
   const Check = icons?.IconCheckOutlineMedium ?? CheckGlyph
   const opened = useMemo(() => new Set(tabs.map(item => item.workspaceId)), [tabs])
   const showSearch = items.length > SEARCH_THRESHOLD
-  const filtered = useMemo(() => (showSearch ? filterWorkspaces(items, query) : items), [items, query, showSearch])
+  const filtered = useMemo(() => (showSearch ? filterWorkspaces(ordered, query) : ordered), [ordered, query, showSearch])
   return (
     <>
       {showSearch ? (
@@ -502,6 +509,7 @@ function WorkspaceTabBar({ panelId, onClose, closeBinding, ...props }: Workspace
   const select = (id: string) => {
     if (id === active?.workspaceId) {
       // The user may have scrolled the current tab out of view before choosing it again.
+      onSelect(id)
       strip.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus()
       return
     }
@@ -688,7 +696,8 @@ export function WorkbenchPage({
     )
   }
 
-  const choices = { items, tabs, active, sessionWorkspace, onSelect: workspaceSelection.select, icons, t }
+  const getChoiceRanks = () => workspaceChoiceRanks(items, workspaceSelection.getRecentIds(), sessionsById, archivedSessionIds)
+  const choices = { items, getChoiceRanks, tabs, active, sessionWorkspace, onSelect: workspaceSelection.select, icons, t }
   const bar = <WorkspaceTabBar {...choices} panelId={panelId} onClose={workspaceSelection.close} closeBinding={closeBinding} />
   if (active === null) {
     return (

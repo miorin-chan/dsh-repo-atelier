@@ -26,6 +26,9 @@ export const WORKBENCH_WORKSPACE_STORAGE_KEY = 'dsh-repo-atelier.workbench.works
 /** Open Workspace ids in tab order, independent of the registry's sort order. */
 export const WORKBENCH_TABS_STORAGE_KEY = 'dsh-repo-atelier.workbench.tabs'
 
+/** Explicit workbench visits, most recent first, including closed tabs. */
+export const WORKBENCH_RECENT_STORAGE_KEY = 'dsh-repo-atelier.workbench.recent'
+
 /** Workspace metadata shared by the tab strip and its picker. */
 export interface WorkbenchWorkspaceItem {
   readonly workspaceId: string
@@ -69,6 +72,7 @@ export interface WorkspaceTabs {
 export interface WorkspaceSelectionStore {
   /** null needs a default. An empty list is the reader's explicit choice. */
   getSnapshot(): WorkspaceTabs | null
+  getRecentIds(): readonly string[]
   subscribe(listener: () => void): () => void
   select(workspaceId: string): void
   close(workspaceId: string): void
@@ -184,21 +188,24 @@ function workspaceTabs(ids: readonly string[], activeId: string | null): Workspa
   return Object.freeze({ ids: Object.freeze(ids), activeId })
 }
 
+/** Preserve an intentionally empty list, treating unusable data as missing. */
+function loadWorkspaceIds(storage: StorageLike | null, key: string): string[] | null {
+  try {
+    const raw = storage?.getItem(key)
+    const value: unknown = raw ? JSON.parse(raw) : null
+    if (!Array.isArray(value)) return null
+    const ids = [...new Set(value.filter(isWorkspaceId))]
+    return ids.length || value.length === 0 ? ids : null
+  } catch {
+    return null
+  }
+}
+
 function loadWorkspaceTabs(storage: StorageLike | null): WorkspaceTabs | null {
   const saved = loadLastWorkspaceId(storage)
-  let ids: string[] = []
-  try {
-    const raw = storage?.getItem(WORKBENCH_TABS_STORAGE_KEY)
-    const value: unknown = raw ? JSON.parse(raw) : null
-    if (Array.isArray(value)) {
-      if (value.length === 0) return workspaceTabs([], null)
-      ids = [...new Set(value.filter(isWorkspaceId))]
-    }
-  } catch {
-    // A malformed or inaccessible tab list can still have a usable saved selection.
-  }
-  if (ids.length === 0 && saved !== null) ids.push(saved)
-  if (ids.length === 0) return null
+  const ids = loadWorkspaceIds(storage, WORKBENCH_TABS_STORAGE_KEY) ?? (saved ? [saved] : null)
+  if (ids === null) return null
+  if (ids.length === 0) return workspaceTabs([], null)
   return workspaceTabs(ids, saved !== null && ids.includes(saved) ? saved : ids[0])
 }
 
@@ -230,10 +237,20 @@ export function resolveWorkspaceTabs(
 /** Persist only after an explicit action or reconciliation with a ready registry. */
 export function createWorkspaceSelectionStore(storage: StorageLike | null = defaultStorage()): WorkspaceSelectionStore {
   let current = loadWorkspaceTabs(storage)
+  let recent = loadWorkspaceIds(storage, WORKBENCH_RECENT_STORAGE_KEY) ?? (current?.activeId ? [current.activeId] : [])
   let pendingRestore = true
   const listeners = new Set<() => void>()
-  const update = (next: WorkspaceTabs | null) => {
+  const update = (next: WorkspaceTabs | null, nextRecent = recent) => {
     const changed = next !== current
+    const reordered = nextRecent !== recent
+    if (reordered || (pendingRestore && next !== null)) {
+      recent = nextRecent
+      try {
+        storage?.setItem(WORKBENCH_RECENT_STORAGE_KEY, JSON.stringify(recent))
+      } catch {
+        // Keep the in-memory order independent of tab persistence.
+      }
+    }
     // The initial selection may have come from the legacy single-id preference.
     if (!changed && (!pendingRestore || next === null)) return
     pendingRestore = false
@@ -249,22 +266,27 @@ export function createWorkspaceSelectionStore(storage: StorageLike | null = defa
   }
   return {
     getSnapshot: () => current,
+    getRecentIds: () => recent,
     subscribe(listener) {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
     select(workspaceId) {
-      if (!isWorkspaceId(workspaceId) || workspaceId === current?.activeId) return
+      if (!isWorkspaceId(workspaceId)) return
+      const visits = recent[0] === workspaceId ? recent : [workspaceId, ...recent.filter(id => id !== workspaceId)]
+      if (workspaceId === current?.activeId) return update(current, visits)
       const open = current?.ids ?? []
       const ids = open.includes(workspaceId) ? open : [...open, workspaceId]
-      update(workspaceTabs(ids, workspaceId))
+      update(workspaceTabs(ids, workspaceId), visits)
     },
     close(workspaceId) {
       if (!current?.ids.includes(workspaceId)) return
       update(retainWorkspaceTabs(current, id => id !== workspaceId))
     },
     reconcile(items, currentSessionId) {
-      update(resolveWorkspaceTabs(current, items, currentSessionId))
+      const registered = new Set(items.map(item => item.workspaceId))
+      const retained = recent.filter(id => registered.has(id))
+      update(resolveWorkspaceTabs(current, items, currentSessionId), retained.length === recent.length ? recent : retained)
     },
   }
 }
@@ -467,6 +489,30 @@ export function shortenWorkspacePath(path: string): string {
   const parts = homeNormalized.split(sep).filter((part, index) => part !== '' || index === 0)
   if (parts.length <= 4) return homeNormalized
   return `${parts[0]}${sep}${parts[1]}${sep}…${sep}${parts.slice(-2).join(sep)}`
+}
+
+/** Rank explicit visits first. For unvisited workspaces, use existing conversation activity. */
+export function workspaceChoiceRanks(
+  items: readonly WorkbenchWorkspaceItem[],
+  recentIds: readonly string[],
+  sessionsById: Readonly<Record<string, WorkbenchSessionSummary | undefined>> | null,
+  archivedSessionIds: readonly string[],
+): ReadonlyMap<string, number> {
+  const ranks = new Map(recentIds.map((id, index) => [id, index]))
+  const archived = new Set(archivedSessionIds)
+  const activity: { id: string; time: number }[] = []
+  for (const item of items) {
+    if (ranks.has(item.workspaceId)) continue
+    let time = -Infinity
+    for (const id of item.sessionIds) {
+      const session = sessionsById?.[id]
+      if (archived.has(id) || session?.blank || typeof session?.updatedAt !== 'number') continue
+      if (Number.isFinite(session.updatedAt)) time = Math.max(time, session.updatedAt)
+    }
+    if (time > -Infinity) activity.push({ id: item.workspaceId, time })
+  }
+  for (const { id } of activity.sort((a, b) => b.time - a.time)) ranks.set(id, ranks.size)
+  return ranks
 }
 
 /** Filter Workspaces by case-insensitive substring match over title, display name, or path. */

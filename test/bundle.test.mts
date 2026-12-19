@@ -1025,6 +1025,7 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     const choices = closed.body.props.children[2]
     const rows = choices.type(choices.props).props.children[1].props.children
     assert.equal(rows.length, 2)
+    assert.deepEqual(JSON.parse(storageMap.get('dsh-repo-atelier.workbench.recent')), ['ws-1', 'ws-2'])
     assert.equal(rows[1].props.children[2].props.children, 'vcs:workbench.currentSession')
     assert.equal(rows[0].props['aria-description'], '/Users/dev/alpha')
     rows[0].props.onClick()
@@ -1033,6 +1034,12 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     assert.equal(render().picker.props.active, null)
     render().picker.props.onSelect('ws-2')
     assert.equal(render().panel.props.scopeId, 'ws:ws-2')
+    key(0, 'Delete')
+    const reopened = render().body.props.children[2]
+    const reordered = reopened.type(reopened.props).props.children[1].props.children
+    assert.deepEqual(reordered.map(row => row.props['aria-description']), ['/Users/dev/beta', '/Users/dev/alpha'])
+    assert.deepEqual(workspaces.map(item => item.workspaceId), ['ws-1', 'ws-2'])
+    reordered[0].props.onClick()
 
     // Unbound global workbench shortcut toggles between main panel and conversation.
     const workbenchCmd = commands.find(cmd => cmd.id === 'vcs.workbench.toggle')
@@ -1283,6 +1290,7 @@ test('bidirectional interconnection hands off reading context between right side
     const returned = renderWorkbench(workbenchTree)
     assert.equal(returned.panel.props.scopeId, 'ws:ws-2')
     assert.deepEqual(returned.picker.props.tabs.map(item => item.workspaceId), ['ws-2', 'ws-3'])
+    assert.deepEqual(JSON.parse(localMap.get('dsh-repo-atelier.workbench.recent')).slice(0, 2), ['ws-2', 'ws-3'])
     returned.tabs[0].close.props.onClick({ detail: 1 })
     assert.equal(renderWorkbench(workbenchTree).panel.props.scopeId, 'ws:ws-3')
     sidebarJumpBtn.props.onClick({ stopPropagation() {} })

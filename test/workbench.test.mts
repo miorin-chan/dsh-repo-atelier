@@ -16,8 +16,10 @@ import {
   WORKBENCH_ENABLED_STORAGE_KEY,
   WORKBENCH_PANEL_ID,
   WORKBENCH_PANEL_ORDER,
+  WORKBENCH_RECENT_STORAGE_KEY,
   WORKBENCH_TABS_STORAGE_KEY,
   WORKBENCH_WORKSPACE_STORAGE_KEY,
+  workspaceChoiceRanks,
   workspaceDisplayName,
   workspaceScopeId,
   workspaceTabLabel,
@@ -200,6 +202,69 @@ test('legacy selections migrate without a notification, and selecting a tab keep
   unsub()
   store.select('ws-3')
   assert.equal(notifications, 2)
+})
+
+test('explicit workbench visits outlive closed tabs and never reorder the tab strip', () => {
+  const storage = memoryStorage()
+  const store = createWorkspaceSelectionStore(storage)
+  store.reconcile(workspaces, 's-1')
+  store.select('ws-3')
+  store.select('ws-2')
+  store.select('ws-3')
+  store.select('ws-3')
+  assert.deepEqual(store.getSnapshot().ids, ['ws-1', 'ws-3', 'ws-2'])
+  assert.deepEqual(store.getRecentIds(), ['ws-3', 'ws-2'])
+  store.close('ws-3')
+  assert.equal(store.getSnapshot().activeId, 'ws-2')
+  assert.deepEqual(store.getRecentIds(), ['ws-3', 'ws-2'], 'automatic neighbor selection is not a visit')
+  store.select('ws-2')
+  store.close('ws-2')
+  store.close('ws-1')
+  const restored = createWorkspaceSelectionStore(storage)
+  restored.reconcile(workspaces, 's-1')
+  assert.deepEqual(restored.getSnapshot(), { ids: [], activeId: null })
+  assert.deepEqual(restored.getRecentIds(), ['ws-2', 'ws-3'])
+  restored.reconcile([workspaces[0], workspaces[2]], 's-1')
+  assert.deepEqual(createWorkspaceSelectionStore(storage).getRecentIds(), ['ws-3'])
+})
+
+test('recent choices survive legacy, invalid, duplicate and inaccessible stored ids', () => {
+  const storage = memoryStorage({
+    [WORKBENCH_WORKSPACE_STORAGE_KEY]: 'ws-2',
+    [WORKBENCH_RECENT_STORAGE_KEY]: '{',
+  })
+  const store = createWorkspaceSelectionStore(storage)
+  store.reconcile(workspaces, null)
+  store.close('ws-2')
+  assert.deepEqual(createWorkspaceSelectionStore(storage).getRecentIds(), ['ws-2'])
+  storage.setItem(WORKBENCH_RECENT_STORAGE_KEY, '["ws-3",null," ","gone","ws-1","ws-3"]')
+  const restored = createWorkspaceSelectionStore(storage)
+  restored.reconcile(workspaces, null)
+  assert.deepEqual(restored.getRecentIds(), ['ws-3', 'ws-1'])
+  assert.equal(storage.getItem(WORKBENCH_RECENT_STORAGE_KEY), '["ws-3","ws-1"]')
+  const denied = createWorkspaceSelectionStore({
+    getItem() { throw new Error('denied') }, setItem() { throw new Error('denied') },
+  })
+  denied.select('ws-3')
+  denied.select(' ')
+  denied.close('ws-3')
+  assert.deepEqual(denied.getRecentIds(), ['ws-3'])
+})
+
+test('unvisited choices use the latest valid, non-blank and non-archived session, with stable ties', () => {
+  const sessions = {
+    's-1': { updatedAt: 10 }, 's-2': { updatedAt: 5 }, 's-3': { updatedAt: 25 },
+  }
+  const rank = (recent: string[], rows = sessions, archived: string[] = []) =>
+    [...workspaceChoiceRanks(workspaces, recent, rows, archived).keys()]
+  assert.deepEqual(rank(['ws-3']), ['ws-3', 'ws-2', 'ws-1'])
+  assert.deepEqual(rank(['ws-1']), ['ws-1', 'ws-2'])
+  assert.deepEqual(rank([], sessions, ['s-3']), ['ws-1', 'ws-2'])
+  assert.deepEqual(rank([], { ...sessions, 's-3': { updatedAt: 10 } }), ['ws-1', 'ws-2'])
+  assert.deepEqual([...workspaceChoiceRanks(workspaces, [], {
+    's-1': { updatedAt: NaN }, 's-2': { updatedAt: Infinity }, 's-3': { updatedAt: 25, blank: true },
+  }, []).keys()], [])
+  assert.deepEqual([...workspaceChoiceRanks(workspaces, ['ws-2'], null, []).keys()], ['ws-2'])
 })
 
 test('closing the last tab persists an empty strip even with an active session or stale selection', () => {
