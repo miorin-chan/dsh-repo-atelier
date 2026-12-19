@@ -568,6 +568,28 @@ test('the panel shortcut opens the page, collapses the Sidebar, and reveals it a
   }
 })
 
+test('only the first visible global workbench column clears the macOS window controls', () => {
+  const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
+  const first = css.match(/\[data-platform='darwin'\] \.vcs-workbench-shell \.vcs-column:first-child\s*\{([^}]+)\}/u)?.[1] ?? ''
+  assert.match(first, /container: vcs-workbench-leading \/ inline-size;/u)
+  // An expanded sidebar leaves the leading clearance unset even though the top clearance remains.
+  const header = width => {
+    const query = `@container vcs-workbench-leading (${width}) and style(--dsh-frame-leading-clearance)`
+    return css.split(query)[1]?.match(/^\s*\{\s*\.vcs-column-head\s*\{([^}]+)\}/u)?.[1] ?? ''
+  }
+  assert.match(header('width < 760px'), /margin-top: var\(--dsh-frame-top-clearance, 0px\);/u)
+  assert.match(header('width >= 760px'), /padding-inline-start: var\(--dsh-frame-leading-clearance\);/u)
+  // Long workspace and repository names must leave the trailing Session button reachable.
+  assert.match(css, /\.vcs-crumbs \{[^}]*flex-shrink: 1;/u)
+  assert.match(css, /\.vcs-crumb \{[^}]*flex-shrink: 1;[^}]*min-width: 26px;/u)
+})
+
+test('the workspace switcher keeps the focus ring inside its clipped header on menu dismissal', () => {
+  const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
+  const focus = css.match(/\.vcs-ws-button:focus-visible\s*\{([^}]+)\}/u)?.[1] ?? ''
+  assert.match(focus, /outline-offset: calc\(-1 \* var\(--dsw-focus-ring-width, 2px\)\);/u)
+})
+
 test('workspace search shows focus on its rounded border without a separate outline', () => {
   const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
   const focus = css.match(/\.vcs-ws-search:focus\s*\{([^}]+)\}/u)?.[1] ?? ''

@@ -1,6 +1,6 @@
 /* DSH entry-point styles for `dsh-repo-atelier`: the conversation turn-tail
-   banner (and hiding DSH's shipped changed-files card) plus the right-Sidebar
-   tab chip title. Panel body styles live in `@miorin/repo-atelier`. */
+   banner, right-Sidebar tab title and global workbench. Panel body styles
+   live in `@miorin/repo-atelier`. */
 
 /* Turn-tail entry ---------------------------------------------------------- */
 
@@ -198,6 +198,49 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* Like Code review, clear shell.leading only where it covers the page.
+   Folding can bring any column to the left edge. Use that column's width
+   with Atelier's narrow breakpoint so a wide window can still host a narrow list. */
+html[data-platform='darwin'] .vcs-workbench-shell .vcs-column:first-child {
+  container: vcs-workbench-leading / inline-size;
+}
+
+/* Only a collapsed sidebar publishes the leading clearance. */
+@container vcs-workbench-leading style(--dsh-frame-leading-clearance) {
+  /* Let long labels yield to the toolbar, keeping both back arrows reachable. */
+  .vcs-crumbs {
+    flex-shrink: 1;
+    min-width: 56px;
+  }
+
+  .vcs-crumb {
+    flex-shrink: 1;
+    min-width: 26px;
+  }
+}
+
+@container vcs-workbench-leading (width < 760px) and style(--dsh-frame-leading-clearance) {
+  .vcs-column-head {
+    margin-top: var(--dsh-frame-top-clearance, 0px);
+  }
+
+  /* The back button shares a narrow History header with both pickers.
+     Keep short names readable and let long names yield to the menus. */
+  .vcs-crumbs + .vcs-column-subject {
+    gap: 4px;
+  }
+
+  .vcs-column-subject > .vcs-repo-title {
+    max-width: 25%;
+  }
+}
+
+@container vcs-workbench-leading (width >= 760px) and style(--dsh-frame-leading-clearance) {
+  .vcs-column-head {
+    padding-inline-start: var(--dsh-frame-leading-clearance);
+  }
+}
+
 .vcs-workbench-empty {
   align-items: center;
   justify-content: center;
@@ -247,6 +290,10 @@
 .vcs-ws-button {
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
+}
+
+.vcs-workbench-shell .vcs-ws-button:focus-visible {
+  outline-offset: calc(-1 * var(--dsw-focus-ring-width, 2px));
 }
 
 .vcs-ws-label {
