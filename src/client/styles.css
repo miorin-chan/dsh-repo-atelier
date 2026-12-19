@@ -220,40 +220,6 @@
   --vcs-divider-top: 0;
 }
 
-/* Atelier's localized repository count already names the column. Its folded
-   back button keeps its tooltip and accessible name without repeating the tab. */
-.vcs-ws-panel [data-column='repos'] > .vcs-column-subject > :first-child {
-  max-width: 100%;
-}
-
-.vcs-ws-panel [data-column='repos'] > .vcs-column-subject > .vcs-column-meta:first-child {
-  color: var(--dsw-alias-label-primary);
-  font-size: inherit;
-  font-weight: 600;
-}
-
-.vcs-ws-panel .vcs-crumb[data-column='repos'] {
-  padding-inline: 5px;
-}
-
-.vcs-ws-panel .vcs-crumb[data-column='repos'] .vcs-crumb-label {
-  display: none;
-}
-
-.vcs-ws-panel .vcs-crumbs {
-  flex-shrink: 1;
-  min-width: 56px;
-}
-
-.vcs-ws-panel .vcs-crumb {
-  flex-shrink: 1;
-  min-width: 26px;
-}
-
-.vcs-ws-panel .vcs-crumbs:has(> :only-child) {
-  min-width: 26px;
-}
-
 .vcs-workbench-empty {
   align-items: center;
   justify-content: center;

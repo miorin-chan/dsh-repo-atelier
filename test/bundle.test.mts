@@ -590,8 +590,8 @@ test('only the workspace tab row reserves space for macOS controls, independent 
   assert.match(bar, /padding-inline-start: var\(--dsh-frame-leading-clearance, 10px\);/u)
   assert.doesNotMatch(css, /vcs-workbench-leading|\.vcs-column-head\s*\{[^}]*(margin-top|padding-inline-start)/u)
   assert.match(css, /\.vcs-ws-tabs \{[^}]*min-width: 0;[^}]*overflow-x: auto;/u)
-  assert.match(css, /\.vcs-crumbs \{[^}]*flex-shrink: 1;/u)
-  assert.match(css, /\.vcs-crumb \{[^}]*flex-shrink: 1;[^}]*min-width: 26px;/u)
+  // Atelier names folded columns as text and gives the count the title when the workbench drops the scope name.
+  assert.doesNotMatch(css, /\.vcs-crumb|\.vcs-column-subject/u)
   // Right-sidebar headers align to DSH's 76px conversation rule (38 + 38) with inset column rules;
   // the global workbench restores 44px headers with flush T-junction dividers beneath its tab bar.
   assert.match(css, /\.vcs-root \{[^}]*--vcs-header-height: 38px;[^}]*--vcs-divider-top: 6px;/u)
@@ -1273,7 +1273,7 @@ test('bidirectional interconnection hands off reading context between right side
       sidebarWidth: 420,
     }))
 
-    // 1. Right sidebar passes an up-left titleJump for a session belonging to a registered workspace.
+    // 1. Right sidebar passes an up-left viewJump for a session belonging to a registered workspace.
     const sidebarSlot = activeSlots.get('sidebar.right.pane.tab')
     const sidebarTree = sidebarSlot.component({
       sessionId: 's2',
@@ -1281,21 +1281,21 @@ test('bidirectional interconnection hands off reading context between right side
       useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
       useWorkspaces,
     })
-    const sidebarJump = sidebarTree.props.children.props.titleJump
-    assert.ok(sidebarJump, 'right sidebar exposes titleJump when workspace matches')
+    const sidebarJump = sidebarTree.props.children.props.viewJump
+    assert.ok(sidebarJump, 'right sidebar exposes viewJump when workspace matches')
     assert.equal(sidebarJump.direction, 'up-left')
     assert.equal(sidebarJump.label, 'vcs:workbench.openInWorkbench')
     assert.equal(sidebarJump.title, 'vcs:workbench.openInWorkbenchTitle:Beta')
 
-    // Ungrouped session omits titleJump cleanly.
+    // Ungrouped session omits viewJump cleanly.
     const ungroupedTree = sidebarSlot.component({
       sessionId: 's-orphan',
       useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
       useWorkspaces,
     })
-    assert.equal(ungroupedTree.props.children.props.titleJump, undefined)
+    assert.equal(ungroupedTree.props.children.props.viewJump, undefined)
 
-    // Activating the sidebar title jump hands off reading content (preserving tiled + workbench geometry) and opens workbench.
+    // Activating the sidebar view jump hands off reading content (preserving tiled + workbench geometry) and opens workbench.
     sidebarJump.onJump()
     assert.equal(activePanelId, 'dsh-repo-atelier-workbench')
     assert.equal(localMap.get('dsh-repo-atelier.workbench.workspace'), 'ws-2')
@@ -1307,7 +1307,7 @@ test('bidirectional interconnection hands off reading context between right side
     assert.equal(handedToWorkbench.historyFolded, true, 'and History folds beside it')
     assert.equal(handedToWorkbench.sidebarWidth, 420, 'workbench layout geometry preserved')
 
-    // 2. Global workbench passes a down-right titleJump targeting the workspace's active/recent session.
+    // 2. Global workbench passes a down-right viewJump targeting the workspace's active/recent session.
     const mainSlot = activeSlots.get('main')
     const workbenchTree = mainSlot.component({
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
@@ -1316,13 +1316,13 @@ test('bidirectional interconnection hands off reading context between right side
     const { panel: workbenchPanel, add } = renderWorkbench(workbenchTree)
     assert.equal(workbenchPanel.props.scopeId, 'ws:ws-2')
     assert.equal(workbenchPanel.props.focusRequest, 1, 'ascending bumps workbench focusRequest')
-    const sessionJump = workbenchPanel.props.titleJump
-    assert.ok(sessionJump, 'global workbench exposes down-right titleJump')
+    const sessionJump = workbenchPanel.props.viewJump
+    assert.ok(sessionJump, 'global workbench exposes down-right viewJump')
     assert.equal(sessionJump.direction, 'down-right')
     assert.equal(sessionJump.label, 'vcs:workbench.openInSession')
     assert.equal(sessionJump.title, 'vcs:workbench.returnToCurrentSessionTitle:Beta Chat')
 
-    // Activating the workbench title jump descends to s2, exits tiled mode, keeps sidebar geometry, and opens VCS tab.
+    // Activating the workbench view jump descends to s2, exits tiled mode, keeps sidebar geometry, and opens VCS tab.
     sessionMap.set('vcs:ws:ws-2', JSON.stringify({
       repo: '/Users/dev/beta/next',
       node: '1122334455667',
@@ -1351,7 +1351,7 @@ test('bidirectional interconnection hands off reading context between right side
     })
     const { panel: gammaPanel } = renderWorkbench(gammaPage)
     assert.equal(gammaPanel.props.scopeId, 'ws:ws-3')
-    const gammaJump = gammaPanel.props.titleJump
+    const gammaJump = gammaPanel.props.viewJump
     assert.equal(gammaJump.direction, 'down-right')
     assert.equal(gammaJump.title, 'vcs:workbench.openInNewSessionTitle')
     gammaJump.onJump()
@@ -1384,7 +1384,7 @@ test('bidirectional interconnection hands off reading context between right side
     assert.deepEqual(JSON.parse(localMap.get('dsh-repo-atelier.workbench.tabs')), ['ws-2'])
     assert.equal(renderWorkbench(workbenchTree).panel.props.scopeId, 'ws:ws-2')
 
-    // 4. Turning off the global workbench in plugin settings immediately omits the right-sidebar titleJump.
+    // 4. Turning off the global workbench in plugin settings immediately omits the right-sidebar viewJump.
     const configSlot = activeSlots.get('plugins.bundle.config')
     const configTree = configSlot.component({ view: 'page' })
     configTree.type(configTree.props).props.children.props.control.props.onChange(false)
@@ -1393,7 +1393,7 @@ test('bidirectional interconnection hands off reading context between right side
       useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
       useWorkspaces,
     })
-    assert.equal(disabledSidebarTree.props.children.props.titleJump, undefined)
+    assert.equal(disabledSidebarTree.props.children.props.viewJump, undefined)
   } finally {
     globalThis.localStorage = previousLocalStorage
     globalThis.sessionStorage = previousSessionStorage
@@ -1478,23 +1478,23 @@ test('host Tooltip primitive wraps entry surfaces and omits native title attribu
     assert.equal(bannerWrap.props.portal, true)
     assert.equal(bannerWrap.children[0].props.title, undefined)
 
-    // 3. Sidebar and global workbench both supply structured titleJump metadata for TitleJumpButton's host Tooltip.
+    // 3. Sidebar and global workbench both supply structured viewJump metadata for the layout menu's jump item and its host Tooltip.
     const sidebarTree = activeSlots.get('sidebar.right.pane.tab').component({
       sessionId: 's1',
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
       useWorkspaces,
     })
-    assert.equal(sidebarTree.props.children.props.titleJump.direction, 'up-left')
-    assert.equal(sidebarTree.props.children.props.titleJump.title, 'vcs:workbench.openInWorkbenchTitle:Alpha')
+    assert.equal(sidebarTree.props.children.props.viewJump.direction, 'up-left')
+    assert.equal(sidebarTree.props.children.props.viewJump.title, 'vcs:workbench.openInWorkbenchTitle:Alpha')
 
     const wbPage = activeSlots.get('main').component({
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useWorkspaces,
     })
     const { panel: wbPanel } = renderWorkbench(wbPage)
-    assert.equal(wbPanel.props.titleJump.direction, 'down-right')
-    assert.equal(wbPanel.props.titleJump.title, 'vcs:workbench.returnToCurrentSessionTitle:Alpha Chat')
+    assert.equal(wbPanel.props.viewJump.direction, 'down-right')
+    assert.equal(wbPanel.props.viewJump.title, 'vcs:workbench.returnToCurrentSessionTitle:Alpha Chat')
   } finally {
     globalThis.localStorage = previousLocalStorage
     globalThis.document = previousDocument

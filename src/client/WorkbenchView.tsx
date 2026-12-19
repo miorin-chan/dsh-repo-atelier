@@ -513,7 +513,7 @@ export function WorkbenchPage({
             visible={true}
             focusRequest={focusRequest}
             headerLeading={false}
-            titleJump={showSessionJump ? {
+            viewJump={showSessionJump ? {
               direction: 'down-right',
               label: t('workbench.openInSession'),
               title: sessionJumpTitle(sessionTarget, t),

@@ -662,7 +662,7 @@ export function apply(ctx: Context): void {
           focusRequest={focusRequest}
           presentation={presentation}
           turnGraph={turnGraph}
-          titleJump={canOpenWorkbench ? {
+          viewJump={canOpenWorkbench ? {
             direction: 'up-left',
             label: panelT('workbench.openInWorkbench'),
             title: panelT('workbench.openInWorkbenchTitle', { name: workspaceDisplayName(sessionWorkspace) }),
