@@ -14,14 +14,14 @@ This plugin was published as `@miorin/dsh-vcs-panel` up to 0.1.7.
 
 ## Screenshots
 
-The DeepSeek Harness interface is shown in Chinese.
+English docs show the English interface; [README.zh.md](README.zh.md) shows the Chinese interface.
 
-![Git commit graph and the selected commit’s inline diff](docs/assets/screenshots/main-light.png)
+![Git commit graph and the selected commit’s inline diff](docs/assets/screenshots/main-en-light.png)
 
-- Sidebar guide entry · [Light](docs/assets/screenshots/entry-light.png) ·
-  [Dark](docs/assets/screenshots/entry-dark.png)
-- Commit graph and diff · [Light](docs/assets/screenshots/main-light.png) ·
-  [Dark](docs/assets/screenshots/main-dark.png)
+- Sidebar guide entry · [Light](docs/assets/screenshots/entry-en-light.png) ·
+  [Dark](docs/assets/screenshots/entry-en-dark.png)
+- Commit graph and diff · [Light](docs/assets/screenshots/main-en-light.png) ·
+  [Dark](docs/assets/screenshots/main-en-dark.png)
 
 ## Features
 
