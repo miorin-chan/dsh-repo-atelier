@@ -61,7 +61,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   右侧栏正展开且活动页签是 VCS 时 `hide(tab.id)` 收起右侧栏——页签与正文保持挂载，宿主滑走的是面板本身，
   避免关闭页签后先卸载内容再收起造成的跳变；否则 `openTab('vcs')` 打开或显示页签。
   正文通过框架注入的 `useTabInfo()` 读取 `tab`：`SidebarVcsView` 跟踪 `tab.visible` 与 `tab.navigation.revision`，
-  从隐藏切为可见时即使 `revision === 0` 也递增 `focusRequest`，面板据此按自己的焦点规则认领焦点。
+  从隐藏切为可见时即使 `revision === 0` 也递增 `focusRequest`，面板据此按自己的焦点规则认领焦点；
+  并通过 `tab.actions.bindCommands({ refresh })` 将宿主页签刷新命令转发为 `sendPanelCommand(sessionId, 'refresh')`。
 - **仓库栏与平铺的全屏与命令**：`SidebarVcsView` 从 `useTabInfo()` 读取 `sidebar.fullscreen` 与 `panel.isFloating`，
   需要宽度时用 `ctx.sidebarRight.commandTarget(.vcs-root)` 取得本页签所在窗格，再调用 `toggleFullscreen(target)`，
   与右侧栏自己的全屏按钮走同一个动作，不需要 `ctx.shortcuts.invoke()`。

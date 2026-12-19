@@ -655,7 +655,7 @@ test('SidebarVcsView passes visible and bumps focusRequest on visibility transit
         const idx = hookIndex++
         const prev = hooks[idx]
         if (prev === undefined || !sameDeps(prev.deps, deps)) {
-          const entry = { create, deps }
+          const entry = { create, deps, dispose: prev?.dispose }
           hooks[idx] = entry
           pendingEffects.push(entry)
         }
@@ -690,7 +690,10 @@ test('SidebarVcsView passes visible and bumps focusRequest on visibility transit
         hookIndex = 0
         const tree = SidebarVcsView({ sessionId: 's1', useTabInfo: () => ({ tab }) })
         while (pendingEffects.length > 0) {
-          pendingEffects.shift().create()
+          const entry = pendingEffects.shift()
+          entry.dispose?.()
+          const cleanup = entry.create()
+          entry.dispose = typeof cleanup === 'function' ? cleanup : undefined
         }
         hookIndex = 0
         return SidebarVcsView({ sessionId: 's1', useTabInfo: () => ({ tab }) }).props.children.props
@@ -724,6 +727,25 @@ test('SidebarVcsView passes visible and bumps focusRequest on visibility transit
     const navigated = runner.render({ visible: true, navigation: { revision: 1 } })
     assert.equal(navigated.visible, true)
     assert.equal(navigated.focusRequest, 1)
+  }
+
+  // Case 3: tab.actions.bindCommands wires the host tab refresh command to the panel command bus.
+  {
+    const runner = createRunner()
+    let bound = null
+    let disposed = 0
+    const actions = {
+      bindCommands(commands) {
+        bound = commands
+        return () => { disposed += 1 }
+      },
+    }
+    runner.render({ visible: true, navigation: { revision: 0 }, actions })
+    assert.equal(typeof bound?.refresh, 'function', 'SidebarVcsView binds the host tab refresh command')
+    assert.equal(disposed, 0)
+    bound.refresh()
+    runner.render({ visible: true, navigation: { revision: 0 }, actions: undefined })
+    assert.equal(disposed, 1, 'changing or clearing tab actions disposes the previous binding')
   }
 })
 

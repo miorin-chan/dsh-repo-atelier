@@ -631,6 +631,12 @@ export function apply(ctx: Context): void {
       if (becameVisible || navigated) setFocusRequest(value => value + 1)
     }, [navRevision, tab.visible])
 
+    useEffect(() => (
+      tab.actions?.bindCommands?.({
+        refresh: () => { sendPanelCommand(props.sessionId, 'refresh') },
+      })
+    ), [props.sessionId, tab.actions])
+
     const onTitleChange = useCallback((snapshot: TabTitleSnapshot) => {
       tabTitles.set(props.sessionId, snapshot)
     }, [props.sessionId])
