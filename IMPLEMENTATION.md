@@ -69,47 +69,64 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   仓库栏按三栏的折叠规则放进现有宽度，不请求全屏。
   「切换仓库栏」`vcs.view.overview` 与「切换平铺」`vcs.view.tile` 在同一可选作用域注册，`defaults: {}`；
   命令解析出屏幕上的会话后，必要时先打开页签，再经 Repo Atelier 的 `sendPanelCommand` 按会话投递。
-- **全局版本工作台与详情页开关**：在 `plugins.bundle.config`（`key: '@miorin/dsh-repo-atelier'`）
-  基于 `@miorin/dsh-plugin-knobs-ui` 渲染「在左侧栏显示版本工作台」开关（`view === 'page'` 时显示，
-  原生 `Switch` 缺失时回退为可访问 `role="switch"` 按钮），
-  状态存在 `localStorage` 的 `dsh-repo-atelier.workbench.enabled`（默认开启）。
+- **全局版本工作台与详情页开关。** 插件在 `plugins.bundle.config` 注册设置页（`key: '@miorin/dsh-repo-atelier'`）。
+  当 `view === 'page'` 时，使用 `@miorin/dsh-plugin-knobs-ui` 渲染「在左侧栏显示版本工作台」开关。
+  原生 `Switch` 缺失时回退为带 `role="switch"` 的按钮。
+  开关默认开启，状态存在 `localStorage` 的 `dsh-repo-atelier.workbench.enabled`。
   开启时在 `main`（`key: 'dsh-repo-atelier-workbench'`）挂载 `WorkbenchPage`、
   在 `sidebar.panellist`（`id: 'dsh-repo-atelier-workbench'`、`order: 21`，
   紧邻原生「代码评审」`20`）挂载单色 `WorkbenchNavIcon`（不注册 `sidebar.panellist.trailing`）；
   关闭时若 `layout.panelInfo` 正指向该面板则先 `selectPanel(null)` 再卸载两个槽位，不额外干涉会话右侧栏。
-  `WorkbenchPage` 订阅 `main` 插槽的 `useWorkspaces` 与共享工作区选择存储 `createWorkspaceSelectionStore`，
-  按「上次所选 `dsh-repo-atelier.workbench.workspace` → 当前活跃会话所属工作区 → 列表首项」解析活动工作区，经
-  `<RepoAtelier key={scopeId} scopeId="ws:<id>" headerLeading={<WorkspaceSwitcher … />} headerTrailing={<OpenInSessionButton … />} />`
-  注入单行面包屑工作区切换器与会话右侧栏跳转按钮，不传 `presentation`。
   可选的 `['shortcuts', 'layout']` 作用域注册默认空绑定的 `vcs.workbench.toggle` 命令。
+- **工作区标签与持久化。** [WorkbenchPage](src/client/WorkbenchView.tsx) 订阅 `main` 插槽的 `useWorkspaces`，
+  与右侧栏跳转共用 [createWorkspaceSelectionStore](src/client/workbench.ts)。
+  `localStorage` 中的 `dsh-repo-atelier.workbench.workspace` 保存当前工作区 ID，
+  `dsh-repo-atelier.workbench.tabs` 保存有序 ID 数组（JSON）。
+  只有旧的单项选择时，用它恢复首个标签。
+  仅在 DSH 工作区列表就绪后校正选择，避免加载中的空列表清掉标签。
+  没有有效标签时，先选当前主会话所属工作区，再选列表首项。
+  标签操作与恢复规则见[工作区标签栏](DESIGN.md#工作区标签栏)。
+- **工作台布局与作用域。** `WorkbenchPage` 在面板上方渲染 `WorkspaceTabBar`。
+  macOS 只在标签栏使用宿主的 `--dsh-frame-top-clearance` 与 `--dsh-frame-leading-clearance` 给窗口控件留出空间。
+  「＋」菜单使用宿主已有的工作区元数据。仅当前标签挂载 `RepoAtelier`，非当前标签不触发仓库扫描。
+  `ViewErrorBoundary` 的 `key` 和 `RepoAtelier` 的 `scopeId` 都取 `ws:<workspaceId>`，
+  复用面板在 `sessionStorage` 按作用域保存的阅读状态。
+  页面刷新后仍可恢复，新开浏览器会话时只恢复标签顺序和当前项。
+  面板找不到仓库时，工作台的翻译函数将两条会话提示换成工作区提示。
+  `headerLeading={false}` 省去默认目录名，让面板本地化的仓库计数成为栏标题。
+  `headerTrailing` 按需提供 `OpenInSessionButton`，不传 `presentation`。
 - **右侧栏 ↔ 全局工作台双向互联**：
   - 两个方向都由 Repo Atelier 的阅读快照携带当前仓库跟随的路径、读法、阅读行和版本。
     目标先恢复原来的滚动位置，交接本身不触发跨版本比较。
     `p` 由面板在文件上处理，宿主无需注册全局快捷键。
   - 右侧栏 `SidebarVcsView` 订阅工作台开关与 `useWorkspaces`（缺失时退回可选的 `ctx.workspaces`），当开关开启、
     当前会话命中已注册工作区且 `ctx.layout.selectPanel` 可用时，通过 `headerTrailing` 渲染 `OpenInWorkbenchButton`；
-    点击调用 `handoffReadingState(sessionId, 'ws:<workspaceId>', { preserveTiled: true })`、
-    更新共享工作区选择并递增工作台 `focusRequest`，再调用 `ctx.layout.selectPanel(WORKBENCH_PANEL_ID)`。
+    点击后先调用 `handoffReadingState(sessionId, 'ws:<workspaceId>', { preserveTiled: true })`，
+    再由 `workspaceSelection.select(workspaceId)` 激活或追加工作区标签。
+    递增工作台 `focusRequest` 后调用 `ctx.layout.selectPanel(WORKBENCH_PANEL_ID)`。
   - 全局工作台 `WorkbenchPage` 经 `resolveWorkspaceTargetSession` 结合 `archivedSessionIds` 与 `ctx.sessions.list`
-    解析目标会话（当前活跃会话 → 最近活跃非空白未归档会话 → 最新空白会话 → 工作区新建/复用），在 `ctx.uiWorkspace`
-    （或回到当前会话时的 `ctx.layout.selectPanel(null)`）可用时通过 `headerTrailing` 渲染 `OpenInSessionButton`；
-    点击调用 `handoffReadingState('ws:<workspaceId>', targetSessionId, { preserveTiled: false })`（新建空白会
-    话时在 `ctx.uiWorkspace.openWorkspace(workspaceId, beforeOpen)` 的同步回调中交接），
+    在当前标签的工作区内解析目标会话，选择顺序见[与会话右侧栏互跳](DESIGN.md#与会话右侧栏互跳)。
+    `ctx.uiWorkspace`（或回到当前会话时的 `ctx.layout.selectPanel(null)`）可用时显示 `OpenInSessionButton`。
+    点击调用 `handoffReadingState('ws:<workspaceId>', targetSessionId, { preserveTiled: false })`。
+    新建空白会话时在 `ctx.uiWorkspace.openWorkspace(workspaceId, beforeOpen)` 的同步回调中交接。
     随后通过 `scheduleSidebarVcsOpen` 在会话右侧栏 store 接管就绪后调用 `ctx.sidebarRight.openTab('vcs')`
     （已驻留会话同步完成，首次打开的冷会话按帧重试并在切走或卸载时取消）。
 - **隐藏宿主改动卡片**：`workspace-changes` 拒绝 `maxFiles: 0`，因此 `cordis.patch.yml` 不改动宿主配置，
   改由样式规则 `[data-turn-tail] [data-changed-files] { display: none !important; }` 仅隐藏文件卡片，
   保留改动记录器与 `present` 交付卡片。
   宿主 DOM 标记变更时仅退化为重新显示原卡片。
-- **原语、主题与词条**：`apply` 先把宿主模块表里的 `@deepseek-ai/dsh-client-ui-primitives`（`try/catch`
-  可选读取）交给 `provideAtelierPrimitives`（涵盖 `Button`、`Input`、`SegmentedControl`、
-  `Checkbox`、`StateDot`、`Tooltip`、搜索图标与代码高亮），插件自身的页签标题、轮末横幅、工作区切换器与互
-  跳按钮也共用 `@miorin/repo-atelier/react` 导出的 `Tooltip` 包装（宿主存在 `Tooltip` 时不留原生 `title`，
-  缺失时退回原生 `title`），并以 `provideAtelierTokenPrefix('--dsw-')` 让内联颜色与委托气泡解析到 DSH 主题；
-  样式把 `atelierStyles('--dsw-')` 与插件自有的 [styles.css](src/client/styles.css)（轮末横幅、
-  页签标题与隐藏宿主改动卡片规则）拼入单个 `<style data-plugin="dsh-repo-atelier">`。
-  `vcs` 命名空间注册的是 Repo Atelier 词条与插件入口文案（[entry-locales.ts](src/client/entry-locales.ts)：
-  引导卡片、快捷键与轮末横幅）合并后的八语字典；未知 locale 跟随宿主回退到英文。
+- **原语、主题与词条**：`apply` 先把宿主模块表里的 `@deepseek-ai/dsh-client-ui-primitives`
+  （`try/catch` 可选读取）交给 `provideAtelierPrimitives`（涵盖 `Button`、`Input`、
+  `SegmentedControl`、`Checkbox`、`StateDot`、`Tooltip`、搜索图标与代码高亮）。
+  标签栏复用同一模块提供的文件夹、加号、关闭与勾选图标。
+  页签标题、轮末横幅、工作区标签栏与互跳按钮共用 `@miorin/repo-atelier/react` 的 `Tooltip`。
+  仅在缺少宿主 `Tooltip` 时使用原生 `title`。
+  `provideAtelierTokenPrefix('--dsw-')` 让内联颜色与委托气泡使用 DSH 主题。
+  样式把 `atelierStyles('--dsw-')` 与插件自有的 [styles.css](src/client/styles.css)（轮末横幅、页签标题、
+  工作区标签栏与隐藏宿主改动卡片规则）拼入单个 `<style data-plugin="dsh-repo-atelier">`。
+  `vcs` 命名空间合并注册 Repo Atelier 词条和[插件入口文案](src/client/entry-locales.ts)，
+  涵盖引导卡片、快捷键、轮末横幅与全局工作台的八语字典。
+  未知 locale 跟随宿主回退到英文。
   插件列表展示名与描述位于 `locale/*.json`。
 
 ### 构建与类型

@@ -25,6 +25,7 @@ function loadBundle({ onEffect, reactOverrides, primitives } = {}) {
     forwardRef: fn => Object.assign((props, ref) => fn(props, ref), { $$typeof: Symbol('forwardRef'), render: fn }),
     useCallback: fn => fn,
     useEffect: fn => onEffect?.(fn),
+    useId: () => 'workbench-panel',
     useLayoutEffect: fn => fn(),
     useMemo: fn => fn(),
     memo: component => component,
@@ -50,6 +51,18 @@ function loadBundle({ onEffect, reactOverrides, primitives } = {}) {
 /** Unwrap a single outer `Tooltip` wrapper in shallow element tests. */
 function renderTooltip(node) {
   return typeof node?.type === 'function' ? node.type(node.props) : node
+}
+
+/** Inspect the persistent workspace strip separately from the one mounted Repo Atelier panel. */
+function renderWorkbench(tree) {
+  const page = tree.type(tree.props)
+  const [bar, body] = page.props.children
+  const [strip, picker] = bar.type(bar.props).props.children
+  const tabs = strip.props.children.map(tab => {
+    const [label, close] = tab.props.children
+    return { button: label.props.children, close: close?.props.children }
+  })
+  return { tabs, strip, picker, body, panel: body.props.children.props.children }
 }
 
 /** A locale service stub that reports one active language. */
@@ -568,25 +581,20 @@ test('the panel shortcut opens the page, collapses the Sidebar, and reveals it a
   }
 })
 
-test('only the first visible global workbench column clears the macOS window controls', () => {
+test('only the workspace tab row reserves space for macOS controls, independent of column folding', () => {
   const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
-  const first = css.match(/\[data-platform='darwin'\] \.vcs-workbench-shell \.vcs-column:first-child\s*\{([^}]+)\}/u)?.[1] ?? ''
-  assert.match(first, /container: vcs-workbench-leading \/ inline-size;/u)
-  // An expanded sidebar leaves the leading clearance unset even though the top clearance remains.
-  const header = width => {
-    const query = `@container vcs-workbench-leading (${width}) and style(--dsh-frame-leading-clearance)`
-    return css.split(query)[1]?.match(/^\s*\{\s*\.vcs-column-head\s*\{([^}]+)\}/u)?.[1] ?? ''
-  }
-  assert.match(header('width < 760px'), /margin-top: var\(--dsh-frame-top-clearance, 0px\);/u)
-  assert.match(header('width >= 760px'), /padding-inline-start: var\(--dsh-frame-leading-clearance\);/u)
-  // Long workspace and repository names must leave the trailing Session button reachable.
+  const bar = css.match(/\[data-platform='darwin'\] \.vcs-ws-bar\s*\{([^}]+)\}/u)?.[1] ?? ''
+  assert.match(bar, /height: var\(--dsh-frame-top-clearance, 48px\);/u)
+  assert.match(bar, /padding-inline-start: var\(--dsh-frame-leading-clearance, 8px\);/u)
+  assert.doesNotMatch(css, /vcs-workbench-leading|\.vcs-column-head\s*\{[^}]*(margin-top|padding-inline-start)/u)
+  assert.match(css, /\.vcs-ws-tabs \{[^}]*min-width: 0;[^}]*overflow-x: auto;/u)
   assert.match(css, /\.vcs-crumbs \{[^}]*flex-shrink: 1;/u)
   assert.match(css, /\.vcs-crumb \{[^}]*flex-shrink: 1;[^}]*min-width: 26px;/u)
 })
 
-test('the workspace switcher keeps the focus ring inside its clipped header on menu dismissal', () => {
+test('workspace tabs and the add button keep keyboard focus rings inside the scroll strip', () => {
   const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
-  const focus = css.match(/\.vcs-ws-button:focus-visible\s*\{([^}]+)\}/u)?.[1] ?? ''
+  const focus = css.match(/\.vcs-ws-tab button:focus-visible,\s*\.vcs-ws-add:focus-visible\s*\{([^}]+)\}/u)?.[1] ?? ''
   assert.match(focus, /outline-offset: calc\(-1 \* var\(--dsw-focus-ring-width, 2px\)\);/u)
 })
 
@@ -917,7 +925,7 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     const icon = nav.component({ size: 18 })
     assert.equal(icon.props.size, 18)
 
-    // Main panel resolves the active workspace (matching session s2 -> ws-2) and passes headerLeading.
+    // The workbench starts with just the session's workspace, above the three columns.
     const main = activeSlots.get('main')
     assert.equal(main.options.key, 'dsh-repo-atelier-workbench')
     const emptyTree = main.component({})
@@ -931,13 +939,53 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     const activeTree = main.component({
       useWorkspaces: selector => selector({ items: workspaces, state: 'idle', phase: 'ready' }),
     })
-    const activePage = activeTree.type(activeTree.props)
-    const boundary = activePage.props.children
-    const panel = boundary.props.children
+    const { panel, strip, tabs, picker, body } = renderWorkbench(activeTree)
     assert.equal(panel.props.scopeId, 'ws:ws-2')
     assert.equal(panel.props.presentation, undefined, 'main panel uses full width without right-sidebar fullscreen')
-    assert.ok(panel.props.headerLeading, 'workspace breadcrumb is injected at headerLeading')
-    assert.equal(panel.props.headerLeading.props.active.workspaceId, 'ws-2')
+    assert.equal(panel.props.headerLeading, false, 'the workspace dropdown no longer occupies the repository header')
+    assert.equal(panel.props.t('empty.repository'), 'vcs:workbench.noRepos')
+    assert.equal(panel.props.t('empty.repositoryHint'), 'vcs:workbench.noReposHint')
+    assert.equal(panel.props.t('all.title'), 'vcs:all.title')
+    assert.equal(strip.props.role, 'tablist')
+    assert.equal(body.props.role, 'tabpanel')
+    assert.equal(tabs.length, 1)
+    assert.equal(tabs[0].close, undefined, 'the last workspace remains open')
+    assert.equal(tabs[0].button.props['aria-controls'], body.props.id)
+    assert.equal(tabs[0].button.props['aria-description'], '/Users/dev/beta')
+    assert.equal(tabs[0].button.props.id, body.props['aria-labelledby'])
+    assert.equal(picker.props.active.workspaceId, 'ws-2')
+    const add = picker.type(picker.props).props.children[0].props.children
+    assert.equal(add.props['aria-label'], 'vcs:workbench.openTab')
+    assert.equal(add.props['aria-expanded'], false)
+
+    const render = () => renderWorkbench(activeTree)
+    const key = (index, key) => render().tabs[index].button.props.onKeyDown({ key, preventDefault() {}, stopPropagation() {} })
+    picker.props.onSelect('ws-1')
+    assert.equal(render().panel.props.scopeId, 'ws:ws-1')
+    assert.deepEqual(render().tabs.map(({ button }) => button.props.tabIndex), [-1, 0])
+    assert.deepEqual(render().tabs.map(({ button }) => button.props['aria-selected']), [false, true])
+    key(1, 'ArrowRight')
+    assert.equal(render().panel.props.scopeId, 'ws:ws-2')
+    key(0, 'ArrowLeft')
+    assert.equal(render().panel.props.scopeId, 'ws:ws-1')
+    key(1, 'Home')
+    assert.equal(render().panel.props.scopeId, 'ws:ws-2')
+    key(0, 'End')
+    assert.equal(render().panel.props.scopeId, 'ws:ws-1')
+    render().tabs[0].button.props.onClick()
+    assert.equal(render().panel.props.scopeId, 'ws:ws-2')
+    render().picker.props.onSelect('ws-1')
+    assert.equal(render().tabs.length, 2, 'choosing an open workspace reuses its tab')
+    for (const snapshot of [{ phase: 'pending' }, { state: 'loading' }, { state: 'error' }]) {
+      activeTree.type({ ...activeTree.props, useWorkspaces: selector => selector({ items: [], ...snapshot }) })
+      assert.deepEqual(JSON.parse(storageMap.get('dsh-repo-atelier.workbench.tabs')), ['ws-2', 'ws-1'])
+    }
+    key(1, 'Delete')
+    assert.equal(render().panel.props.scopeId, 'ws:ws-2')
+    picker.props.onSelect('ws-1')
+    render().tabs[0].close.props.onClick()
+    assert.equal(render().panel.props.scopeId, 'ws:ws-1', 'closing an inactive tab keeps the selected scope')
+    assert.equal(render().tabs.length, 1)
 
     // Unbound global workbench shortcut toggles between main panel and conversation.
     const workbenchCmd = commands.find(cmd => cmd.id === 'vcs.workbench.toggle')
@@ -1137,8 +1185,7 @@ test('bidirectional interconnection hands off reading context between right side
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useWorkspaces,
     })
-    const workbenchPage = workbenchTree.type(workbenchTree.props)
-    const workbenchPanel = workbenchPage.props.children.props.children
+    const { panel: workbenchPanel, picker } = renderWorkbench(workbenchTree)
     assert.equal(workbenchPanel.props.scopeId, 'ws:ws-2')
     assert.equal(workbenchPanel.props.focusRequest, 1, 'ascending bumps workbench focusRequest')
     const sessionJump = workbenchPanel.props.headerTrailing
@@ -1167,15 +1214,13 @@ test('bidirectional interconnection hands off reading context between right side
     assert.equal(handedToSidebar.sidebarWidth, 320, 'sidebar layout geometry preserved')
 
     // 3. Jumping from an empty workspace opens/creates a blank session via openWorkspace and hands off before mount.
-    localMap.set('dsh-repo-atelier.workbench.workspace', 'ws-3')
     sessionMap.set('vcs:ws:ws-3', JSON.stringify({ repo: '/Users/dev/gamma', node: 'fedcba7654321', nodeChosen: true }))
-    // Select ws-3 through the switcher prop to update the shared selection store.
-    workbenchPanel.props.headerLeading.props.onSelect('ws-3')
+    picker.props.onSelect('ws-3')
     const gammaPage = mainSlot.component({
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useWorkspaces,
     })
-    const gammaPanel = gammaPage.type(gammaPage.props).props.children.props.children
+    const { panel: gammaPanel } = renderWorkbench(gammaPage)
     assert.equal(gammaPanel.props.scopeId, 'ws:ws-3')
     const gammaJump = gammaPanel.props.headerTrailing
     const gammaJumpBtn = renderTooltip(gammaJump.type(gammaJump.props))
@@ -1185,6 +1230,18 @@ test('bidirectional interconnection hands off reading context between right side
     assert.deepEqual(openedWorkspaces, ['ws-3'])
     assert.equal(JSON.parse(sessionMap.get('vcs:blank-ws-3')).repo, '/Users/dev/gamma')
     assert.deepEqual(openedTabs.at(-1), { session: 'blank-ws-3', kind: 'vcs' })
+
+    // Handing off to an existing tab must not reorder or duplicate tabs. A closed one is appended.
+    sidebarJumpBtn.props.onClick({ stopPropagation() {} })
+    const returned = renderWorkbench(workbenchTree)
+    assert.equal(returned.panel.props.scopeId, 'ws:ws-2')
+    assert.deepEqual(returned.picker.props.tabs.map(item => item.workspaceId), ['ws-2', 'ws-3'])
+    returned.tabs[0].close.props.onClick()
+    assert.equal(renderWorkbench(workbenchTree).panel.props.scopeId, 'ws:ws-3')
+    sidebarJumpBtn.props.onClick({ stopPropagation() {} })
+    assert.deepEqual(JSON.parse(localMap.get('dsh-repo-atelier.workbench.tabs')), ['ws-3', 'ws-2'])
+    assert.equal(renderWorkbench(workbenchTree).panel.props.scopeId, 'ws:ws-2')
+    assert.equal(JSON.parse(sessionMap.get('vcs:ws:ws-3')).node, 'fedcba7654321')
 
     // 4. Turning off the global workbench in plugin settings immediately hides the right-sidebar jump button.
     const configSlot = activeSlots.get('plugins.bundle.config')
@@ -1299,7 +1356,7 @@ test('host Tooltip primitive wraps entry surfaces and omits native title attribu
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useWorkspaces,
     })
-    const wbPanel = wbPage.type(wbPage.props).props.children.props.children
+    const { panel: wbPanel } = renderWorkbench(wbPage)
     const backWrap = renderTooltip(wbPanel.props.headerTrailing.type(wbPanel.props.headerTrailing.props))
     assert.equal(backWrap.type, HostTooltip)
     assert.equal(backWrap.props.label, 'vcs:workbench.returnToCurrentSessionTitle:Alpha Chat')

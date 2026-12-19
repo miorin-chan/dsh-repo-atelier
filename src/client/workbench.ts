@@ -23,7 +23,10 @@ export const WORKBENCH_ENABLED_STORAGE_KEY = 'dsh-repo-atelier.workbench.enabled
 /** Browser storage key remembering the last selected Workspace id in the workbench. */
 export const WORKBENCH_WORKSPACE_STORAGE_KEY = 'dsh-repo-atelier.workbench.workspace'
 
-/** Minimal Workspace projection consumed by the switcher. */
+/** Open Workspace ids in tab order, independent of the registry's sort order. */
+export const WORKBENCH_TABS_STORAGE_KEY = 'dsh-repo-atelier.workbench.tabs'
+
+/** Workspace metadata shared by the tab strip and its picker. */
 export interface WorkbenchWorkspaceItem {
   readonly workspaceId: string
   readonly title: string
@@ -56,11 +59,19 @@ export type WorkbenchSessionTarget =
   | { readonly kind: 'session'; readonly sessionId: string; readonly title: string | null; readonly current: boolean }
   | { readonly kind: 'workspace'; readonly workspaceId: string }
 
-/** Subscribable store holding the active Workspace selection shared between workbench and handoff jumps. */
+/** An empty tab strip has no active Workspace. */
+export interface WorkspaceTabs {
+  readonly ids: readonly string[]
+  readonly activeId: string | null
+}
+
+/** Shared by the workbench and right-sidebar handoffs, even before the workbench mounts. */
 export interface WorkspaceSelectionStore {
-  getSnapshot(): string | null
+  getSnapshot(): WorkspaceTabs
   subscribe(listener: () => void): () => void
   select(workspaceId: string): void
+  close(workspaceId: string): void
+  reconcile(items: readonly WorkbenchWorkspaceItem[], currentSessionId: string | null): void
 }
 
 /** Minimal right-Sidebar controller surface used when scheduling a tab reveal after switching Sessions. */
@@ -143,35 +154,91 @@ export function createWorkbenchPreference(storage: StorageLike | null = defaultS
   }
 }
 
+function isWorkspaceId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== ''
+}
+
 /** Load the previously selected Workspace id, or null when absent or unreadable. */
 export function loadLastWorkspaceId(storage: StorageLike | null = defaultStorage()): string | null {
   if (storage === null) return null
   try {
     const raw = storage.getItem(WORKBENCH_WORKSPACE_STORAGE_KEY)
-    return typeof raw === 'string' && raw !== '' ? raw : null
+    return isWorkspaceId(raw) ? raw : null
   } catch {
     return null
   }
 }
 
-/** Persist the selected Workspace id for the next visit to the global workbench. */
-export function saveLastWorkspaceId(workspaceId: string, storage: StorageLike | null = defaultStorage()): void {
-  if (storage === null || workspaceId === '') return
+/** A null selection clears the previous id when the Workspace registry becomes empty. */
+export function saveLastWorkspaceId(workspaceId: string | null, storage: StorageLike | null = defaultStorage()): void {
+  if (storage === null || (workspaceId !== null && !isWorkspaceId(workspaceId))) return
   try {
-    storage.setItem(WORKBENCH_WORKSPACE_STORAGE_KEY, workspaceId)
+    storage.setItem(WORKBENCH_WORKSPACE_STORAGE_KEY, workspaceId ?? '')
   } catch {
     // Ignore restricted storage.
   }
 }
 
-/**
- * Create a subscribable store for the workbench's selected Workspace id, backed
- * by `localStorage`. Sharing one store lets right-sidebar handoffs switch the
- * workbench cleanly whether `WorkbenchPage` mounts fresh or stays resident.
- */
+function workspaceTabs(ids: readonly string[], activeId: string | null): WorkspaceTabs {
+  return Object.freeze({ ids: Object.freeze(ids), activeId })
+}
+
+function loadWorkspaceTabs(storage: StorageLike | null): WorkspaceTabs {
+  const saved = loadLastWorkspaceId(storage)
+  let ids: string[] = []
+  try {
+    const raw = storage?.getItem(WORKBENCH_TABS_STORAGE_KEY)
+    const value: unknown = raw ? JSON.parse(raw) : null
+    if (Array.isArray(value)) ids = [...new Set(value.filter(isWorkspaceId))]
+  } catch {
+    // A malformed or inaccessible tab list can still have a usable saved selection.
+  }
+  if (ids.length === 0 && saved !== null) ids.push(saved)
+  return workspaceTabs(ids, saved !== null && ids.includes(saved) ? saved : ids[0] ?? null)
+}
+
+/** Keep the active tab or its first surviving right neighbor, then its last left neighbor. */
+function retainWorkspaceTabs(tabs: WorkspaceTabs, keep: (id: string) => boolean): WorkspaceTabs {
+  const ids = [...new Set(tabs.ids.filter(keep))]
+  const activeIndex = tabs.activeId === null ? 0 : tabs.ids.indexOf(tabs.activeId)
+  const activeId = tabs.ids.find((id, index) => index >= activeIndex && keep(id)) ?? ids.at(-1) ?? null
+  return ids.length === tabs.ids.length && activeId === tabs.activeId ? tabs : workspaceTabs(ids, activeId)
+}
+
+/** Compute the first render without persisting a partial or pending registry. */
+export function resolveWorkspaceTabs(
+  tabs: WorkspaceTabs,
+  items: readonly WorkbenchWorkspaceItem[],
+  currentSessionId: string | null,
+): WorkspaceTabs {
+  const available = items.filter(item => isWorkspaceId(item.workspaceId))
+  const registered = new Set(available.map(item => item.workspaceId))
+  const retained = retainWorkspaceTabs(tabs, id => registered.has(id))
+  if (retained.ids.length > 0) return retained
+  const fallback = resolveSessionWorkspaceId(available, currentSessionId) ?? available[0]?.workspaceId
+  return fallback === undefined ? retained : workspaceTabs([fallback], fallback)
+}
+
+/** Persist only after an explicit action or reconciliation with a ready registry. */
 export function createWorkspaceSelectionStore(storage: StorageLike | null = defaultStorage()): WorkspaceSelectionStore {
-  let current = loadLastWorkspaceId(storage)
+  let current = loadWorkspaceTabs(storage)
+  let pendingRestore = true
   const listeners = new Set<() => void>()
+  const update = (next: WorkspaceTabs) => {
+    const changed = next !== current
+    // The initial selection may have come from the legacy single-id preference.
+    if (!changed && !pendingRestore) return
+    pendingRestore = false
+    current = next
+    saveLastWorkspaceId(current.activeId, storage)
+    try {
+      storage?.setItem(WORKBENCH_TABS_STORAGE_KEY, JSON.stringify(current.ids))
+    } catch {
+      // Restricted storage or quota exhaustion leaves the in-memory tabs usable.
+    }
+    if (!changed) return
+    for (const listener of listeners) listener()
+  }
   return {
     getSnapshot: () => current,
     subscribe(listener) {
@@ -179,11 +246,16 @@ export function createWorkspaceSelectionStore(storage: StorageLike | null = defa
       return () => { listeners.delete(listener) }
     },
     select(workspaceId) {
-      if (workspaceId === '') return
-      saveLastWorkspaceId(workspaceId, storage)
-      if (workspaceId === current) return
-      current = workspaceId
-      for (const listener of listeners) listener()
+      if (!isWorkspaceId(workspaceId) || workspaceId === current.activeId) return
+      const ids = current.ids.includes(workspaceId) ? current.ids : [...current.ids, workspaceId]
+      update(workspaceTabs(ids, workspaceId))
+    },
+    close(workspaceId) {
+      if (current.ids.length <= 1 || !current.ids.includes(workspaceId)) return
+      update(retainWorkspaceTabs(current, id => id !== workspaceId))
+    },
+    reconcile(items, currentSessionId) {
+      update(resolveWorkspaceTabs(current, items, currentSessionId))
     },
   }
 }
@@ -356,35 +428,23 @@ export function resolveSessionWorkspaceId(
   return null
 }
 
-/**
- * Pick the active Workspace for the global workbench:
- * 1. Explicit / persisted `preferredId` if still present;
- * 2. Workspace owning the current active `sessionId`, if any;
- * 3. First registered Workspace, or null when none exist.
- */
-export function resolveActiveWorkspace(
-  items: readonly WorkbenchWorkspaceItem[],
-  options: { readonly preferredId?: string | null; readonly sessionId?: string | null } = {},
-): WorkbenchWorkspaceItem | null {
-  if (items.length === 0) return null
-  if (typeof options.preferredId === 'string' && options.preferredId !== '') {
-    const preferred = items.find(item => item.workspaceId === options.preferredId)
-    if (preferred !== undefined) return preferred
-  }
-  const fromSession = resolveSessionWorkspaceId(items, options.sessionId)
-  if (fromSession !== null) {
-    const matched = items.find(item => item.workspaceId === fromSession)
-    if (matched !== undefined) return matched
-  }
-  return items[0] ?? null
-}
-
 /** User-visible label for one Workspace, falling back to its directory basename. */
 export function workspaceDisplayName(item: Pick<WorkbenchWorkspaceItem, 'title' | 'path'>): string {
   const trimmed = item.title.trim()
   if (trimmed !== '') return trimmed
   const parts = item.path.split(/[\\/]+/u).filter(part => part !== '')
   return parts.at(-1) ?? item.path
+}
+
+/** Only add directory context when open workspaces share a display name. */
+export function workspaceTabLabel(item: WorkbenchWorkspaceItem, tabs: readonly WorkbenchWorkspaceItem[]): string {
+  const name = workspaceDisplayName(item)
+  const others = tabs.filter(tab => tab.workspaceId !== item.workspaceId && workspaceDisplayName(tab) === name)
+  if (others.length === 0) return name
+  const directories = (path: string) => path.split(/[\\/]+/u).filter(Boolean).reverse()
+  const peers = others.map(tab => directories(tab.path))
+  const hint = directories(item.path).find((dir, depth) => peers.every(parts => parts[depth] !== dir))
+  return `${name} · ${hint ?? shortenWorkspacePath(item.path)}`
 }
 
 /** Compact path line replacing standard home prefixes with `~` and middle-eliding deep trees. */

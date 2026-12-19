@@ -2,11 +2,11 @@
 
 English | [中文](README.zh.md)
 
-Repo Atelier, version control in the DeepSeek Harness right Sidebar.
-Adds a `VCS` tab to inspect working changes, syntax-highlighted diffs, and commit history with a lane graph,
-for both **Git** and **Jujutsu** repositories—and to act on Git branches, remote branches, tags,
-and commits in one place: check out, rename, delete, merge into the current branch, rebase the current branch
-onto another, push a branch, check out or delete a remote branch, merge or pull it into the current branch,
+Repo Atelier brings version control to DeepSeek Harness in a session's `VCS` tab and a full-width workbench.
+Use either view to inspect working changes, syntax-highlighted diffs, and commit history
+with a lane graph for both **Git** and **Jujutsu** repositories.
+In Git, you can check out, rename, delete, or push a branch, merge it into the current branch,
+rebase the current branch onto another, check out or delete a remote branch, merge or pull it into the current branch,
 delete or push a tag, tag a commit, branch from it, check it out, cherry-pick, revert, drop, merge,
 rebase, or reset to it, stash changes and apply, recover, or drop a stash, or sync with the upstream.
 The panel itself is Repo Atelier (`@miorin/repo-atelier`); this plugin hosts it in DSH.
@@ -32,15 +32,21 @@ The DeepSeek Harness interface is shown in Chinese.
   The panel reads left to right in three columns, **Repositories**, **History**, and the selected **Step**,
   each with one header; fold a column and its name stays as a crumb in the next header.
   A narrow Sidebar shows one column at a time, and folding both left columns gives the diff the full width.
-- **Global VCS workbench & bidirectional handoff.** A quiet **VCS workbench** entry
-  in the left sidebar panel list (no badge, toggleable in the plugin detail page)
-  opens the same panel full-width outside a conversation.
-  A workspace switcher at the start of the Repositories header switches between registered workspaces
-  (with quick filtering and a shortcut to the current session's workspace),
-  preserving each workspace's own reading state and `.dsh/vcs-panel.json` discovery rules.
-  Matching buttons at the end of the rightmost header jump directly between the right-sidebar tab
-  and the global workbench, handing off the active repository, selected node, files shown,
-  and reading position while keeping each surface's own folded columns and widths.
+- **Workspace tabs.** Open **VCS workbench** in the left sidebar for a full-width view outside a conversation.
+  Use `+` above the columns to choose a registered DSH workspace.
+  The menu marks workspaces already open.
+  If the current session belongs to another workspace, choose **Current session** to switch to it.
+  With more than six registered workspaces, you can filter by name or path.
+  Choosing an open workspace activates its tab.
+  Scroll horizontally to see more tabs. `×` closes only the tab.
+  The last tab stays open. The workbench remembers the tab order and active tab.
+  Within the same browser session, each workspace keeps its reading position across tab switches and page reloads.
+  You can hide the left sidebar entry on the plugin detail page.
+- **Move between the Sidebar and the workbench.** Use the button at the end of the rightmost column header.
+  From the Sidebar, it activates or opens the session's workspace tab and keeps tiled view if active.
+  From the workbench, it opens a session's `VCS` tab in the active workspace and exits tiled view.
+  Both directions carry over the repository, selection, open files, and reading position.
+  The two views keep their own column widths and folds.
 - **Timeline & lane graph.** Browse working changes and topological commit history together,
   with branches, bookmarks, and tags.
   The timeline shows one repository at a time, named in the History header.
@@ -51,9 +57,9 @@ The DeepSeek Harness interface is shown in Chinese.
   The gear in the Repositories header opens **Manage repositories**, where you preview and add a folder of repositories
   or register a specific nested repository, and pick Git or Jujutsu for a repository that carries both markers.
   **Load limit** there caps how many repositories the panel reads (50 by default, up to 500 or no limit).
-  Discovery rules are saved relative to the session directory in `.dsh/vcs-panel.json`.
-  Use **Scan for unlisted repositories** in **Manage repositories** to look
-  for additional repositories under the session folder.
+  The panel stores discovery rules as relative paths in `.dsh/vcs-panel.json`
+  under the session directory or the active workspace root.
+  Use **Scan for unlisted repositories** in **Manage repositories** to look for additional repositories there.
   Add the results you want to the draft, then save to update discovery.
 - **Tiled repositories.** **Tile repositories** in the Repositories header (`T`) folds History and widens the column
   to lay every repository out as a column of pointers, ordered by attention or by folder;
@@ -211,6 +217,7 @@ The DeepSeek Harness interface is shown in Chinese.
 | Keys | Action |
 | --- | --- |
 | `⌘⇧G` / `Ctrl+Shift+G` | Open the `VCS` tab in the right Sidebar, or collapse the Sidebar when it is showing (rebind in **Settings → Shortcuts**) |
+| `←` `→`, `Home` `End`, `Delete` | With a workspace tab focused, switch to the previous or next tab, jump to the first or last tab, or close the focused tab |
 | `↑` `↓` or `j` `k` | Move through commits, or one stop at a time through tree rows and the hunk headers, lines, and gap rows of open diffs and the lines of open sources (returns to commit header at row 0) |
 | `Shift+↑` `↓` or `J` `K`, `PageUp` `PageDown` | Move almost a page: the view scrolls and the cursor moves as far, keeping its place on screen |
 | `[` / `]` | Jump to the previous / next hunk header across files |

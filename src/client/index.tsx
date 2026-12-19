@@ -74,7 +74,7 @@ import {
   WorkbenchNavIcon,
   WorkbenchPage,
 } from './WorkbenchView.jsx'
-import type { HostSwitchProps, UseWorkspacesHook } from './WorkbenchView.jsx'
+import type { HostSwitchProps, UseWorkspacesHook, WorkspaceIcons } from './WorkbenchView.jsx'
 import pluginStyles from './styles.css'
 
 /**
@@ -365,11 +365,11 @@ declare const require: ((specifier: string) => unknown) | undefined
  * without bundling a second copy; a missing or failing module leaves the
  * panel's local fallbacks in place.
  */
-function dshPrimitives(): AtelierPrimitives | null {
+function dshPrimitives(): (AtelierPrimitives & WorkspaceIcons) | null {
   if (typeof require !== 'function') return null
   try {
     const loaded = require('@deepseek-ai/dsh-client-ui-primitives')
-    return typeof loaded === 'object' && loaded !== null ? loaded as AtelierPrimitives : null
+    return typeof loaded === 'object' && loaded !== null ? loaded as AtelierPrimitives & WorkspaceIcons : null
   } catch {
     return null
   }
@@ -812,6 +812,7 @@ export function apply(ctx: Context): void {
         t={props.t ?? t}
         locale={locale}
         useWorkspaces={props.useWorkspaces}
+        icons={primitives ?? undefined}
         workspaceSelection={workspaceSelection}
         focusRequest={focusRequest}
         getCurrentSessionId={() => {

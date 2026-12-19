@@ -7,8 +7,8 @@ import {
   filterWorkspaces,
   loadLastWorkspaceId,
   PACKAGE_NAME,
-  resolveActiveWorkspace,
   resolveSessionWorkspaceId,
+  resolveWorkspaceTabs,
   resolveWorkspaceTargetSession,
   saveLastWorkspaceId,
   scheduleSidebarVcsOpen,
@@ -16,9 +16,11 @@ import {
   WORKBENCH_ENABLED_STORAGE_KEY,
   WORKBENCH_PANEL_ID,
   WORKBENCH_PANEL_ORDER,
+  WORKBENCH_TABS_STORAGE_KEY,
   WORKBENCH_WORKSPACE_STORAGE_KEY,
   workspaceDisplayName,
   workspaceScopeId,
+  workspaceTabLabel,
 } from '../lib/client/workbench.js'
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -30,9 +32,17 @@ function memoryStorage(initial: Record<string, string> = {}) {
   }
 }
 
+const workspaces = [
+  { workspaceId: 'ws-1', title: 'Alpha', path: '/Users/dev/alpha', sessionIds: ['s-1'] },
+  { workspaceId: 'ws-2', title: 'Beta', path: '/Users/dev/beta', sessionIds: ['s-2', 's-3'] },
+  { workspaceId: 'ws-3', title: 'Gamma', path: '/Users/dev/gamma', sessionIds: [] },
+]
+
 test('workbench constants and scope encoding stay stable', () => {
   assert.equal(WORKBENCH_PANEL_ID, 'dsh-repo-atelier-workbench')
   assert.equal(WORKBENCH_PANEL_ORDER, 21)
+  assert.equal(WORKBENCH_WORKSPACE_STORAGE_KEY, 'dsh-repo-atelier.workbench.workspace')
+  assert.equal(WORKBENCH_TABS_STORAGE_KEY, 'dsh-repo-atelier.workbench.tabs')
   assert.equal(PACKAGE_NAME, '@miorin/dsh-repo-atelier')
   assert.equal(workspaceScopeId('ws-alpha'), 'ws:ws-alpha')
 })
@@ -91,25 +101,16 @@ test('last selected workspace id round-trips and tolerates missing or broken sto
   assert.equal(loadLastWorkspaceId({ getItem() { throw new Error('denied') }, setItem() {} }), null)
 })
 
-test('resolveActiveWorkspace prefers saved id, then current session workspace, then first item', () => {
-  const items = [
-    { workspaceId: 'ws-1', title: 'Alpha', path: '/Users/dev/alpha', sessionIds: ['s-1'] },
-    { workspaceId: 'ws-2', title: 'Beta', path: '/Users/dev/beta', sessionIds: ['s-2', 's-3'] },
-    { workspaceId: 'ws-3', title: 'Gamma', path: '/Users/dev/gamma', sessionIds: [] },
-  ]
+test('restore the selected tab before considering the session and the first registered workspace', () => {
+  assert.equal(resolveSessionWorkspaceId(workspaces, 's-3'), 'ws-2')
+  assert.equal(resolveSessionWorkspaceId(workspaces, 's-unknown'), null)
+  assert.equal(resolveSessionWorkspaceId(workspaces, null), null)
 
-  assert.equal(resolveSessionWorkspaceId(items, 's-3'), 'ws-2')
-  assert.equal(resolveSessionWorkspaceId(items, 's-unknown'), null)
-  assert.equal(resolveSessionWorkspaceId(items, null), null)
-
-  // Explicit saved preference wins over active session.
-  assert.equal(resolveActiveWorkspace(items, { preferredId: 'ws-3', sessionId: 's-2' })?.workspaceId, 'ws-3')
-  // Removed preference falls back to active session workspace.
-  assert.equal(resolveActiveWorkspace(items, { preferredId: 'ws-gone', sessionId: 's-2' })?.workspaceId, 'ws-2')
-  // No matching session falls back to the first workspace in registry order.
-  assert.equal(resolveActiveWorkspace(items, { preferredId: null, sessionId: 's-other' })?.workspaceId, 'ws-1')
-  // Empty list yields null.
-  assert.equal(resolveActiveWorkspace([], { preferredId: 'ws-1', sessionId: 's-1' }), null)
+  const saved = { ids: ['ws-3'], activeId: 'ws-3' }
+  assert.equal(resolveWorkspaceTabs(saved, workspaces, 's-2'), saved)
+  assert.equal(resolveWorkspaceTabs(saved, workspaces.slice(0, 2), 's-2').activeId, 'ws-2')
+  assert.equal(resolveWorkspaceTabs(saved, workspaces.slice(0, 2), 's-other').activeId, 'ws-1')
+  assert.equal(resolveWorkspaceTabs(saved, [], 's-1').activeId, null)
 })
 
 test('workspaceDisplayName, shortenWorkspacePath, and filterWorkspaces handle edge cases', () => {
@@ -132,25 +133,149 @@ test('workspaceDisplayName, shortenWorkspacePath, and filterWorkspaces handle ed
   assert.deepEqual(filterWorkspaces(items, 'nonexistent'), [])
 })
 
-test('createWorkspaceSelectionStore loads, persists, ignores empty ids, and notifies on change only', () => {
+test('open tabs distinguish matching titles and directory names without changing workspace identity', () => {
+  const docs = { ...workspaces[0], path: '/code/docs', title: 'Site' }
+  const web = { ...workspaces[1], path: '/code/web', title: 'Site' }
+  assert.equal(workspaceTabLabel(docs, [docs]), 'Site')
+  assert.equal(workspaceTabLabel(docs, [docs, web]), 'Site · docs')
+  assert.equal(workspaceTabLabel(web, [docs, web]), 'Site · web')
+  const app = { ...docs, title: '', path: '/projects/a/app/' }
+  const twin = { ...web, title: '', path: 'C:\\projects\\b\\app' }
+  assert.equal(workspaceTabLabel(app, [app, twin]), 'app · a')
+  assert.equal(workspaceTabLabel(twin, [app, twin]), 'app · b')
+  assert.equal(workspaceTabLabel(twin, [twin]), 'app')
+})
+
+test('workspace tabs resolve the first frame without writes and remember the initial default', () => {
+  const storage = memoryStorage()
+  const store = createWorkspaceSelectionStore(storage)
+  const initial = store.getSnapshot()
+  assert.deepEqual(initial, { ids: [], activeId: null })
+  const first = resolveWorkspaceTabs(initial, workspaces, 's-2')
+  assert.deepEqual(first, { ids: ['ws-2'], activeId: 'ws-2' })
+  assert.equal(store.getSnapshot(), initial)
+  assert.equal(storage.map.size, 0)
+
+  store.reconcile(workspaces, 's-2')
+  assert.deepEqual(store.getSnapshot(), first)
+  assert.equal(storage.map.get(WORKBENCH_TABS_STORAGE_KEY), '["ws-2"]')
+  assert.equal(loadLastWorkspaceId(storage), 'ws-2')
+  assert.deepEqual(createWorkspaceSelectionStore(storage).getSnapshot(), first)
+  store.select('ws-3')
+  assert.deepEqual(store.getSnapshot(), { ids: ['ws-2', 'ws-3'], activeId: 'ws-3' })
+  assert.equal(storage.map.get(WORKBENCH_TABS_STORAGE_KEY), '["ws-2","ws-3"]')
+})
+
+test('legacy selections migrate without a notification, and selecting a tab keeps its position', () => {
   const storage = memoryStorage({ [WORKBENCH_WORKSPACE_STORAGE_KEY]: 'ws-1' })
   const store = createWorkspaceSelectionStore(storage)
-  assert.equal(store.getSnapshot(), 'ws-1')
+  const first = store.getSnapshot()
+  assert.deepEqual(first, { ids: ['ws-1'], activeId: 'ws-1' })
+  assert.ok(Object.isFrozen(first) && Object.isFrozen(first.ids))
 
   let notifications = 0
   const unsub = store.subscribe(() => { notifications += 1 })
+  store.reconcile(workspaces, 's-3')
+  assert.equal(storage.map.get(WORKBENCH_TABS_STORAGE_KEY), '["ws-1"]')
   store.select('ws-1')
   store.select('')
+  store.select('  ')
+  store.close('ws-1')
+  store.close('unknown')
+  assert.equal(store.getSnapshot(), first)
   assert.equal(notifications, 0)
 
   store.select('ws-2')
-  assert.equal(store.getSnapshot(), 'ws-2')
+  const second = store.getSnapshot()
+  assert.deepEqual(second, { ids: ['ws-1', 'ws-2'], activeId: 'ws-2' })
   assert.equal(storage.map.get(WORKBENCH_WORKSPACE_STORAGE_KEY), 'ws-2')
+  store.reconcile([...workspaces].reverse(), 's-1')
+  assert.equal(store.getSnapshot(), second)
   assert.equal(notifications, 1)
 
+  store.select('ws-1')
+  assert.equal(store.getSnapshot().ids, second.ids)
+  assert.deepEqual(createWorkspaceSelectionStore(storage).getSnapshot(), { ids: ['ws-1', 'ws-2'], activeId: 'ws-1' })
+  assert.equal(notifications, 2)
   unsub()
   store.select('ws-3')
-  assert.equal(notifications, 1)
+  assert.equal(notifications, 2)
+})
+
+test('session handoffs can activate or append before mount, and closing picks right then left', () => {
+  const storage = memoryStorage({
+    [WORKBENCH_TABS_STORAGE_KEY]: '["ws-3","ws-1"]',
+    [WORKBENCH_WORKSPACE_STORAGE_KEY]: 'ws-3',
+  })
+  const store = createWorkspaceSelectionStore(storage)
+  store.select('ws-2')
+  store.select('ws-1')
+  store.reconcile(workspaces, 's-2')
+  assert.deepEqual(store.getSnapshot(), { ids: ['ws-3', 'ws-1', 'ws-2'], activeId: 'ws-1' })
+  store.close('ws-1')
+  assert.deepEqual(store.getSnapshot(), { ids: ['ws-3', 'ws-2'], activeId: 'ws-2' })
+  store.close('ws-2')
+  assert.deepEqual(store.getSnapshot(), { ids: ['ws-3'], activeId: 'ws-3' })
+  store.select('ws-1')
+  store.close('ws-3')
+  assert.deepEqual(createWorkspaceSelectionStore(storage).getSnapshot(), { ids: ['ws-1'], activeId: 'ws-1' })
+})
+
+test('unregistering multiple workspaces follows surviving neighbors before the session or registry', () => {
+  const storage = memoryStorage({
+    [WORKBENCH_TABS_STORAGE_KEY]: '["gone-a","ws-3","gone-b","gone-c","ws-1","ws-2"]',
+    [WORKBENCH_WORKSPACE_STORAGE_KEY]: 'gone-b',
+  })
+  const store = createWorkspaceSelectionStore(storage)
+  const before = store.getSnapshot()
+  assert.deepEqual(resolveWorkspaceTabs(before, [], null), { ids: [], activeId: null })
+  assert.equal(store.getSnapshot(), before, 'a pending empty render leaves the stored tabs intact')
+  store.reconcile(workspaces, 's-2')
+  assert.deepEqual(store.getSnapshot(), { ids: ['ws-3', 'ws-1', 'ws-2'], activeId: 'ws-1' })
+  store.reconcile([workspaces[2]], null)
+  assert.deepEqual(store.getSnapshot(), { ids: ['ws-3'], activeId: 'ws-3' })
+  store.reconcile(workspaces.slice(0, 2), 's-2')
+  assert.deepEqual(store.getSnapshot(), { ids: ['ws-2'], activeId: 'ws-2' })
+  store.reconcile([], null)
+  const empty = store.getSnapshot()
+  assert.deepEqual(empty, { ids: [], activeId: null })
+  assert.deepEqual(createWorkspaceSelectionStore(storage).getSnapshot(), empty)
+  store.reconcile([], null)
+  assert.equal(store.getSnapshot(), empty)
+  store.reconcile(workspaces, 'unmatched')
+  assert.deepEqual(store.getSnapshot(), { ids: ['ws-1'], activeId: 'ws-1' })
+})
+
+test('invalid or restricted storage leaves usable, unique workspace tabs', () => {
+  assert.deepEqual(
+    resolveWorkspaceTabs({ ids: ['ws-1', 'ws-1', 'ws-3'], activeId: null }, workspaces, 's-2'),
+    { ids: ['ws-1', 'ws-3'], activeId: 'ws-1' },
+  )
+  for (const raw of ['{', 'null', '{}', '"ws-2"', '[null,0,{}," "]']) {
+    const storage = memoryStorage({ [WORKBENCH_TABS_STORAGE_KEY]: raw, [WORKBENCH_WORKSPACE_STORAGE_KEY]: 'ws-1' })
+    assert.deepEqual(createWorkspaceSelectionStore(storage).getSnapshot(), { ids: ['ws-1'], activeId: 'ws-1' })
+  }
+  const mixed = memoryStorage({
+    [WORKBENCH_TABS_STORAGE_KEY]: '["ws-3",null,"ws-3","",{},"ws-1"]',
+    [WORKBENCH_WORKSPACE_STORAGE_KEY]: 'unknown',
+  })
+  const clean = createWorkspaceSelectionStore(mixed)
+  clean.reconcile(workspaces, 's-2')
+  assert.deepEqual(clean.getSnapshot(), { ids: ['ws-3', 'ws-1'], activeId: 'ws-3' })
+  assert.equal(mixed.map.get(WORKBENCH_TABS_STORAGE_KEY), '["ws-3","ws-1"]')
+  assert.equal(loadLastWorkspaceId(mixed), 'ws-3')
+
+  const denied = {
+    getItem() { throw new Error('denied') },
+    setItem() { throw new Error('denied') },
+  }
+  for (const storage of [null, denied]) {
+    const store = createWorkspaceSelectionStore(storage)
+    store.reconcile(workspaces, null)
+    store.select('ws-2')
+    store.close('ws-1')
+    assert.deepEqual(store.getSnapshot(), { ids: ['ws-2'], activeId: 'ws-2' })
+  }
 })
 
 test('resolveWorkspaceTargetSession prefers current session, then most recent non-blank session, then workspace open', () => {

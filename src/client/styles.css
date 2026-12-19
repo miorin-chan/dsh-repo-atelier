@@ -184,7 +184,7 @@
   font-weight: 500;
 }
 
-/* Global VCS workbench & Workspace breadcrumb switcher --------------------- */
+/* Global VCS workbench & workspace tabs ---------------------------------- */
 
 .vcs-workbench-shell {
   display: flex;
@@ -198,47 +198,43 @@
   color: var(--dsw-alias-label-primary);
 }
 
-/* Like Code review, clear shell.leading only where it covers the page.
-   Folding can bring any column to the left edge. Use that column's width
-   with Atelier's narrow breakpoint so a wide window can still host a narrow list. */
-html[data-platform='darwin'] .vcs-workbench-shell .vcs-column:first-child {
-  container: vcs-workbench-leading / inline-size;
+.vcs-ws-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
-/* Only a collapsed sidebar publishes the leading clearance. */
-@container vcs-workbench-leading style(--dsh-frame-leading-clearance) {
-  /* Let long labels yield to the toolbar, keeping both back arrows reachable. */
-  .vcs-crumbs {
-    flex-shrink: 1;
-    min-width: 56px;
-  }
-
-  .vcs-crumb {
-    flex-shrink: 1;
-    min-width: 26px;
-  }
+/* Atelier's localized repository count already names the column. Its folded
+   back button keeps its tooltip and accessible name without repeating the tab. */
+.vcs-ws-panel [data-column='repos'] > .vcs-column-subject > .vcs-column-meta:first-child {
+  max-width: 100%;
+  color: var(--dsw-alias-label-primary);
+  font-size: inherit;
+  font-weight: 600;
 }
 
-@container vcs-workbench-leading (width < 760px) and style(--dsh-frame-leading-clearance) {
-  .vcs-column-head {
-    margin-top: var(--dsh-frame-top-clearance, 0px);
-  }
-
-  /* The back button shares a narrow History header with both pickers.
-     Keep short names readable and let long names yield to the menus. */
-  .vcs-crumbs + .vcs-column-subject {
-    gap: 4px;
-  }
-
-  .vcs-column-subject > .vcs-repo-title {
-    max-width: 25%;
-  }
+.vcs-ws-panel .vcs-crumb[data-column='repos'] {
+  padding-inline: 5px;
 }
 
-@container vcs-workbench-leading (width >= 760px) and style(--dsh-frame-leading-clearance) {
-  .vcs-column-head {
-    padding-inline-start: var(--dsh-frame-leading-clearance);
-  }
+.vcs-ws-panel .vcs-crumb[data-column='repos'] .vcs-crumb-label {
+  display: none;
+}
+
+.vcs-ws-panel .vcs-crumbs {
+  flex-shrink: 1;
+  min-width: 56px;
+}
+
+.vcs-ws-panel .vcs-crumb {
+  flex-shrink: 1;
+  min-width: 26px;
+}
+
+.vcs-ws-panel .vcs-crumbs:has(> :only-child) {
+  min-width: 26px;
 }
 
 .vcs-workbench-empty {
@@ -270,34 +266,149 @@ html[data-platform='darwin'] .vcs-workbench-shell .vcs-column:first-child {
   color: var(--dsw-alias-label-secondary);
 }
 
-.vcs-ws-crumb {
-  display: inline-flex;
-  flex: 0 1 auto;
+.vcs-ws-bar {
+  display: flex;
+  flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  margin-inline-end: -4px;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 12px 0 8px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  user-select: none;
 }
 
-.vcs-root[data-narrow] .vcs-ws-crumb {
-  margin-inline-end: 0;
+/* On Mac the shell publishes its leading inset only when window controls
+   share this row. The columns below never need per-column clearance. */
+html[data-platform='darwin'] .vcs-ws-bar {
+  height: var(--dsh-frame-top-clearance, 48px);
+  padding-inline-start: var(--dsh-frame-leading-clearance, 8px);
+  padding-top: 3px;
 }
 
-.vcs-ws-picker-wrap {
-  max-width: min(220px, 100%);
+.vcs-ws-tabs {
+  display: flex;
+  min-width: 0;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-app-region: no-drag;
 }
 
-.vcs-ws-button {
+.vcs-ws-tab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-width: 100%;
+  border-radius: var(--dsw-radius-sm, 8px);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.vcs-ws-tab:not([data-selected]) + .vcs-ws-tab:not([data-selected])::before {
+  position: absolute;
+  inset-inline-start: -4px;
+  width: 0.5px;
+  height: 14px;
+  background: var(--dsw-alias-border-l3);
+  content: '';
+}
+
+.vcs-ws-tab[data-selected] {
   color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-markdown-tag, var(--dsw-alias-interactive-bg-active));
   font-weight: 500;
 }
 
-.vcs-workbench-shell .vcs-ws-button:focus-visible {
+.vcs-ws-tab button,
+.vcs-ws-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.vcs-ws-tab [role='tab'] {
+  min-width: 0;
+  max-width: 192px;
+  gap: 5px;
+  padding-inline: 10px 28px;
+}
+
+.vcs-ws-tab:only-child {
+  background: transparent;
+}
+
+.vcs-ws-tab:only-child [role='tab'] {
+  padding-inline-end: 8px;
+  cursor: default;
+}
+
+.vcs-ws-tab svg {
+  flex: none;
+}
+
+.vcs-ws-tab .vcs-ws-close {
+  position: absolute;
+  inset-inline-end: 4px;
+  width: 20px;
+  height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.vcs-ws-tab:is([data-selected], :hover, :focus-within) .vcs-ws-close {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.vcs-ws-picker-wrap {
+  -webkit-app-region: no-drag;
+}
+
+.vcs-ws-add {
+  width: 28px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 18px;
+}
+
+.vcs-ws-add[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .vcs-ws-tab:not([data-selected]):hover,
+  .vcs-ws-tab .vcs-ws-close:hover,
+  .vcs-ws-add:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.vcs-ws-tab button:focus-visible,
+.vcs-ws-add:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: calc(-1 * var(--dsw-focus-ring-width, 2px));
 }
 
 .vcs-ws-label {
-  max-width: 168px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .vcs-ws-label [data-script='alphabetic']:lang(zh),
@@ -306,16 +417,18 @@ html[data-platform='darwin'] .vcs-workbench-shell .vcs-column:first-child {
   font-weight: 500;
 }
 
-.vcs-ws-sep {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
-  font-size: 12px;
-  line-height: 1;
-  user-select: none;
+.vcs-ws-menu {
+  --vcs-cursor-fill: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);
+  --vcs-cursor-ring-width: 1px;
+  width: min(280px, calc(100vw - 16px));
+  -webkit-app-region: no-drag;
 }
 
-.vcs-ws-menu {
-  width: min(280px, calc(100vw - 16px));
+.vcs-ws-opened {
+  align-self: center;
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
 }
 
 .vcs-ws-session-btn {
@@ -414,6 +527,9 @@ html[data-platform='darwin'] .vcs-workbench-shell .vcs-column:first-child {
 }
 
 .vcs-ws-item-path {
+  /* Clip the leading part of a long path, keeping the directory name visible. */
+  direction: rtl;
+  text-align: left;
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
   font-size: 11px;
