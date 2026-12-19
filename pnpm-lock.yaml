@@ -48,8 +48,8 @@ importers:
         specifier: 0.1.1
         version: 0.1.1(react@19.3.1)
       '@miorin/repo-atelier':
-        specifier: link:../../packages/repo-atelier
-        version: link:../../packages/repo-atelier
+        specifier: 0.1.2
+        version: 0.1.2(react@19.3.1)
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
@@ -369,6 +369,15 @@ packages:
     peerDependencies:
       react: ^18.3.0 || ^19.0.0
 
+  '@miorin/repo-atelier@0.1.2':
+    resolution: {integrity: sha512-Xhsauw0K7IJSH5nvZxus/BDVRjXDi8YRL6SIDbZpPzSQgAERwVp3wPe1NTd2ZAtFXRfLjuoenh/T3NXYWMXNmQ==}
+    engines: {node: ^22.18.0 || >=24.11.0}
+    peerDependencies:
+      react: ^18.3.0 || ^19.0.0
+    peerDependenciesMeta:
+      react:
+        optional: true
+
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
@@ -621,6 +630,10 @@ snapshots:
 
   '@miorin/dsh-plugin-knobs-ui@0.1.1(react@19.3.1)':
     dependencies:
+      react: 19.3.1
+
+  '@miorin/repo-atelier@0.1.2(react@19.3.1)':
+    optionalDependencies:
       react: 19.3.1
 
   '@standard-schema/spec@1.1.0': {}
