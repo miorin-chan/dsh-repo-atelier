@@ -606,6 +606,14 @@ test('workspace search shows focus on its rounded border without a separate outl
   assert.doesNotMatch(css, /\.vcs-ws-search:focus-visible\s*\{[^}]*outline: (?!none)/u)
 })
 
+test('the workspace chooser hides the idle scrollbar without moving or disabling its rows', () => {
+  const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
+  assert.match(css, /\.vcs-ws-start:not\(\[data-show-scrollbar\]\)\s*\{[^}]*--dsh-scrollbar-thumb: transparent;/u)
+  const list = css.match(/\.vcs-ws-start \.vcs-picker-choices\s*\{([^}]+)\}/u)?.[1] ?? ''
+  assert.match(list, /scrollbar-gutter: stable;/u)
+  assert.doesNotMatch(list, /scrollbar-width: none|overflow(-y)?: (hidden|clip)/u)
+})
+
 test('the changed-files card stays hidden by style, never by unregistering the recorder', () => {
   const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
   assert.doesNotMatch(patch, /workspace-changes/u)
@@ -849,7 +857,7 @@ test('client.js injects the renderer and loads with or without DSH primitives', 
   assert.match(bundleText, /@deepseek-ai\/dsh-client-ui-primitives/u)
 })
 
-test('global workbench registers quiet sidebar entry, main panel, settings switch, and unbound toggle shortcut', () => {
+test('global workbench registers quiet sidebar entry, main panel, settings switch, and unbound toggle shortcut', t => {
   const SwitchPrimitive = props => ({ type: 'dsh-switch', props })
   const { plugin } = loadBundle({
     primitives: {
@@ -995,6 +1003,25 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     assert.equal(closed.panel, undefined, 'no VCS panel or repository scan on the chooser')
     assert.equal(closed.body.props.className, 'vcs-ws-start')
     assert.equal(closed.body.props.children[1].props.children, 'vcs:workbench.menuLabel')
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const attributes = new Set<string>()
+    const currentTarget = {
+      toggleAttribute: (name: string, show: boolean) => show ? attributes.add(name) : attributes.delete(name),
+      removeAttribute: (name: string) => attributes.delete(name),
+    }
+    closed.body.props.onPointerEnter({ currentTarget })
+    assert.ok(attributes.has('data-show-scrollbar'))
+    t.mock.timers.tick(500)
+    assert.equal(attributes.has('data-show-scrollbar'), false, 'resting the pointer in the list allows the fade')
+    closed.body.props.onScrollCapture({ currentTarget })
+    assert.ok(attributes.has('data-show-scrollbar'))
+    t.mock.timers.tick(400)
+    closed.body.props.onScrollCapture({ currentTarget })
+    t.mock.timers.tick(400)
+    assert.ok(attributes.has('data-show-scrollbar'), 'continued scrolling postpones the fade')
+    t.mock.timers.tick(100)
+    assert.equal(attributes.has('data-show-scrollbar'), false)
+    t.mock.timers.reset()
     const choices = closed.body.props.children[2]
     const rows = choices.type(choices.props).props.children[1].props.children
     assert.equal(rows.length, 2)

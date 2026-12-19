@@ -665,6 +665,15 @@ export function WorkbenchPage({
       : resolveWorkspaceTargetSession(active, { archivedSessionIds, currentSessionId, sessionsById })
   ), [active, archivedSessionIds, currentSessionId, sessionsById])
 
+  const scrollbarTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(scrollbarTimer.current), [active?.workspaceId])
+  function revealScrollbar({ currentTarget }: { currentTarget: HTMLElement }) {
+    // One wheel step can emit scroll and scrollend before the same paint.
+    currentTarget.toggleAttribute('data-show-scrollbar', true)
+    clearTimeout(scrollbarTimer.current)
+    scrollbarTimer.current = setTimeout(() => currentTarget.removeAttribute('data-show-scrollbar'), 500)
+  }
+
   if (items.length === 0) {
     const failed = snapshot?.state === 'error'
     if (!failed && (snapshot?.phase === 'pending' || snapshot?.state === 'loading')) {
@@ -685,7 +694,13 @@ export function WorkbenchPage({
     return (
       <div className="vcs-workbench-shell" data-vcs-workbench="">
         {bar}
-        <section className="vcs-ws-start" aria-labelledby={panelId} onKeyDown={navigateChoices}>
+        <section
+          className="vcs-ws-start"
+          aria-labelledby={panelId}
+          onKeyDown={navigateChoices}
+          onPointerEnter={revealScrollbar}
+          onScrollCapture={revealScrollbar}
+        >
           <GitBranchIcon size={46} className="vcs-workbench-empty-icon" />
           <h2 id={panelId}>{t('workbench.menuLabel')}</h2>
           <WorkspaceChoices {...choices} inline />
