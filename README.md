@@ -33,8 +33,8 @@ width="369" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   or layout view (with full details on hover).
   The Turn banner and the shortcut open the same tab.
   The panel reads left to right in three columns, **Repositories**, **History**, and the selected **Step**,
-  each with one header; fold a column and its name stays as a crumb in the next header.
-  A narrow Sidebar shows one column at a time, and folding both left columns gives the diff the full width.
+  each headed by its name over a row of its actions; one layout button at the top right folds and unfolds columns.
+  A narrow Sidebar shows one column at a time, and **Step only** gives the diff the full width.
 - **Workspace tabs.** Open **VCS workbench** in the left sidebar for a full-width view outside a conversation.
   Use `+` to open a temporary **Choose workspace** tab.
   Press it again to refocus the same chooser.
