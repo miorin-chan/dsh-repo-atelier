@@ -23,7 +23,7 @@ src="docs/assets/screenshots/main-en-light.png"> </picture>
 **Sidebar guide entry**
 
 <picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/entry-en-dark.png"> <img
-width="318" alt="Version control entry on the sidebar guide" src="docs/assets/screenshots/entry-en-light.png">
+width="369" alt="Version control entry on the sidebar guide" src="docs/assets/screenshots/entry-en-light.png">
 </picture>
 
 ## Features
