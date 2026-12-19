@@ -222,8 +222,11 @@
 
 /* Atelier's localized repository count already names the column. Its folded
    back button keeps its tooltip and accessible name without repeating the tab. */
-.vcs-ws-panel [data-column='repos'] > .vcs-column-subject > .vcs-column-meta:first-child {
+.vcs-ws-panel [data-column='repos'] > .vcs-column-subject > :first-child {
   max-width: 100%;
+}
+
+.vcs-ws-panel [data-column='repos'] > .vcs-column-subject > .vcs-column-meta:first-child {
   color: var(--dsw-alias-label-primary);
   font-size: inherit;
   font-weight: 600;

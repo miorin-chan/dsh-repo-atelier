@@ -68,100 +68,12 @@ function FolderGlyph() {
   )
 }
 
-/** Popout glyph for ascending from the right Sidebar tab into the full-width global workbench. */
-function OpenInWorkbenchGlyph() {
-  return (
-    <svg className="vcs-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M7 3H4.5A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13h7a1.5 1.5 0 0 0 1.5-1.5V9"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M9.5 3H13v3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M13 3 7.5 8.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
-
-/** Right-sidebar dock glyph for returning from the global workbench to a Session's right Sidebar tab. */
-function OpenInSessionGlyph() {
-  return (
-    <svg className="vcs-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <rect
-        x="2.25"
-        y="2.75"
-        width="11.5"
-        height="10.5"
-        rx="1.75"
-        stroke="currentColor"
-        strokeWidth="1.4"
-      />
-      <path d="M10 2.75v10.5" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M4.75 8h3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-      <path d="M6.5 6.35 8.15 8 6.5 9.65" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
-
-export interface OpenInWorkbenchButtonProps {
-  workspaceName: string
-  onClick: () => void
-  t: Translate
-}
-
-/** Top-bar trailing icon button inside the right Sidebar tab that hands off into the global workbench. */
-export function OpenInWorkbenchButton({ workspaceName, onClick, t }: OpenInWorkbenchButtonProps) {
-  const label = t('workbench.openInWorkbench')
-  return (
-    <Tooltip label={t('workbench.openInWorkbenchTitle', { name: workspaceName })} side="bottom" align="end" delayMs={250} maxWidth={320}>
-      <button
-        type="button"
-        className="vcs-icon-button vcs-workbench-jump"
-        aria-label={label}
-        onMouseDown={event => { event.stopPropagation() }}
-        onClick={event => {
-          event.stopPropagation()
-          onClick()
-        }}
-      >
-        <OpenInWorkbenchGlyph />
-      </button>
-    </Tooltip>
-  )
-}
-
-export interface OpenInSessionButtonProps {
-  target: WorkbenchSessionTarget
-  onClick: () => void
-  t: Translate
-}
-
-/** Top-bar trailing icon button inside the global workbench that jumps back to a Workspace Session's right Sidebar. */
-export function OpenInSessionButton({ target, onClick, t }: OpenInSessionButtonProps) {
-  const label = t('workbench.openInSession')
-  const title = target.kind === 'workspace'
-    ? t('workbench.openInNewSessionTitle')
-    : target.current
-      ? (target.title === null ? t('workbench.returnToCurrentSession') : t('workbench.returnToCurrentSessionTitle', { name: target.title }))
-      : (target.title === null ? label : t('workbench.openInSessionTitle', { name: target.title }))
-  return (
-    <Tooltip label={title} side="bottom" align="end" delayMs={250} maxWidth={320}>
-      <button
-        type="button"
-        className="vcs-icon-button vcs-session-jump"
-        aria-label={label}
-        onMouseDown={event => { event.stopPropagation() }}
-        onClick={event => {
-          event.stopPropagation()
-          onClick()
-        }}
-      >
-        <OpenInSessionGlyph />
-      </button>
-    </Tooltip>
-  )
+function sessionJumpTitle(target: WorkbenchSessionTarget, t: Translate): string {
+  if (target.kind === 'workspace') return t('workbench.openInNewSessionTitle')
+  if (target.current) {
+    return target.title === null ? t('workbench.returnToCurrentSession') : t('workbench.returnToCurrentSessionTitle', { name: target.title })
+  }
+  return target.title === null ? t('workbench.openInSession') : t('workbench.openInSessionTitle', { name: target.title })
 }
 
 /** Render a user-named Workspace label with balanced CJK/alphabetic runs in Chinese locales. */
@@ -601,13 +513,12 @@ export function WorkbenchPage({
             visible={true}
             focusRequest={focusRequest}
             headerLeading={false}
-            headerTrailing={showSessionJump ? (
-              <OpenInSessionButton
-                target={sessionTarget}
-                onClick={() => { onOpenInSession(active, sessionTarget) }}
-                t={t}
-              />
-            ) : undefined}
+            titleJump={showSessionJump ? {
+              direction: 'down-right',
+              label: t('workbench.openInSession'),
+              title: sessionJumpTitle(sessionTarget, t),
+              onJump: () => { onOpenInSession(active, sessionTarget) },
+            } : undefined}
           />
         </ViewErrorBoundary>
       </div>

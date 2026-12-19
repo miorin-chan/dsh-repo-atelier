@@ -110,19 +110,22 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   页面刷新后仍可恢复，新开浏览器会话时恢复标签顺序、当前项和最近选择记录。
   面板找不到仓库时，工作台的翻译函数将两条会话提示换成工作区提示。
   `headerLeading={false}` 省去默认目录名，让面板本地化的仓库计数成为栏标题。
-  `headerTrailing` 按需提供 `OpenInSessionButton`，不传 `presentation`。
+  `titleJump` 按需提供 `direction: 'down-right'` 的标题跳转（仓库栏在最左时直接贴在「N 个仓库」计数标题后，
+  形成 `3 个仓库 ↘`），不传 `presentation`。
 - **右侧栏 ↔ 全局工作台双向互联**：
   - 两个方向都由 Repo Atelier 的阅读快照携带当前仓库跟随的路径、读法、阅读行和版本。
     目标先恢复原来的滚动位置，交接本身不触发跨版本比较。
     `p` 由面板在文件上处理，宿主无需注册全局快捷键。
-  - 右侧栏 `SidebarVcsView` 订阅工作台开关与 `useWorkspaces`（缺失时退回可选的 `ctx.workspaces`），当开关开启、
-    当前会话命中已注册工作区且 `ctx.layout.selectPanel` 可用时，通过 `headerTrailing` 渲染 `OpenInWorkbenchButton`；
+  - 右侧栏 `SidebarVcsView` 订阅工作台开关与 `useWorkspaces`（缺失时退回可选的 `ctx.workspaces`），
+    当开关开启、当前会话命中已注册工作区且 `ctx.layout.selectPanel` 可用时，
+    向 `RepoAtelier` 传入 `direction: 'up-left'` 的 `titleJump`（贴在最左可见栏文字标题前，形成 `↖ 标题`）；
     点击后先调用 `handoffReadingState(sessionId, 'ws:<workspaceId>', { preserveTiled: true })`，
     再由 `workspaceSelection.select(workspaceId)` 激活或追加工作区标签。
     递增工作台 `focusRequest` 后调用 `ctx.layout.selectPanel(WORKBENCH_PANEL_ID)`。
   - 全局工作台 `WorkbenchPage` 经 `resolveWorkspaceTargetSession` 结合 `archivedSessionIds` 与 `ctx.sessions.list`
     在当前标签的工作区内解析目标会话，选择顺序见[与会话右侧栏互跳](DESIGN.md#与会话右侧栏互跳)。
-    `ctx.uiWorkspace`（或回到当前会话时的 `ctx.layout.selectPanel(null)`）可用时显示 `OpenInSessionButton`。
+    `ctx.uiWorkspace`（或回到当前会话时的 `ctx.layout.selectPanel(null)`）可用时，
+    向 `RepoAtelier` 传入 `direction: 'down-right'` 的 `titleJump`（由 `sessionJumpTitle` 生成目标会话悬停提示）。
     点击调用 `handoffReadingState('ws:<workspaceId>', targetSessionId, { preserveTiled: false })`。
     新建空白会话时在 `ctx.uiWorkspace.openWorkspace(workspaceId, beforeOpen)` 的同步回调中交接。
     随后通过 `scheduleSidebarVcsOpen` 在会话右侧栏 store 接管就绪后调用 `ctx.sidebarRight.openTab('vcs')`
@@ -135,7 +138,7 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   （`try/catch` 可选读取）交给 `provideAtelierPrimitives`（涵盖 `Button`、`Input`、
   `SegmentedControl`、`Checkbox`、`StateDot`、`Tooltip`、搜索图标与代码高亮）。
   标签栏复用同一模块提供的文件夹、加号、关闭与勾选图标。
-  页签标题、轮末横幅、工作区标签栏与互跳按钮共用 `@miorin/repo-atelier/react` 的 `Tooltip`。
+  页签标题、轮末横幅、工作区标签栏与标题跳转共用 `@miorin/repo-atelier/react` 的 `Tooltip`。
   仅在缺少宿主 `Tooltip` 时使用原生 `title`。
   `provideAtelierTokenPrefix('--dsw-')` 让内联颜色与委托气泡使用 DSH 主题。
   样式把 `atelierStyles('--dsw-')` 与插件自有的 [styles.css](src/client/styles.css)（轮末横幅、页签标题、

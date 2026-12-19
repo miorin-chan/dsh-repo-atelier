@@ -70,7 +70,6 @@ import type {
   WorkspacesSnapshot,
 } from './workbench.js'
 import {
-  OpenInWorkbenchButton,
   WorkbenchDetailSettings,
   WorkbenchNavIcon,
   WorkbenchPage,
@@ -651,6 +650,7 @@ export function apply(ctx: Context): void {
     }, [props.sessionId, workbenchEnabled, workspaceItems])
     const canOpenWorkbench = sessionWorkspace !== null
       && typeof readOptionalService<ClientLayoutService>(ctx, 'layout')?.selectPanel === 'function'
+    const panelT = props.t ?? t
 
     return (
       <ViewErrorBoundary key={props.sessionId} t={t}>
@@ -662,13 +662,12 @@ export function apply(ctx: Context): void {
           focusRequest={focusRequest}
           presentation={presentation}
           turnGraph={turnGraph}
-          headerTrailing={canOpenWorkbench ? (
-            <OpenInWorkbenchButton
-              workspaceName={workspaceDisplayName(sessionWorkspace)}
-              onClick={() => { openWorkbenchFromSession(props.sessionId, sessionWorkspace.workspaceId) }}
-              t={props.t ?? t}
-            />
-          ) : undefined}
+          titleJump={canOpenWorkbench ? {
+            direction: 'up-left',
+            label: panelT('workbench.openInWorkbench'),
+            title: panelT('workbench.openInWorkbenchTitle', { name: workspaceDisplayName(sessionWorkspace) }),
+            onJump: () => { openWorkbenchFromSession(props.sessionId, sessionWorkspace.workspaceId) },
+          } : undefined}
           onTitleChange={onTitleChange}
         />
       </ViewErrorBoundary>

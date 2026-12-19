@@ -44,7 +44,8 @@ The DeepSeek Harness interface is shown in Chinese.
   Scroll horizontally to see more tabs.
   Within the same browser session, each workspace keeps its reading position across tab switches and page reloads.
   You can hide the left sidebar entry on the plugin detail page.
-- **Move between the Sidebar and the workbench.** Use the button at the end of the rightmost column header.
+- **Move between the Sidebar and the workbench.** Click the leftmost visible column's title
+  with its diagonal arrow (`↖ title` from the Sidebar, `title ↘` from the workbench).
   From the Sidebar, it activates or opens the session's workspace tab and keeps tiled view if active.
   From the workbench, it opens a session's `VCS` tab in the active workspace and exits tiled view.
   Both directions carry over the repository, selection, open files, and reading position.
