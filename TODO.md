@@ -27,6 +27,22 @@ DSH 集成见本仓库的 `DESIGN.md` 与 `IMPLEMENTATION.md`，变更记录见 
 
 ## 当前状态
 
+- 2026-12-20：落地跨入口工作区纯数据缓存、分级 SWR 后台重验与 Host 并发合并：
+  `@miorin/repo-atelier` 在 `./react` 新增 `createWorkspaceCache`（容量 LRU、
+  无时间 TTL 定时器：10 个工作区、每区 16 仓、600 条日志、300 条活动；
+  窗口 `blur` / 文档 `hidden` / `activityAt` / 写入单调推进 `dirtyAt`；1.5 s 单仓与 20 s 全仓新鲜窗口；
+  后台追赶复用 `ProgressLine`，`manual`/`background` 修订号跨挂载单调保留防 `diffCache` 碰撞，`no-cwd` 错误时定向摘除，
+  跨仓交接保留共享缓存并第 0 帧水合），在 `OverviewPane`「按关注」悬停且后台 `loading` 时暂缓行序重排；
+  Host 侧 `groupRepositories` 改为 8 路并发探测并按原始顺序归组，`findRepositories` 经 `discoveryFlight` 合并并发发现，
+  `WatchHub` 按规范化 `cwd` 匹配投递活动与配置失效通知（`scope-disposed` 仍只关闭目标会话流）。
+  `@miorin/dsh-repo-atelier` 创建插件级 `workspaceCache` 供全局工作台与所有会话右侧栏共用（不受左侧栏开关影响），
+  接入 `workspaceActivityAt` 与 `connection/reset` 标脏。
+  自动化检查通过（`packages/repo-atelier` 644/644，`plugins/dsh-repo-atelier` 65/65，
+  打包预检与脚手架检查全绿）；`default-workspace`（82 仓）实测 `vcs.repositories` 从 1,178 ms 降至 248 ms，
+  并发三请求合计 1,857 ms、省去 328 次重复 `git` 进程；一次性 DSH Web + Chromium（`fixture`，
+  1440×900）实测全局工作台切回、`↘`/`↖` 互跳及右侧栏关闭重开均 0 骨架闪现，控制台错误与异常均为 0。
+  评估与落地记录见工作区 `tasks/2026-12-20-repo-atelier-workspace-cache-analysis/`。
+
 - 2026-12-18：在一次性 DSH Web 的 Git 和 Jujutsu 仓库上实测了跟随一个文件。
   用图钉、`p`、`f` 与历史栏方向键经过改动、未改动、创建前、删除及删除后的节点，原路径再次出现时回到对应行。
   会话右侧栏与全局工作台双向交接保留位置。长文件名在宽度 320、360、440 像素下的工具栏没有溢出。

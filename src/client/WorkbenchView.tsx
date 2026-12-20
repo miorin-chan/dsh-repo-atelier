@@ -9,6 +9,7 @@ import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/cli
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import { KnobRow, KnobsPanel } from '@miorin/dsh-plugin-knobs-ui'
 import { RepoAtelier, Tooltip, ViewErrorBoundary } from '@miorin/repo-atelier/react'
+import type { WorkspaceCache } from '@miorin/repo-atelier/react'
 
 import { scriptRuns } from './script-runs.js'
 import { GitBranchIcon } from './TurnTail.jsx'
@@ -19,6 +20,7 @@ import {
   resolveWorkspaceTabs,
   resolveWorkspaceTargetSession,
   shortenWorkspacePath,
+  workspaceActivityAt,
   workspaceChoiceRanks,
   workspaceDisplayName,
   workspaceScopeId,
@@ -362,6 +364,8 @@ export interface WorkbenchPageProps {
   closeBinding?: ShortcutCatalogEntry
   /** The refresh key the host dispatches to the workbench, named in the panel's History menu. */
   refreshBinding?: ShortcutCatalogEntry
+  /** Optional shared data cache reused across workspace tabs and right-sidebar views. */
+  workspaceCache?: WorkspaceCache
   icons?: WorkspaceIcons
   focusRequest?: number
   getCurrentSessionId: () => string | null
@@ -384,6 +388,7 @@ export function WorkbenchPage({
   workspaceSelection,
   closeBinding,
   refreshBinding,
+  workspaceCache,
   icons,
   focusRequest = 0,
   getCurrentSessionId,
@@ -523,6 +528,9 @@ export function WorkbenchPage({
               onJump: () => { onOpenInSession(active, sessionTarget) },
             } : undefined}
             refreshShortcut={refreshBinding}
+            cache={workspaceCache}
+            workspaceKey={active.path}
+            activityAt={workspaceActivityAt(active, null, sessionsById)}
           />
         </ViewErrorBoundary>
       </div>

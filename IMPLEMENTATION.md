@@ -113,6 +113,11 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   macOS 只在标签栏使用宿主的 `--dsh-frame-top-clearance` 与 `--dsh-frame-leading-clearance` 给窗口控件留出空间。
   「＋」打开的临时标签与关闭全部标签后的空白页共用 `WorkspaceChoices`，直接使用宿主已有的工作区与会话元数据。
   仅当前工作区标签挂载 `RepoAtelier`，选择页与非当前标签不触发仓库扫描。
+  插件在 `apply` 生命周期内创建一份共享 `workspaceCache = createWorkspaceCache()`，
+  同时传给 `WorkbenchPage` 与 `SidebarVcsView`（右侧栏的 `sessionWorkspace` 解析独立于左侧栏开关，
+  关闭全局工作台入口时仍共享缓存），分别传入 `workspaceKey`（`active.path` / `sessionWorkspace?.path`）
+  与由 `workspaceActivityAt` 汇总的最近会话时间戳（覆盖主会话、侧边会话与子代理）。
+  `connection/reset` 调用 `workspaceCache.markAllDirty()`，插件卸载时调用 `workspaceCache.dispose()`。
   `ViewErrorBoundary` 的 `key` 和 `RepoAtelier` 的 `scopeId` 都取 `ws:<workspaceId>`，
   复用面板在 `sessionStorage` 按作用域保存的阅读状态。
   页面刷新后仍可恢复，新开浏览器会话时恢复标签顺序、当前项和最近选择记录。

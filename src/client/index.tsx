@@ -24,6 +24,7 @@ import {
   atelierStyles,
   createTabTitleStore,
   createTurnSummaryStore,
+  createWorkspaceCache,
   DICTIONARIES,
   fallbackTabTitleSnapshot,
   formatTabTitle,
@@ -60,6 +61,7 @@ import {
   scheduleSidebarVcsOpen,
   WORKBENCH_PANEL_ID,
   WORKBENCH_PANEL_ORDER,
+  workspaceActivityAt,
   workspaceDisplayName,
   workspaceScopeId,
 } from './workbench.js'
@@ -453,15 +455,20 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.uiConversation.events.register(createTurnChangesDefinition()), 'dsh-repo-atelier: turn changes')
 
   const turnSummaries = createTurnSummaryStore()
+  const workspaceCache = createWorkspaceCache()
   ctx.effect(() => {
     const disposeReset = typeof ctx.on === 'function'
-      ? ctx.on('connection/reset', () => { turnSummaries.reset() })
+      ? ctx.on('connection/reset', () => {
+        turnSummaries.reset()
+        workspaceCache.markAllDirty()
+      })
       : undefined
     return () => {
       if (typeof disposeReset === 'function') disposeReset()
       turnSummaries.dispose()
+      workspaceCache.dispose()
     }
-  }, 'dsh-repo-atelier: turn summaries')
+  }, 'dsh-repo-atelier: turn summaries and workspace cache')
 
   const t: Translate = ctx.locale.bind(NS)
   const tabTitles = createTabTitleStore()
@@ -646,12 +653,13 @@ export function apply(ctx: Context): void {
     const workbenchEnabled = useSyncExternalStore(workbenchPreference.subscribe, workbenchPreference.getSnapshot)
     const readWorkspaces = props.useWorkspaces ?? useFallbackWorkspaces
     const workspaceItems = readWorkspaces(snapshot => snapshot?.items ?? EMPTY_WORKSPACE_ITEMS)
+    const sessionsById = useSyncExternalStore(subscribeHostSessions, getHostSessionsById)
+    // Cache sharing stays active even when the left-sidebar global workbench entry is hidden.
     const sessionWorkspace = useMemo(() => {
-      if (!workbenchEnabled) return null
       const workspaceId = resolveSessionWorkspaceId(workspaceItems, props.sessionId)
       return workspaceId === null ? null : workspaceItems.find(item => item.workspaceId === workspaceId) ?? null
-    }, [props.sessionId, workbenchEnabled, workspaceItems])
-    const canOpenWorkbench = sessionWorkspace !== null
+    }, [props.sessionId, workspaceItems])
+    const canOpenWorkbench = workbenchEnabled && sessionWorkspace !== null
       && typeof readOptionalService<ClientLayoutService>(ctx, 'layout')?.selectPanel === 'function'
     const panelT = props.t ?? t
     const refreshBinding = useSyncExternalStore(subscribeShortcutCatalog, getSidebarRefreshBinding)
@@ -673,6 +681,9 @@ export function apply(ctx: Context): void {
             onJump: () => { openWorkbenchFromSession(props.sessionId, sessionWorkspace.workspaceId) },
           } : undefined}
           refreshShortcut={refreshBinding}
+          cache={workspaceCache}
+          workspaceKey={sessionWorkspace?.path ?? null}
+          activityAt={workspaceActivityAt(sessionWorkspace, props.sessionId, sessionsById)}
           onTitleChange={onTitleChange}
         />
       </ViewErrorBoundary>
@@ -833,6 +844,7 @@ export function apply(ctx: Context): void {
         workspaceSelection={workspaceSelection}
         closeBinding={closeBinding}
         refreshBinding={refreshBinding}
+        workspaceCache={workspaceCache}
         focusRequest={focusRequest}
         getCurrentSessionId={() => {
           const sessions = readOptionalService<ClientSessionList>(ctx, 'sessions')

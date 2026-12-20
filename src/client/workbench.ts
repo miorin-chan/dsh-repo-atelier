@@ -533,6 +533,25 @@ export function workspaceChoiceRanks(
   return ranks
 }
 
+/** Latest known session activity timestamp belonging to a workspace (or standalone session). */
+export function workspaceActivityAt(
+  workspace: WorkbenchWorkspaceItem | null,
+  sessionId: string | null,
+  sessionsById: Readonly<Record<string, WorkbenchSessionSummary | undefined>> | null,
+): number | null {
+  if (sessionsById === null) return null
+  let latest = -Infinity
+  const check = (id: string) => {
+    const time = sessionsById[id]?.updatedAt
+    if (typeof time === 'number' && Number.isFinite(time) && time > 0) latest = Math.max(latest, time)
+  }
+  if (workspace !== null) {
+    for (const id of workspace.sessionIds) check(id)
+  }
+  if (sessionId !== null && sessionId !== '') check(sessionId)
+  return latest > -Infinity ? latest : null
+}
+
 /** Filter Workspaces by case-insensitive substring match over title, display name, or path. */
 export function filterWorkspaces(
   items: readonly WorkbenchWorkspaceItem[],

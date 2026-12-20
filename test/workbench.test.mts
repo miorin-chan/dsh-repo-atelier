@@ -19,6 +19,7 @@ import {
   WORKBENCH_RECENT_STORAGE_KEY,
   WORKBENCH_TABS_STORAGE_KEY,
   WORKBENCH_WORKSPACE_STORAGE_KEY,
+  workspaceActivityAt,
   workspaceChoiceRanks,
   workspaceDisplayName,
   workspaceScopeId,
@@ -583,4 +584,26 @@ test('scheduleSidebarVcsOpen opens synchronously when warm, retries when cold, a
   assert.equal(listeners.size, 0, 'subscription cleaned up on abort')
   assert.equal(otherQueue.length, 0, 'pending retry cancelled on abort')
   assert.equal(otherOpens, 0)
+})
+
+test('workspaceActivityAt returns the latest positive session timestamp across workspace members and fallback session', () => {
+  const workspace = { workspaceId: 'ws-1', title: 'Alpha', path: '/Users/dev/alpha', sessionIds: ['s-main', 's-side', 's-missing', 's-zero'] }
+  const sessionsById = {
+    's-main': { updatedAt: 1_000 },
+    's-side': { updatedAt: 4_500 }, // side sessions and subagents still count as activity
+    's-fallback': { updatedAt: 5_200 },
+    's-zero': { updatedAt: 0 },
+    's-neg': { updatedAt: -10 },
+    's-nan': { updatedAt: Number.NaN },
+    's-inf': { updatedAt: Number.POSITIVE_INFINITY },
+  }
+  assert.equal(workspaceActivityAt(workspace, null, sessionsById), 4_500)
+  assert.equal(workspaceActivityAt(workspace, 's-fallback', sessionsById), 5_200)
+  assert.equal(workspaceActivityAt(null, 's-main', sessionsById), 1_000)
+
+  // Paired negative/empty cases.
+  assert.equal(workspaceActivityAt(workspace, 's-fallback', null), null)
+  assert.equal(workspaceActivityAt({ ...workspace, sessionIds: [] }, null, sessionsById), null)
+  assert.equal(workspaceActivityAt({ ...workspace, sessionIds: [] }, '', sessionsById), null)
+  assert.equal(workspaceActivityAt({ ...workspace, sessionIds: ['s-zero', 's-neg', 's-nan', 's-inf', 's-missing'] }, null, sessionsById), null)
 })
