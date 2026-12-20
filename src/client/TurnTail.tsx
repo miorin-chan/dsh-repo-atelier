@@ -12,6 +12,7 @@
 import type { ReactNode } from 'react'
 import type { Translate, TurnHead, TurnSummary } from '@miorin/repo-atelier/react'
 
+import { ARCHIVE_SAFE } from '@miorin/dsh-session-list/archive'
 import { formatCount, formatPlural, shortChangeId, Tooltip } from '@miorin/repo-atelier/react'
 import { turnChangedFiles } from './turn.js'
 import type { TrackedTurn } from './turn.js'
@@ -143,7 +144,7 @@ export function TurnTailChanges({ turn, summary = null, locale, t, onOpen }: Tur
   const tooltip = [hint, coverage].filter(Boolean).join(' · ')
   const button = (
     <Tooltip label={tooltip} side="top" delayMs={300} maxWidth={360}>
-      <button type="button" className="vcs-turn-banner" aria-label={label} onClick={onOpen}>
+      <button type="button" className="vcs-turn-banner" {...{ [ARCHIVE_SAFE]: '' }} aria-label={label} onClick={onOpen}>
         <span className="vcs-turn-left" aria-hidden="true">
           <GitBranchIcon className="vcs-turn-glyph" />
           {graphLabel === '' && head.node === null ? null : (

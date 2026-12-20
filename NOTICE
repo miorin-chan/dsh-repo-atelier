@@ -27,7 +27,8 @@ This product contains adapted third-party work:
               Apache-2.0. Path containment, argument allowlisting, and the
               read-only route set in this plugin differ from that reference.
 
-4. Session catalog predicates bundled into the workbench
+4. Session catalog predicates and archive safety marker
    Source: @miorin/dsh-session-list/catalog (hasSessionRow and isListedSession)
+           and @miorin/dsh-session-list/archive (ARCHIVE_SAFE)
    Copyright (c) 2026 dsh-session-list contributors
    License: MIT (see LICENSE.dsh-session-list)
