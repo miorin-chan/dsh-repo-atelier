@@ -27,6 +27,15 @@ DSH 集成见本仓库的 `DESIGN.md` 与 `IMPLEMENTATION.md`，变更记录见 
 
 ## 当前状态
 
+- 2026-12-20：版本工作台的批量范围（全部 / 活跃 / 干净）改存于工作区 `.dsh/vcs-panel.json` 的可选 `batchScope`，
+  由 `@miorin/repo-atelier` 的 `POST /api/vcs.batch-scope` 按配置 `revision` 只更新该字段，
+  保存发现规则保留已存批量范围，默认 `all` 不写入文件；`vcs.repositories` 同时给出 `batchScope` 与 `configRevision`。
+  面板点击后乐观显示目标范围、串行保存，冲突时重读配置并重试一次，其他失败恢复服务端范围并显示错误。
+  同一工作区的会话右侧栏与全局版本工作台共用，应用重启后保留；旧会话存储中的 `batchScope` 丢弃。
+  自动化检查通过（`packages/repo-atelier` 648/648，`plugins/dsh-repo-atelier` 65/65，两仓 typecheck 与产物检查全绿），
+  一次性 DSH Web 实机复核了 `all → active` 切换写入 `.dsh/vcs-panel.json` 及刷新后保持，控制台错误与异常均为空。
+  记录见工作区 `tasks/2026-12-20-repo-atelier-batch-scope-config/`。
+
 - 2026-12-20：落地跨入口工作区纯数据缓存、分级 SWR 后台重验与 Host 并发合并：
   `@miorin/repo-atelier` 在 `./react` 新增 `createWorkspaceCache`（容量 LRU、
   无时间 TTL 定时器：10 个工作区、每区 16 仓、600 条日志、300 条活动；

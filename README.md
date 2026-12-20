@@ -65,6 +65,8 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   **Load limit** there caps how many repositories the panel reads (50 by default, up to 500 or no limit).
   The panel stores discovery rules as relative paths in `.dsh/vcs-panel.json`
   under the session directory or the active workspace root.
+  The Repositories header's batch scope is stored in the same file, so the sidebar
+  and the global workbench in that workspace share it across restarts.
   Use **Scan for unlisted repositories** in **Manage repositories** to look for additional repositories there.
   Add the results you want to the draft, then save to update discovery.
 - **Tiled repositories.** **Tile repositories** in the Repositories header (`T`) folds History and widens the column
