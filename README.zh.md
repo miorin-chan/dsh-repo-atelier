@@ -187,7 +187,10 @@ width="800" alt="Git 提交图与所选提交的内联差异" src="docs/assets/s
 需要 **DSH 0.2.2-rc.3+**（Desktop 或 Web，包含右侧栏页签与导航 API），且 `PATH` 中包含 `git` 或 `jj`。
 发现和管理同仓库的其他 Jujutsu 工作区需要 **jj 0.47+**，且工作区路径已登记；否则仍能查看当前工作区。
 
-在新检出的目录中运行 `pnpm install --frozen-lockfile` 安装依赖并构建插件，再用以下任一方式添加目录。
+源码构建从 `../../packages/repo-atelier` 链接 `@miorin/repo-atelier`，
+从 `../../packages/dsh-session-list` 链接 `@miorin/dsh-session-list`。
+全新检出时，先在这两个包的目录中分别执行 `pnpm install --frozen-lockfile`，再在插件目录执行同一命令。
+构建完成后，用以下任一方式添加插件目录。
 
 - **界面安装：** 打开 **Plugins → Add plugin** 并选择该目录。
 - **命令行安装：**
@@ -207,12 +210,13 @@ npm run check                # 测试、类型、产物新鲜度与类型包版�
 npm pack --dry-run            # 预览打包内容
 ```
 
-插件源码位于 `src/host/`、`src/lib/` 和 `src/client/`，负责把 DSH 接到 Repo Atelier；
-在包发布之前，本检出从 `../../packages/repo-atelier` 链接它。
+插件源码位于 `src/host/`、`src/lib/` 和 `src/client/`，负责把 DSH 接到 Repo Atelier。
 构建工具源码位于 `scripts/*.mts`。Git 忽略生成的 `index.js`、`client.js`、`lib/` 和 `scripts/*.mjs`。
 npm 包收录这两个入口及整个 `lib/`，其中 `lib/client/` 下的模块供 Node 测试使用。
 全新检出时先安装依赖，再运行 `npm run check`。修改源码后可运行 `npm run build` 更新产物。
 构建把 Repo Atelier 内联进 `client.js` 与 `lib/repo-atelier.js`。
+`client.js` 和 Node 测试模块 `lib/client/workbench.js` 都内联 `@miorin/dsh-session-list/catalog` 的会话选择规则。
+使用打包后的插件无需另装共享会话列表。
 DSH 类型只以 `import type` 使用，产物里没有 `@deepseek-ai/*` 的运行时 import。
 验证 `dsh plugin` 安装、升级与卸载时请使用临时 `DSH_HOME`，保持真实 profile 独立。
 在运行中的 DSH Web 里检查面板时，用 `node scripts/fixture.mts <dir>` 生成 Git 夹具，

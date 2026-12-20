@@ -87,6 +87,13 @@ test('client.js registers the expected module id and exports apply/inject', () =
   assert.equal(typeof plugin.apply, 'function')
 })
 
+test('the packaged workbench module loads without local dependencies', async () => {
+  // A data URL cannot resolve packages from the local node_modules directory.
+  const source = readFileSync(new URL('../lib/client/workbench.js', import.meta.url)).toString('base64')
+  const workbench = await import(`data:text/javascript;base64,${source}`)
+  assert.equal(typeof workbench.resolveWorkspaceTargetSession, 'function')
+})
+
 test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and Turn-tail entry', async () => {
   const pendingEffects = []
   let capturingEffects = false
@@ -1203,6 +1210,8 @@ test('bidirectional interconnection hands off reading context between right side
         byId: {
           s1: { id: 's1', displayTitle: 'Alpha Chat', blank: false, updatedAt: 400 },
           s2: { id: 's2', displayTitle: 'Beta Chat', blank: false, updatedAt: 200, retainedBy: { mainView: 1 } },
+          side: { id: 'side', origin: 'side', updatedAt: 500 },
+          child: { id: 'child', origin: 'subagent', updatedAt: 600 },
         },
       }),
     },
@@ -1224,7 +1233,7 @@ test('bidirectional interconnection hands off reading context between right side
   const workspaces = [
     { workspaceId: 'ws-1', title: 'Alpha', path: '/Users/dev/alpha', sessionIds: ['s1'] },
     { workspaceId: 'ws-2', title: 'Beta', path: '/Users/dev/beta', sessionIds: ['s2'] },
-    { workspaceId: 'ws-3', title: 'Gamma', path: '/Users/dev/gamma', sessionIds: [] },
+    { workspaceId: 'ws-3', title: 'Gamma', path: '/Users/dev/gamma', sessionIds: ['side', 'child'] },
   ]
   const useWorkspaces = selector => selector({ items: workspaces, archivedSessionIds: [], state: 'idle', phase: 'ready' })
 
@@ -1346,7 +1355,7 @@ test('bidirectional interconnection hands off reading context between right side
     assert.equal(handedToSidebar.historyFolded, false, 'descending to right sidebar leaves the tiles')
     assert.equal(handedToSidebar.sidebarWidth, 320, 'sidebar layout geometry preserved')
 
-    // 3. Jumping from an empty workspace opens/creates a blank session via openWorkspace and hands off before mount.
+    // 3. Without any independent session, use openWorkspace and hand off before mount.
     sessionMap.set('vcs:ws:ws-3', JSON.stringify({ repo: '/Users/dev/gamma', node: 'fedcba7654321', nodeChosen: true }))
     add.props.onClick()
     renderWorkbench(workbenchTree).rows.find(row => row.props['aria-description'].endsWith('/gamma')).props.onClick()
@@ -1362,6 +1371,8 @@ test('bidirectional interconnection hands off reading context between right side
     gammaJump.onJump()
     await Promise.resolve()
     assert.deepEqual(openedWorkspaces, ['ws-3'])
+    assert.deepEqual(openedSessions, ['s2'])
+    assert.equal(sessionMap.has('vcs:side') || sessionMap.has('vcs:child'), false)
     assert.equal(JSON.parse(sessionMap.get('vcs:blank-ws-3')).repo, '/Users/dev/gamma')
     assert.deepEqual(openedTabs.at(-1), { session: 'blank-ws-3', kind: 'vcs' })
 

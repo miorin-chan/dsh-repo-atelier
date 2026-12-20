@@ -5,6 +5,9 @@
  * under `lib/client/` for direct unit testing.
  */
 
+import type { SessionOrigin } from '@deepseek-ai/dsh-session/types'
+import { hasSessionRow, isListedSession } from '@miorin/dsh-session-list/catalog'
+
 /** Main-panel key and left-sidebar panel list id of the global workbench. */
 export const WORKBENCH_PANEL_ID = 'dsh-repo-atelier-workbench'
 
@@ -45,11 +48,12 @@ export interface WorkspacesSnapshot {
   readonly phase?: 'pending' | 'ready'
 }
 
-/** Minimal Session summary read from DSH's client Session list for workbench -> session jumps. */
+/** Session metadata for ranking workspaces and returning to a Session sidebar. */
 export interface WorkbenchSessionSummary {
   readonly id?: string
   readonly title?: string
   readonly displayTitle?: string
+  readonly origin?: SessionOrigin
   readonly blank?: boolean
   readonly updatedAt?: number
   readonly retainedBy?: {
@@ -314,7 +318,8 @@ function sessionTitleOf(summary: WorkbenchSessionSummary | undefined): string | 
 }
 
 /**
- * Pick the Session a global-workbench jump should open for `workspace`:
+ * Only independent rows are jump targets once the Session catalog is available.
+ * Until then, keep the Workspace's unarchived membership in Host order.
  * 1. The currently active Session, when it belongs to this Workspace and is not archived;
  * 2. Otherwise the most recently updated non-archived Session in this Workspace
  *    (preferring non-blank Sessions over leftover blanks, breaking ties by Host order);
@@ -335,7 +340,7 @@ export function resolveWorkspaceTargetSession(
     typeof id === 'string'
     && id !== ''
     && !archived.has(id)
-    && (!hasCatalog || Object.prototype.hasOwnProperty.call(byId, id))
+    && (!hasCatalog || (Object.prototype.hasOwnProperty.call(byId, id) && hasSessionRow(byId[id])))
   ))
 
   const currentId = typeof options.currentSessionId === 'string' && options.currentSessionId !== ''
@@ -354,7 +359,7 @@ export function resolveWorkspaceTargetSession(
     return { kind: 'workspace', workspaceId: workspace.workspaceId }
   }
 
-  const nonBlank = hasCatalog ? candidates.filter(id => byId[id]?.blank !== true) : candidates
+  const nonBlank = hasCatalog ? candidates.filter(id => isListedSession(byId[id])) : candidates
   const pool = nonBlank.length > 0 ? nonBlank : candidates
   let best = pool[0]
   let bestTime = Number.NEGATIVE_INFINITY
@@ -519,7 +524,7 @@ export function workspaceChoiceRanks(
     let time = -Infinity
     for (const id of item.sessionIds) {
       const session = sessionsById?.[id]
-      if (archived.has(id) || session?.blank || typeof session?.updatedAt !== 'number') continue
+      if (archived.has(id) || !isListedSession(session) || typeof session?.updatedAt !== 'number') continue
       if (Number.isFinite(session.updatedAt)) time = Math.max(time, session.updatedAt)
     }
     if (time > -Infinity) activity.push({ id: item.workspaceId, time })

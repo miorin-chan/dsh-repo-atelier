@@ -258,8 +258,10 @@ and `git` or `jj` on `PATH`.
 Discovering and managing Jujutsu sibling workspaces requires **jj 0.47+** and recorded workspace paths.
 The current workspace remains available for browsing without them.
 
-Run `pnpm install --frozen-lockfile` in a fresh checkout to install dependencies and build the plugin.
-Then add the directory using either of these methods.
+Source builds link `@miorin/repo-atelier` from `../../packages/repo-atelier`
+and `@miorin/dsh-session-list` from `../../packages/dsh-session-list`.
+In a fresh checkout, run `pnpm install --frozen-lockfile` in each linked package and then in the plugin directory.
+Add the plugin directory using either of these methods.
 
 - **In DSH:** Open **Plugins → Add plugin** and select the directory.
 - **Via CLI:**
@@ -279,14 +281,16 @@ npm run check                # tests, typecheck, artifact freshness, pinned type
 npm pack --dry-run            # preview package contents
 ```
 
-The plugin sources live in `src/host/`, `src/lib/`, and `src/client/`; they adapt DSH to Repo Atelier,
-which this checkout links from `../../packages/repo-atelier` until the package is published.
+The plugin sources in `src/host/`, `src/lib/`, and `src/client/` adapt DSH to Repo Atelier.
 Build tools live in `scripts/*.mts`.
 Git ignores the generated `index.js`, `client.js`, `lib/`, and `scripts/*.mjs`.
 The npm package includes both entries and `lib/`, including the `lib/client/` modules used by Node tests.
 Install dependencies before running `npm run check` on a fresh checkout.
 Use `npm run build` to refresh the artifacts after editing the sources.
 The build inlines Repo Atelier into `client.js` and `lib/repo-atelier.js`.
+Both `client.js` and the Node test module `lib/client/workbench.js` bundle the session selection rules
+from `@miorin/dsh-session-list/catalog`.
+The packaged plugin needs no separate session list installation.
 DSH types are used only with `import type`, so no artifact imports `@deepseek-ai/*` at runtime.
 Run `dsh plugin` lifecycle checks against a temporary `DSH_HOME` to keep your real profile untouched.
 To check the panel in a running DSH Web, create the Git fixture with `node scripts/fixture.mts <dir>`

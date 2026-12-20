@@ -88,7 +88,9 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   仅在 DSH 工作区列表就绪后校正选择，避免加载中的空列表清掉标签。
   `dsh-repo-atelier.workbench.recent` 独立保存按最近选择排序的工作区 ID，旧版有当前标签时用它初始化。
   选择页在打开时用 `workspaceChoiceRanks` 确定顺序，保留至本次选择结束。
-  缺少访问记录时只读取已有的会话摘要，排除空白和已归档会话。
+  DSH 0.3.0-rc.4 的 `WorkspaceView.sessionIds` 记录工作区成员，可能包含侧边会话和子代理。
+  对于未访问的工作区，工作台先排除已归档成员，再用 `@miorin/dsh-session-list/catalog` 中的 `isListedSession`
+  根据 `ctx.sessions.list` 摘要的 `origin` 和 `blank` 筛出非空白主会话，按各工作区最新的 `updatedAt` 排序。
   排序和恢复规则见[工作区标签栏](DESIGN.md#工作区标签栏)。
 - **临时选择标签。** `WorkspaceTabs.choosing` 仅在内存中存在，`activeId` 仍指向取消时要返回的工作区。
   选择工作区、从会话跳转或取消时清除标记。关闭最后一个工作区后复用选择页，标签栏留空。
@@ -127,8 +129,10 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
     点击后先调用 `handoffReadingState(sessionId, 'ws:<workspaceId>', { preserveTiled: true })`，
     再由 `workspaceSelection.select(workspaceId)` 激活或追加工作区标签。
     递增工作台 `focusRequest` 后调用 `ctx.layout.selectPanel(WORKBENCH_PANEL_ID)`。
-  - 全局工作台 `WorkbenchPage` 经 `resolveWorkspaceTargetSession` 结合 `archivedSessionIds` 与 `ctx.sessions.list`
-    在当前标签的工作区内解析目标会话，选择顺序见[与会话右侧栏互跳](DESIGN.md#与会话右侧栏互跳)。
+  - 全局工作台 `WorkbenchPage` 经 `resolveWorkspaceTargetSession` 从当前工作区成员中排除 `archivedSessionIds`。
+    会话目录 `byId` 非空时，先用 `hasSessionRow` 排除缺少摘要的成员、侧边会话和子代理，再判断当前会话是否可用。
+    其余候选通过 `isListedSession` 区分非空白与空白主会话，选择顺序见[与会话右侧栏互跳](DESIGN.md#与会话右侧栏互跳)。
+    目录缺失或为空时仍优先返回工作区内的未归档当前会话，其次按宿主成员顺序选择。
     `ctx.uiWorkspace`（或回到当前会话时的 `ctx.layout.selectPanel(null)`）可用时，
     向 `RepoAtelier` 传入 `direction: 'down-right'` 的 `viewJump`（由 `sessionJumpTitle` 生成目标会话悬停提示）。
     点击调用 `handoffReadingState('ws:<workspaceId>', targetSessionId, { preserveTiled: false })`。
@@ -156,7 +160,7 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 ### 构建与类型
 
 源码是 TypeScript：宿主半在 `src/host/`，私有宿主模块在 `src/lib/`，客户端半在 `src/client/`。
-[构建工具](scripts/build.mts)用 esbuild 从这些源码生成四组产物。
+[构建工具](scripts/build.mts)用 esbuild 从这些源码生成以下产物。
 
 | 源码 | 产物 | 形态 |
 | --- | --- | --- |
@@ -164,13 +168,18 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 | `src/client/index.tsx` | `client.js` | 单文件 CommonJS，内联 Repo Atelier 面板，外套 `window.__ModuleLoader__.load({ id, factory })` |
 | `src/lib/repo-atelier.ts` | `lib/repo-atelier.js` | 打包 `@miorin/repo-atelier` 的 `core` 与 `node` |
 | 其余 `src/lib/**/*.ts` | `lib/**/*.js` | 每个模块单独产出，相对说明符保留 |
-| `src/client/**/*.ts` | `lib/client/**/*.js` | 客户端纯模块镜像，供 `node --test` 直接 import |
+| `src/client/workbench.ts` | `lib/client/workbench.js` | 供 Node 测试的 ESM，内联共享会话目录判断函数 |
+| 其余 `src/client/**/*.ts` | `lib/client/**/*.js` | 客户端纯模块镜像，供 `node --test` 直接 import |
 
 构建删除源码里已不存在的 `lib/` 产物，`--check` 把它们与落后的产物一样报为过期。
 `client.js` 只把宿主模块表提供的 `react`、`react/jsx-runtime` 与 `@deepseek-ai/*` 设为 external，其余内联。
 Git 忽略这些产物。安装依赖和 `npm test` 都会生成它们，打包时 `lib/client/` 随 `lib/` 一并收录。
-`@miorin/repo-atelier` 与 `@miorin/dsh-plugin-knobs-ui` 均列为 `devDependencies` 并内联进产物，发布时钉死精确版本，
-本地联调 `@miorin/repo-atelier` 可临时切 `link:../../packages/repo-atelier`；产物不新增运行时依赖。
+`@miorin/repo-atelier`、`@miorin/dsh-plugin-knobs-ui` 与 `@miorin/dsh-session-list` 均列为 `devDependencies`，
+发布时钉死精确版本。
+本地链接路径见[安装说明](README.zh.md#安装)。
+工作台仅从 `@miorin/dsh-session-list/catalog` 导入上述两个判断函数，随 `client.js` 和工作台测试镜像分别打包。
+Host 和 Client 运行时都无需加载共享库。
+包内附带[共享库许可](LICENSE.dsh-session-list)。
 
 `npm run build:tools` 按 [tsconfig.tools.json](tsconfig.tools.json) 严格检查 `scripts/*.mts` 并在同目录生成 `.mjs`。
 `npm run build` 和 `npm run check` 都先编译工具。

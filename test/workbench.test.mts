@@ -318,6 +318,18 @@ test('unvisited choices use the latest valid, non-blank and non-archived session
   assert.deepEqual([...workspaceChoiceRanks(workspaces, ['ws-2'], null, []).keys()], ['ws-2'])
 })
 
+test('side and subagent activity cannot promote a workspace in the chooser', () => {
+  const items = [workspaces[0], workspaces[1], { ...workspaces[2], sessionIds: ['s-4'] }]
+  const rows = {
+    's-1': { origin: 'rewind', updatedAt: 10 },
+    's-2': { updatedAt: 5 },
+    's-3': { origin: 'side', updatedAt: 40 },
+    's-4': { origin: 'subagent', updatedAt: 50 },
+  }
+  assert.deepEqual([...workspaceChoiceRanks(items, [], rows, []).keys()], ['ws-1', 'ws-2'])
+  assert.deepEqual([...workspaceChoiceRanks(items, ['ws-3'], rows, []).keys()], ['ws-3', 'ws-1', 'ws-2'])
+})
+
 test('closing the last tab persists an empty strip even with an active session or stale selection', () => {
   const storage = memoryStorage()
   const store = createWorkspaceSelectionStore(storage)
@@ -466,12 +478,38 @@ test('resolveWorkspaceTargetSession prefers current session, then most recent no
     resolveWorkspaceTargetSession({ workspaceId: 'ws-empty', sessionIds: [] }, { sessionsById }),
     { kind: 'workspace', workspaceId: 'ws-empty' },
   )
+})
 
-  // Before the session catalog arrives, falls back to Host session order without dropping candidates.
-  assert.deepEqual(
-    resolveWorkspaceTargetSession({ workspaceId: 'ws-d', sessionIds: ['s-first', 's-second'] }, { archivedSessionIds: ['s-first'] }),
-    { kind: 'session', sessionId: 's-second', title: null, current: false },
+test('workbench jumps skip side, subagent and missing rows even when current or newest', () => {
+  const sessionsById = {
+    side: { origin: 'side', updatedAt: 500 },
+    child: { origin: 'subagent', updatedAt: 400 },
+    empty: undefined,
+    draft: { blank: true, updatedAt: 300 },
+    olderDraft: { blank: true, updatedAt: 200 },
+    main: { origin: 'rewind', displayTitle: 'Main', updatedAt: 100 },
+  }
+  const jump = (ids: string[], currentSessionId?: string) => resolveWorkspaceTargetSession(
+    { workspaceId: 'ws', sessionIds: ['side', 'child', 'missing', 'empty', ...ids] },
+    { currentSessionId, sessionsById },
   )
+  for (const current of ['side', 'child', 'missing', 'empty', undefined]) {
+    assert.deepEqual(jump(['main', 'draft'], current), { kind: 'session', sessionId: 'main', title: 'Main', current: false })
+  }
+  assert.deepEqual(jump(['main', 'draft'], 'draft'), { kind: 'session', sessionId: 'draft', title: null, current: true })
+  assert.deepEqual(jump(['olderDraft', 'draft']), { kind: 'session', sessionId: 'draft', title: null, current: false })
+  assert.deepEqual(jump([]), { kind: 'workspace', workspaceId: 'ws' })
+})
+
+test('before the catalog arrives, workbench jumps keep the current session or follow unarchived host order', () => {
+  const workspace = { workspaceId: 'ws', sessionIds: ['archived', 'first', 'second'] }
+  for (const sessionsById of [undefined, null, {}]) {
+    const options = { archivedSessionIds: ['archived'], sessionsById }
+    assert.deepEqual(resolveWorkspaceTargetSession(workspace, options),
+      { kind: 'session', sessionId: 'first', title: null, current: false })
+    assert.deepEqual(resolveWorkspaceTargetSession(workspace, { ...options, currentSessionId: 'second' }),
+      { kind: 'session', sessionId: 'second', title: null, current: true })
+  }
 })
 
 test('scheduleSidebarVcsOpen opens synchronously when warm, retries when cold, and aborts on session change or cancel', () => {
