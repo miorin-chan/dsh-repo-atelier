@@ -99,6 +99,10 @@
 验证操作保持范围明确；交互检查结束后恢复临时状态和测试视口。
 开发源码、profile 的 `link:` 安装副本与运行中的应用分开管理，具体职责以 `README.md` 为准。
 
+- 功能截图场景定义在 `scripts/shots.mts`，
+  由公开工具 [`@miorin/dsh-plugin-shots`](https://github.com/miorin-chan/dsh-plugin-shots) 驱动（运行
+  `npx @miorin/dsh-plugin-shots` 产候选图，加 `--write` 原地更新 `docs/assets/screenshots/`）。
+
 ## 文档职责
 
 每条长期规则拥有一个明确的归属位置，其他文档通过简短引用连接。
