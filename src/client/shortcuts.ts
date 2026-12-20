@@ -11,7 +11,7 @@ import type { ShortcutBinding, ShortcutProfile } from '@deepseek-ai/dsh-client-s
 import type {
   ShortcutCatalogEntry, ShortcutCommand, ShortcutCommandId, ShortcutContext, Shortcuts,
 } from '@deepseek-ai/dsh-client-shortcuts/client'
-import type { WorkspaceSelectionStore } from './workbench.js'
+import type { WorkspaceSelectionStore, WorkspaceTabs } from './workbench.js'
 
 /** Command identity shown in Settings > Shortcuts. */
 export const SHORTCUT_ID = 'vcs.view.toggle'
@@ -21,23 +21,57 @@ export const OVERVIEW_SHORTCUT_ID = 'vcs.view.overview'
 export const TILE_SHORTCUT_ID = 'vcs.view.tile'
 export const WORKBENCH_SHORTCUT_ID = 'vcs.workbench.toggle'
 
-// Desktop routes page.close to the sidebar or the native window before DOM
-// delivery. Use the Web close chord for a distinct, editable Desktop command.
-const CLOSE_TAB_ID = 'vcs.workbench.closeTab' as ShortcutCommandId
-const CLOSE_TAB_BINDING: ShortcutBinding = { code: 'KeyW', modifiers: ['primary', 'alt'] }
+/**
+ * A host page command that DSH routes only to dialogs and Sidebar tabs, so the
+ * `main` workbench mirrors it. Web arbitrates local input before that routing,
+ * so the workbench follows the host command's effective binding there. Desktop
+ * dispatches the host binding natively before the DOM and rejects overlapping
+ * defaults, so the workbench registers a distinct, editable command whose
+ * default is the host command's Web chord.
+ */
+interface WorkbenchPageCommand {
+  /** The host command, such as `page.close`. */
+  readonly page: ShortcutCommandId
+  /** The Desktop command shown in Settings > Shortcuts. */
+  readonly id: ShortcutCommandId
+  readonly binding: ShortcutBinding
+  readonly aliases: readonly string[]
+  /** The action on the active tab, or null when that tab offers none. */
+  act(tabs: WorkspaceTabs, id: string): (() => void) | null
+}
 
-/** Show the same effective binding the host will dispatch, including user overrides. */
-export function workspaceCloseBinding(shortcuts?: Shortcuts): ShortcutCatalogEntry | undefined {
-  const id = shortcuts?.runtime === 'web' ? 'page.close' : CLOSE_TAB_ID
+const CLOSE_TAB: Omit<WorkbenchPageCommand, 'act'> = {
+  page: 'page.close' as ShortcutCommandId,
+  id: 'vcs.workbench.closeTab' as ShortcutCommandId,
+  binding: { code: 'KeyW', modifiers: ['primary', 'alt'] },
+  aliases: ['vcs', 'close workspace tab'],
+}
+
+const REFRESH: Omit<WorkbenchPageCommand, 'act'> = {
+  page: 'page.refresh' as ShortcutCommandId,
+  id: 'vcs.workbench.refresh' as ShortcutCommandId,
+  binding: { code: 'KeyR', modifiers: ['primary', 'alt'] },
+  aliases: ['vcs', 'refresh', 'reload'],
+}
+
+/** The binding the host will dispatch to the workbench, including user overrides. */
+function workbenchBinding(shortcuts: Shortcuts | undefined, command: Omit<WorkbenchPageCommand, 'act'>) {
+  const id = shortcuts?.runtime === 'web' ? command.page : command.id
   return shortcuts?.catalog?.getSnapshot().find((row: ShortcutCatalogEntry) => row.id === id && row.aria !== undefined)
 }
 
-/** Only the focused, currently mounted workbench can close its selected tab. */
-export function registerWorkspaceClose(
+/** Show the effective close binding on the workbench's tab close button. */
+export function workspaceCloseBinding(shortcuts?: Shortcuts): ShortcutCatalogEntry | undefined {
+  return workbenchBinding(shortcuts, CLOSE_TAB)
+}
+
+/** Only the focused, currently mounted workbench receives its page command. */
+function registerWorkbenchPageCommand(
   shortcuts: Shortcuts,
   selection: WorkspaceSelectionStore,
   isActive: () => boolean,
   label: () => string,
+  command: WorkbenchPageCommand,
 ): () => void {
   const resolve = ({ target, modal, region, source }: ShortcutContext): ReturnType<ShortcutCommand['resolve']> => {
     if (modal !== null || region === 'terminal' || (source !== undefined && source !== 'keyboard') || !isActive()) {
@@ -48,25 +82,24 @@ export function registerWorkspaceClose(
     const shell = target?.closest<HTMLElement>('[data-vcs-workbench]')
     if (!id || !shell?.isConnected || shell.dataset.vcsWorkbench !== id
       || (shell.dataset.vcsChoosing !== undefined) !== !!tabs.choosing) return { status: 'pass' }
+    const action = command.act(tabs, id)
+    if (action === null) return { status: 'pass' }
     return {
       status: 'handled',
       run() {
-        if (!shell.isConnected || !isActive() || selection.getSnapshot() !== tabs) return
-        if (tabs.choosing) selection.cancelChooser()
-        else selection.close(id)
+        if (shell.isConnected && isActive() && selection.getSnapshot() === tabs) action()
       },
     }
   }
 
   if (shortcuts.runtime === 'web') {
-    // Web arbitrates local input before the global sidebar resolver. Decline
-    // every event except the enabled, single-key page.close combination.
+    // Decline every event except the enabled, single-key host combination.
     return shortcuts.observeFixedInput(input => {
       if (input.type !== 'keydown') return
       const { gesture } = input
       if (gesture.composing || gesture.defaultPrevented || gesture.secondCode !== undefined) return
       if (!gesture.control && !gesture.alt && !gesture.meta && !gesture.shift) return
-      const binding = workspaceCloseBinding(shortcuts)?.binding
+      const binding = workbenchBinding(shortcuts, command)?.binding
       if (!binding || binding.secondCode !== undefined || binding.code !== gesture.code) return
       const modifiers = ['alt', 'control', 'meta', 'shift'] as const
       if (modifiers.some(key => gesture[key] !== binding.modifiers.includes(key))) return
@@ -77,26 +110,56 @@ export function registerWorkspaceClose(
     })
   }
 
-  const command: ShortcutCommand = {
-    id: CLOSE_TAB_ID, label, aliases: ['vcs', 'close workspace tab'],
+  const registration: ShortcutCommand = {
+    id: command.id, label, aliases: command.aliases,
     defaults: {
-      'desktop:macos': CLOSE_TAB_BINDING,
-      'desktop:windows': CLOSE_TAB_BINDING,
-      'desktop:linux': CLOSE_TAB_BINDING,
+      'desktop:macos': command.binding,
+      'desktop:windows': command.binding,
+      'desktop:linux': command.binding,
     },
     regions: ['page', 'editable'], modals: [], resolve,
   }
   try {
-    return shortcuts.register(command)
+    return shortcuts.register(registration)
   } catch {
     // Another plugin may already own the default. Keep the command rebindable.
     try {
-      return shortcuts.register({ ...command, defaults: {} })
+      return shortcuts.register({ ...registration, defaults: {} })
     } catch (error) {
-      console.warn(`dsh-repo-atelier: ${CLOSE_TAB_ID} could not be registered`, error)
+      console.warn(`dsh-repo-atelier: ${command.id} could not be registered`, error)
       return () => {}
     }
   }
+}
+
+/** Close the active workspace tab, or cancel the chooser that replaced it. */
+export function registerWorkspaceClose(
+  shortcuts: Shortcuts,
+  selection: WorkspaceSelectionStore,
+  isActive: () => boolean,
+  label: () => string,
+): () => void {
+  return registerWorkbenchPageCommand(shortcuts, selection, isActive, label, {
+    ...CLOSE_TAB,
+    act: (tabs, id) => () => {
+      if (tabs.choosing) selection.cancelChooser()
+      else selection.close(id)
+    },
+  })
+}
+
+/** Refresh the active workspace tab's panel; the chooser has no panel to refresh. */
+export function registerWorkspaceRefresh(
+  shortcuts: Shortcuts,
+  selection: WorkspaceSelectionStore,
+  isActive: () => boolean,
+  label: () => string,
+  refresh: (workspaceId: string) => void,
+): () => void {
+  return registerWorkbenchPageCommand(shortcuts, selection, isActive, label, {
+    ...REFRESH,
+    act: (tabs, id) => tabs.choosing ? null : () => { refresh(id) },
+  })
 }
 
 /**

@@ -45,7 +45,7 @@ import type {
 import { ENTRY_DICTIONARIES } from './entry-locales.js'
 import {
   OVERVIEW_SHORTCUT_ID, SHORTCUT_DEFAULTS, SHORTCUT_ID, TILE_SHORTCUT_ID, WORKBENCH_SHORTCUT_ID, mainSessionId,
-  registerWorkspaceClose, workspaceCloseBinding,
+  registerWorkspaceClose, registerWorkspaceRefresh, workspaceCloseBinding,
 } from './shortcuts.js'
 import type { SessionListSnapshot } from './shortcuts.js'
 import { createTurnChangesDefinition, turnChangedFiles, turnChanges } from './turn.js'
@@ -904,5 +904,14 @@ export function apply(ctx: Context): void {
         workbenchPreference.getSnapshot() && layout.panelInfo?.getSnapshot?.()?.activePanelId === WORKBENCH_PANEL_ID
       ), () => t('shortcut.closeWorkspaceTab'))
     }, 'dsh-repo-atelier: close workspace tab')
+    scope.effect(() => {
+      const layout = readOptionalService<ClientLayoutService>(scope, 'layout')
+      if (!layout?.panelInfo) return () => {}
+      return registerWorkspaceRefresh(scope.shortcuts, workspaceSelection, () => (
+        workbenchPreference.getSnapshot() && layout.panelInfo?.getSnapshot?.()?.activePanelId === WORKBENCH_PANEL_ID
+      ), () => t('shortcut.refreshWorkspaceTab'), workspaceId => {
+        sendPanelCommand(workspaceScopeId(workspaceId), 'refresh')
+      })
+    }, 'dsh-repo-atelier: refresh workspace tab')
   })
 }

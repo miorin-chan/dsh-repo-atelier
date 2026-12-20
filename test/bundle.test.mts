@@ -1115,6 +1115,11 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     assert.deepEqual(workspaces.map(item => item.workspaceId), ['ws-1', 'ws-2'])
     reordered[0].props.onClick()
 
+    // The workbench refresh mirrors page.refresh, which DSH routes only to Sidebar tabs.
+    const refreshCmd = commands.find(cmd => cmd.id === 'vcs.workbench.refresh')
+    assert.equal(refreshCmd.label(), 'vcs:shortcut.refreshWorkspaceTab')
+    assert.deepEqual(refreshCmd.defaults['desktop:macos'], { code: 'KeyR', modifiers: ['primary', 'alt'] })
+
     // Unbound global workbench shortcut toggles between main panel and conversation.
     const workbenchCmd = commands.find(cmd => cmd.id === 'vcs.workbench.toggle')
     assert.ok(workbenchCmd)

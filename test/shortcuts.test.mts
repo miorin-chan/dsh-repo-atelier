@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { normalizeBinding, parseShortcutDefinitions, presentBinding } from '@deepseek-ai/dsh-client-shortcuts/protocol'
-import { SHORTCUT_DEFAULTS, SHORTCUT_ID, mainSessionId, registerWorkspaceClose, workspaceCloseBinding } from '../lib/client/shortcuts.js'
+import {
+  SHORTCUT_DEFAULTS, SHORTCUT_ID, mainSessionId, registerWorkspaceClose, registerWorkspaceRefresh, workspaceCloseBinding,
+} from '../lib/client/shortcuts.js'
 import { createWorkspaceSelectionStore } from '../lib/client/workbench.js'
 
 test('the shortcut has one identity and platform-primary defaults', () => {
@@ -148,6 +150,106 @@ test('Web follows the effective page.close keyboard setting without stealing inp
   assert.equal(press({ code: 'KeyY' }), true)
   assert.equal(press({ code: 'KeyY' }), false)
   assert.deepEqual(store.getSnapshot().ids, [])
+  dispose()
+  assert.equal(listener, undefined)
+})
+
+test('Desktop registers a distinct refresh shortcut that refreshes only the focused live tab', () => {
+  const { store, shell, context } = closeFixture()
+  const refreshed = []
+  let command, enabled = true
+  const dispose = registerWorkspaceRefresh({ runtime: 'desktop', register(value) {
+    command = value
+    return () => { command = undefined }
+  } }, store, () => enabled, () => 'Refresh workspace tab', id => { refreshed.push(id) })
+  assert.equal(command.id, 'vcs.workbench.refresh')
+  assert.equal(command.label(), 'Refresh workspace tab')
+  // page.refresh owns Mod+R on Desktop and Mod+Alt+R on Windows Web; macOS Web leaves it unbound.
+  const native = { code: 'KeyR', modifiers: ['primary'] }
+  const web = { code: 'KeyR', modifiers: ['primary', 'alt'] }
+  assert.deepEqual(command.defaults, { 'desktop:macos': web, 'desktop:windows': web, 'desktop:linux': web })
+  parseShortcutDefinitions([
+    { id: 'page.refresh', defaults: { 'desktop:macos': native, 'desktop:windows': native, 'desktop:linux': native,
+      'web:windows': web } },
+    { id: 'page.close', defaults: { 'desktop:macos': { code: 'KeyW', modifiers: ['primary'] } } },
+    { id: 'vcs.workbench.closeTab', defaults: { 'desktop:macos': { code: 'KeyW', modifiers: ['primary', 'alt'] } } },
+    { id: command.id, defaults: command.defaults },
+  ])
+  for (const change of [{ modal: 'other' }, { region: 'terminal' }, { source: 'menu' }, { source: 'webview' },
+    { target: null }, { target: { closest: () => null } }]) {
+    assert.equal(command.resolve({ ...context, ...change }).status, 'pass')
+  }
+  enabled = false
+  assert.equal(command.resolve(context).status, 'pass')
+  enabled = true
+  const stale = command.resolve(context)
+  store.select('alpha')
+  stale.run()
+  assert.deepEqual(refreshed, [], 'a tab switch drops the pending refresh')
+  assert.equal(command.resolve(context).status, 'pass', 'the UI still shows beta')
+  shell.dataset.vcsWorkbench = 'alpha'
+  const detached = command.resolve(context)
+  shell.isConnected = false
+  detached.run()
+  assert.deepEqual(refreshed, [])
+  shell.isConnected = true
+  command.resolve({ ...context, region: 'editable', source: 'keyboard' }).run()
+  assert.deepEqual(refreshed, ['alpha'])
+  assert.deepEqual(store.getSnapshot(), { ids: ['alpha', 'beta'], activeId: 'alpha' }, 'refresh leaves the tabs alone')
+  store.openChooser()
+  shell.dataset.vcsChoosing = ''
+  assert.equal(command.resolve(context).status, 'pass', 'the chooser has no panel to refresh')
+  dispose()
+  assert.equal(command, undefined)
+})
+
+test('a conflicting Desktop refresh default leaves a command that can be rebound in Settings', () => {
+  const attempts = []
+  registerWorkspaceRefresh({ runtime: 'desktop', register(command) {
+    attempts.push(command)
+    if (Object.keys(command.defaults).length) throw new Error('Conflicting or reserved shortcut default')
+    return () => {}
+  } }, createWorkspaceSelectionStore(null), () => true, () => 'Refresh', () => {})
+  assert.equal(attempts.length, 2)
+  assert.deepEqual(attempts[1], { ...attempts[0], defaults: {} })
+})
+
+test('Web refreshes on the effective page.refresh key and leaves it to the host elsewhere', () => {
+  const { store, shell, context } = closeFixture()
+  const refreshed = []
+  const entry = (id = 'page.refresh') => {
+    const binding = normalizeBinding({ code: 'KeyR', modifiers: ['primary', 'alt'] }, 'macos')
+    return { id, binding, ...presentBinding(binding, 'macos') }
+  }
+  // macOS Web starts page.refresh unbound; this is a user binding.
+  let listener, catalog = [entry()]
+  const shortcuts = {
+    runtime: 'web', catalog: { getSnapshot: () => catalog },
+    observeFixedInput(fn) { listener = fn; return () => { listener = undefined } },
+  }
+  const dispose = registerWorkspaceRefresh(shortcuts, store, () => true, () => '', id => { refreshed.push(id) })
+  const press = (changes = {}, owner = context) => {
+    let consumed = false
+    const gesture = { code: 'KeyR', meta: true, alt: true, control: false, shift: false, ...changes }
+    listener({ type: 'keydown', context: owner, gesture, consume() { consumed = true } })
+    return consumed
+  }
+  for (const changes of [{ alt: false }, { shift: true }, { composing: true }, { defaultPrevented: true }, { code: 'KeyW' }]) {
+    assert.equal(press(changes), false)
+  }
+  assert.equal(press({}, { ...context, target: { closest: () => null } }), false, 'the right sidebar keeps its own binding')
+  assert.equal(press(), true)
+  assert.equal(press({ repeat: true }), true)
+  assert.deepEqual(refreshed, ['beta'], 'a held key refreshes once')
+  for (const disabled of [[], [{ ...entry(), aria: undefined }], [entry('vcs.workbench.refresh')]]) {
+    catalog = disabled
+    assert.equal(press(), false)
+  }
+  catalog = [entry()]
+  store.openChooser()
+  shell.dataset.vcsChoosing = ''
+  assert.equal(press(), false, 'the chooser lets the host report that nothing refreshes')
+  assert.deepEqual(refreshed, ['beta'])
   dispose()
   assert.equal(listener, undefined)
 })

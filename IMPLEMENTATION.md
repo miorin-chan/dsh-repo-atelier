@@ -93,14 +93,18 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 - **临时选择标签。** `WorkspaceTabs.choosing` 仅在内存中存在，`activeId` 仍指向取消时要返回的工作区。
   选择工作区、从会话跳转或取消时清除标记。关闭最后一个工作区后复用选择页，标签栏留空。
   关闭快捷键同时核对工作区 ID 和 `data-vcs-choosing`，防止页面切换期间误关返回目标。
-- **关闭工作区标签。** [registerWorkspaceClose](src/client/shortcuts.ts) 要求工作台处于前台，
-  焦点在当前工作台内且没有弹层。
-  Web 在 `shortcuts.observeFixedInput` 中匹配 `shortcuts.catalog` 里生效的 `page.close` 按键，
+- **工作台的页面命令。** DSH 0.3.0-rc.4 的 `page.close` 与 `page.refresh` 只识别弹层和右侧栏页签，
+  `main` 没有可注册的目标：`page.refresh` 在工作台里吞掉按键却什么也不做，`page.close` 找不到目标时可能关闭窗口。
+  [shortcuts.ts](src/client/shortcuts.ts) 用同一个 `registerWorkbenchPageCommand` 镜像这两条命令，
+  要求工作台处于前台，焦点在当前工作台内且没有弹层。
+  Web 在 `shortcuts.observeFixedInput` 中匹配 `shortcuts.catalog` 里宿主命令的生效按键，
   尊重改键、冲突与本地控件的处理结果。
-  DSH 0.3.0-rc.4 桌面版的 `page.close` 只识别弹层和右侧栏页签，找不到目标时可能关闭窗口。
-  macOS 与 Windows 在 DOM 之前分发该键，`main` 没有可注册的关闭目标。
-  桌面版单独注册 `vcs.workbench.closeTab`，默认 `Mod+Alt+W`，与其他默认键冲突时改为空绑定。
+  macOS 与 Windows 桌面版在 DOM 之前分发宿主键位，默认键又不能重叠，
+  所以桌面版另注册 `vcs.workbench.closeTab`（默认 `Mod+Alt+W`）与 `vcs.workbench.refresh`（默认 `Mod+Alt+R`），
+  默认键取宿主命令在 Web 上的组合，与其他默认键冲突时改为空绑定。
   关闭按钮订阅快捷键目录，只在当前标签上提示有效键位。
+  刷新把 `refresh` 面板命令发给当前标签的 `ws:<workspaceId>` 作用域，与历史栏 `⋯` 的「刷新」相同；
+  选择页没有面板，让宿主照常处理按键。
 - **工作台布局与作用域。** `WorkbenchPage` 在面板上方渲染 `WorkspaceTabBar`。
   macOS 只在标签栏使用宿主的 `--dsh-frame-top-clearance` 与 `--dsh-frame-leading-clearance` 给窗口控件留出空间。
   「＋」打开的临时标签与关闭全部标签后的空白页共用 `WorkspaceChoices`，直接使用宿主已有的工作区与会话元数据。
