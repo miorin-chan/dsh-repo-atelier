@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 
 import { normalizeBinding, parseShortcutDefinitions, presentBinding } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import {
-  SHORTCUT_DEFAULTS, SHORTCUT_ID, mainSessionId, registerWorkspaceClose, registerWorkspaceRefresh, workspaceCloseBinding,
+  SHORTCUT_DEFAULTS, SHORTCUT_ID, mainSessionId, registerWorkspaceClose, registerWorkspaceRefresh, sidebarRefreshBinding,
+  workspaceCloseBinding, workspaceRefreshBinding,
 } from '../lib/client/shortcuts.js'
 import { createWorkspaceSelectionStore } from '../lib/client/workbench.js'
 
@@ -252,4 +253,37 @@ test('Web refreshes on the effective page.refresh key and leaves it to the host 
   assert.deepEqual(refreshed, ['beta'])
   dispose()
   assert.equal(listener, undefined)
+})
+
+test('each History menu names the refresh key its surface receives', () => {
+  const entry = (id, code, modifiers, platform = 'macos') => {
+    const binding = normalizeBinding({ code, modifiers }, platform)
+    return { id, binding, ...presentBinding(binding, platform) }
+  }
+  let catalog = [
+    entry('page.refresh', 'KeyR', ['primary']),
+    entry('vcs.workbench.refresh', 'KeyR', ['primary', 'alt']),
+  ]
+  const host = runtime => ({ runtime, catalog: { getSnapshot: () => catalog } })
+  // Desktop dispatches the host's ⌘R to Sidebar tabs and the workbench's own command to the workbench.
+  assert.deepEqual(workspaceRefreshBinding(host('desktop'))?.keys, ['⌥', '⌘', 'R'])
+  assert.equal(workspaceRefreshBinding(host('desktop'))?.aria, 'Alt+Meta+R')
+  assert.deepEqual(sidebarRefreshBinding(host('desktop'))?.keys, ['⌘', 'R'])
+  // Web follows page.refresh on both surfaces.
+  assert.deepEqual(workspaceRefreshBinding(host('web'))?.keys, ['⌘', 'R'])
+  assert.deepEqual(sidebarRefreshBinding(host('web'))?.keys, ['⌘', 'R'])
+  catalog = [entry('page.refresh', 'KeyR', ['primary', 'alt'], 'windows')]
+  assert.deepEqual(sidebarRefreshBinding(host('web'))?.keys, ['Ctrl', '+', 'Alt', '+', 'R'])
+
+  // Unbound, disabled, or missing commands name no key, and neither does a host without shortcuts.
+  for (const rows of [[], [{ ...entry('page.refresh', 'KeyR', ['primary']), aria: undefined }],
+    [entry('vcs.workbench.closeTab', 'KeyW', ['primary', 'alt'])]]) {
+    catalog = rows
+    assert.equal(sidebarRefreshBinding(host('web')), undefined)
+    assert.equal(workspaceRefreshBinding(host('web')), undefined)
+  }
+  catalog = [entry('page.refresh', 'KeyR', ['primary'])]
+  assert.equal(workspaceRefreshBinding(host('desktop')), undefined, 'the workbench never names the host key it cannot receive')
+  assert.equal(sidebarRefreshBinding(undefined), undefined)
+  assert.equal(workspaceRefreshBinding(undefined), undefined)
 })

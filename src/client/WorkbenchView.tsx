@@ -360,6 +360,8 @@ export interface WorkbenchPageProps {
   useWorkspaces?: UseWorkspacesHook
   workspaceSelection: WorkspaceSelectionStore
   closeBinding?: ShortcutCatalogEntry
+  /** The refresh key the host dispatches to the workbench, named in the panel's History menu. */
+  refreshBinding?: ShortcutCatalogEntry
   icons?: WorkspaceIcons
   focusRequest?: number
   getCurrentSessionId: () => string | null
@@ -381,6 +383,7 @@ export function WorkbenchPage({
   useWorkspaces,
   workspaceSelection,
   closeBinding,
+  refreshBinding,
   icons,
   focusRequest = 0,
   getCurrentSessionId,
@@ -519,6 +522,7 @@ export function WorkbenchPage({
               title: sessionJumpTitle(sessionTarget, t),
               onJump: () => { onOpenInSession(active, sessionTarget) },
             } : undefined}
+            refreshShortcut={refreshBinding}
           />
         </ViewErrorBoundary>
       </div>

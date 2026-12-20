@@ -45,7 +45,7 @@ import type {
 import { ENTRY_DICTIONARIES } from './entry-locales.js'
 import {
   OVERVIEW_SHORTCUT_ID, SHORTCUT_DEFAULTS, SHORTCUT_ID, TILE_SHORTCUT_ID, WORKBENCH_SHORTCUT_ID, mainSessionId,
-  registerWorkspaceClose, registerWorkspaceRefresh, workspaceCloseBinding,
+  registerWorkspaceClose, registerWorkspaceRefresh, sidebarRefreshBinding, workspaceCloseBinding, workspaceRefreshBinding,
 } from './shortcuts.js'
 import type { SessionListSnapshot } from './shortcuts.js'
 import { createTurnChangesDefinition, turnChangedFiles, turnChanges } from './turn.js'
@@ -480,10 +480,13 @@ export function apply(ctx: Context): void {
     return () => { workbenchFocusListeners.delete(listener) }
   }
   const getWorkbenchFocus = () => workbenchFocusRevision
-  const getCloseBinding = () => workspaceCloseBinding(readOptionalService<Shortcuts>(ctx, 'shortcuts'))
-  const subscribeCloseBinding = (listener: () => void) => (
+  // Controls name the keys the host will actually dispatch, so they follow user rebinding.
+  const subscribeShortcutCatalog = (listener: () => void) => (
     readOptionalService<Shortcuts>(ctx, 'shortcuts')?.catalog?.subscribe(listener) ?? NOOP_SUBSCRIBE()
   )
+  const getCloseBinding = () => workspaceCloseBinding(readOptionalService<Shortcuts>(ctx, 'shortcuts'))
+  const getWorkspaceRefreshBinding = () => workspaceRefreshBinding(readOptionalService<Shortcuts>(ctx, 'shortcuts'))
+  const getSidebarRefreshBinding = () => sidebarRefreshBinding(readOptionalService<Shortcuts>(ctx, 'shortcuts'))
 
   let handoffToken = 0
   let cancelPendingSidebarOpen = () => {}
@@ -651,6 +654,7 @@ export function apply(ctx: Context): void {
     const canOpenWorkbench = sessionWorkspace !== null
       && typeof readOptionalService<ClientLayoutService>(ctx, 'layout')?.selectPanel === 'function'
     const panelT = props.t ?? t
+    const refreshBinding = useSyncExternalStore(subscribeShortcutCatalog, getSidebarRefreshBinding)
 
     return (
       <ViewErrorBoundary key={props.sessionId} t={t}>
@@ -668,6 +672,7 @@ export function apply(ctx: Context): void {
             title: panelT('workbench.openInWorkbenchTitle', { name: workspaceDisplayName(sessionWorkspace) }),
             onJump: () => { openWorkbenchFromSession(props.sessionId, sessionWorkspace.workspaceId) },
           } : undefined}
+          refreshShortcut={refreshBinding}
           onTitleChange={onTitleChange}
         />
       </ViewErrorBoundary>
@@ -817,7 +822,8 @@ export function apply(ctx: Context): void {
   function MainWorkbenchView(props: MainWorkbenchSlotProps) {
     const locale = useActiveLocale()
     const focusRequest = useSyncExternalStore(subscribeWorkbenchFocus, getWorkbenchFocus)
-    const closeBinding = useSyncExternalStore(subscribeCloseBinding, getCloseBinding)
+    const closeBinding = useSyncExternalStore(subscribeShortcutCatalog, getCloseBinding)
+    const refreshBinding = useSyncExternalStore(subscribeShortcutCatalog, getWorkspaceRefreshBinding)
     return (
       <WorkbenchPage
         t={props.t ?? t}
@@ -826,6 +832,7 @@ export function apply(ctx: Context): void {
         icons={primitives ?? undefined}
         workspaceSelection={workspaceSelection}
         closeBinding={closeBinding}
+        refreshBinding={refreshBinding}
         focusRequest={focusRequest}
         getCurrentSessionId={() => {
           const sessions = readOptionalService<ClientSessionList>(ctx, 'sessions')

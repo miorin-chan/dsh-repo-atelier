@@ -103,6 +103,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   所以桌面版另注册 `vcs.workbench.closeTab`（默认 `Mod+Alt+W`）与 `vcs.workbench.refresh`（默认 `Mod+Alt+R`），
   默认键取宿主命令在 Web 上的组合，与其他默认键冲突时改为空绑定。
   关闭按钮订阅快捷键目录，只在当前标签上提示有效键位。
+  历史栏「刷新」同样订阅目录，经 `refreshShortcut` 把各自表面收到的键交给面板：
+  工作台用 `workspaceRefreshBinding`（与上面的分发规则一致），右侧栏页签用 `sidebarRefreshBinding`，即 `page.refresh`。
   刷新把 `refresh` 面板命令发给当前标签的 `ws:<workspaceId>` 作用域，与历史栏 `⋯` 的「刷新」相同；
   选择页没有面板，让宿主照常处理按键。
 - **工作台布局与作用域。** `WorkbenchPage` 在面板上方渲染 `WorkspaceTabBar`。

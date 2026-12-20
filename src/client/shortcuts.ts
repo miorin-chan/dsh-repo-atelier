@@ -54,15 +54,29 @@ const REFRESH: Omit<WorkbenchPageCommand, 'act'> = {
   aliases: ['vcs', 'refresh', 'reload'],
 }
 
-/** The binding the host will dispatch to the workbench, including user overrides. */
-function workbenchBinding(shortcuts: Shortcuts | undefined, command: Omit<WorkbenchPageCommand, 'act'>) {
-  const id = shortcuts?.runtime === 'web' ? command.page : command.id
+/** A command's effective single-combination binding, including user overrides; the catalog leaves `aria` unset otherwise. */
+function enabledBinding(shortcuts: Shortcuts | undefined, id: ShortcutCommandId) {
   return shortcuts?.catalog?.getSnapshot().find((row: ShortcutCatalogEntry) => row.id === id && row.aria !== undefined)
+}
+
+/** The binding the host will dispatch to the workbench. */
+function workbenchBinding(shortcuts: Shortcuts | undefined, command: Omit<WorkbenchPageCommand, 'act'>) {
+  return enabledBinding(shortcuts, shortcuts?.runtime === 'web' ? command.page : command.id)
 }
 
 /** Show the effective close binding on the workbench's tab close button. */
 export function workspaceCloseBinding(shortcuts?: Shortcuts): ShortcutCatalogEntry | undefined {
   return workbenchBinding(shortcuts, CLOSE_TAB)
+}
+
+/** Show the effective refresh binding on the workbench panel's History menu. */
+export function workspaceRefreshBinding(shortcuts?: Shortcuts): ShortcutCatalogEntry | undefined {
+  return workbenchBinding(shortcuts, REFRESH)
+}
+
+/** Show the host page refresh binding, which DSH routes to Sidebar tabs, on the Sidebar panel's History menu. */
+export function sidebarRefreshBinding(shortcuts?: Shortcuts): ShortcutCatalogEntry | undefined {
+  return enabledBinding(shortcuts, REFRESH.page)
 }
 
 /** Only the focused, currently mounted workbench receives its page command. */

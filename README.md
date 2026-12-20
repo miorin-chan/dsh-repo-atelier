@@ -223,7 +223,7 @@ width="369" alt="Version control entry on the sidebar guide" src="docs/assets/sc
 | --- | --- |
 | `⌘⇧G` / `Ctrl+Shift+G` | Open the `VCS` tab in the right Sidebar, or collapse the Sidebar when it is showing (rebind in **Settings → Shortcuts**) |
 | `⌥⌘W` / `Ctrl+Alt+W` | Close the active workspace tab with focus in the workbench. Rebind **Close active VCS workspace tab** on Desktop or **Close current page or window** on the Web. Linux Web starts unbound. |
-| `⌥⌘R` / `Ctrl+Alt+R` | Refresh the active workspace with focus in the workbench, like **Refresh** in the History `⋯` menu. Rebind **Refresh active VCS workspace tab** on Desktop or **Refresh current page** on the Web. macOS and Linux Web start unbound. |
+| `⌥⌘R` / `Ctrl+Alt+R` | Refresh the active workspace with focus in the workbench, like **Refresh** in the History `⋯` menu, which shows the key in effect. Rebind **Refresh active VCS workspace tab** on Desktop or **Refresh current page** on the Web. macOS and Linux Web start unbound. |
 | `←` `→`, `Home` `End`, `Delete` | With a workspace tab focused, switch to the previous or next tab, jump to the first or last tab, or close the focused tab |
 | `↑` `↓`, `Enter` | Move through the workspace chooser and open a workspace. In the filter field, `Enter` opens the first match. |
 | `Esc` | Close the temporary **Choose workspace** tab and return to the previous workspace. |
