@@ -18,7 +18,7 @@ width="800" alt="Git 提交图与所选提交的内联差异" src="docs/assets/s
 **右侧栏引导入口**
 
 <picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/entry-dark.png">
-<img width="369" alt="右侧栏引导页的版本工作台入口" src="docs/assets/screenshots/entry-light.png"> </picture>
+<img width="318" alt="右侧栏引导页的版本工作台入口" src="docs/assets/screenshots/entry-light.png"> </picture>
 
 ## 功能概览
 
