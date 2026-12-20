@@ -235,6 +235,7 @@ function createHost(overrides = {}) {
 const handlers = createHandlers(createHost())
 
 const REPOSITORY_CONFIG_ROUTE = '/api/vcs.repository-config'
+const BATCH_SCOPE_ROUTE = '/api/vcs.batch-scope'
 const REPOSITORY_PREVIEW_ROUTE = '/api/vcs.repository-preview'
 const WATCH_ROUTE = '/api/vcs.watch'
 
@@ -409,6 +410,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
   apply(ctx, undefined)
   assert.deepEqual(routes.filter(r => r.path !== REPOSITORY_CONFIG_ROUTE && r.path !== REPOSITORY_PREVIEW_ROUTE).map(r => r.path), [
     '/api/vcs.repositories',
+    '/api/vcs.batch-scope',
     '/api/vcs.repository-scan',
     '/api/vcs.overview',
     '/api/vcs.activity',
@@ -442,7 +444,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
       .flatMap(r => r.methods.map(method => `${method} ${r.path}`)).sort(),
     [`GET ${REPOSITORY_CONFIG_ROUTE}`, `GET ${REPOSITORY_PREVIEW_ROUTE}`, `POST ${REPOSITORY_CONFIG_ROUTE}`],
   )
-  const writePaths = new Set(['/api/vcs.fetch', '/api/vcs.sync', '/api/vcs.switch', '/api/vcs.branch', '/api/vcs.tag', '/api/vcs.commit-op', '/api/vcs.worktree', '/api/vcs.stage', '/api/vcs.stage-history'])
+  const writePaths = new Set(['/api/vcs.batch-scope', '/api/vcs.fetch', '/api/vcs.sync', '/api/vcs.switch', '/api/vcs.branch', '/api/vcs.tag', '/api/vcs.commit-op', '/api/vcs.worktree', '/api/vcs.stage', '/api/vcs.stage-history'])
   for (const registered of routes) {
     if (registered.path === '/api/vcs.stash') {
       assert.deepEqual(registered.methods, ['GET', 'POST'])
@@ -802,6 +804,23 @@ test('workspace scope ids resolve through workspaceRegistry, omit sessionId on c
     assert.equal(writePolicies[0].mode, 'workspace-write')
     assert.equal(writePolicies[0].workspaceRoot, realpathSync(wsRoot))
     assert.equal(writePolicies[0].sessionId, undefined)
+    assert.equal(saved.body.batchScope, 'all')
+
+    // Saving the batch scope keeps the same workspace-write containment and omits sessionId.
+    const savedScope = await postJson(wsHandlers.saveBatchScope, BATCH_SCOPE_ROUTE, {
+      scopeId: workspaceScopeId('ws-1'),
+      revision: saved.body.revision,
+      batchScope: 'clean',
+    })
+    assert.equal(savedScope.status, 200)
+    assert.equal(savedScope.body.batchScope, 'clean')
+    assert.equal(writePolicies.length, 2)
+    assert.equal(writePolicies[1].mode, 'workspace-write')
+    assert.equal(writePolicies[1].workspaceRoot, realpathSync(wsRoot))
+    assert.equal(writePolicies[1].sessionId, undefined)
+    const listedAfter = await call(wsHandlers.repositories, route('/api/vcs.repositories', { scopeId: workspaceScopeId('ws-1') }))
+    assert.equal(listedAfter.status, 200)
+    assert.equal(listedAfter.body.batchScope, 'clean')
 
     // Turn lookup ignores workspace scopes cleanly without consulting session turn summaries.
     const turnAnswer = await call(wsHandlers.turn, route('/api/vcs.turn', { scopeId: workspaceScopeId('ws-1'), turn: 1, seq: 1 }))
