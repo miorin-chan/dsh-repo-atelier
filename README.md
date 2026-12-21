@@ -105,6 +105,8 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   changed, deleted, and staged rows stay where they are.
   Each changed file's header switches between **Diff** and **Source** (`f`), keeping the line you are on;
   Source reads the whole file at that version with its changes marked, and unchanged files read as Source.
+  In the current working tree, the pencil in a Source header opens the file for a quick edit.
+  Saving writes the file on disk without staging it, and never overwrites a change made since you opened it.
   **Jump to file** (`/`) searches every path of that version.
   Open unchanged folders and files stay open as you move along the timeline.
 - **Follow a file.** Pin an open file or press `p` on its row.

@@ -421,6 +421,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.untracked',
     '/api/vcs.diff',
     '/api/vcs.file',
+    '/api/vcs.edit',
     '/api/vcs.tree',
     '/api/vcs.tree-search',
     '/api/vcs.compare',
@@ -446,7 +447,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
   )
   const writePaths = new Set(['/api/vcs.batch-scope', '/api/vcs.fetch', '/api/vcs.sync', '/api/vcs.switch', '/api/vcs.branch', '/api/vcs.tag', '/api/vcs.commit-op', '/api/vcs.worktree', '/api/vcs.stage', '/api/vcs.stage-history'])
   for (const registered of routes) {
-    if (registered.path === '/api/vcs.stash') {
+    if (registered.path === '/api/vcs.stash' || registered.path === '/api/vcs.edit') {
       assert.deepEqual(registered.methods, ['GET', 'POST'])
     } else if (registered.path !== REPOSITORY_CONFIG_ROUTE && registered.path !== REPOSITORY_PREVIEW_ROUTE) {
       assert.deepEqual(registered.methods, writePaths.has(registered.path) ? ['POST'] : ['GET'])

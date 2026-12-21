@@ -18,7 +18,8 @@
  * drops, merges, rebases, or resets at one commit. `POST /api/vcs.stash`
  * saves, applies, retrieves on a new branch, or drops a stash. `POST /api/vcs.stage`
  * stages or unstages a file or selected lines. `POST /api/vcs.stage-history`
- * undoes or redoes those index changes. Reset and drop
+ * undoes or redoes those index changes. `POST /api/vcs.edit` saves a quick edit
+ * of one working-tree file unless it changed since it was opened. Reset and drop
  * only follow an explicit dialog. Jujutsu bookmarks and tags are never
  * rewritten. The backend is chosen by the repository's configured preference
  * when its marker exists, else by marker precedence (Jujutsu before Git), and
