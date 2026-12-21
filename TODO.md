@@ -34,7 +34,7 @@ DSH 集成见本仓库的 `DESIGN.md` 与 `IMPLEMENTATION.md`，变更记录见 
   同一工作区的会话右侧栏与全局版本工作台共用，应用重启后保留；旧会话存储中的 `batchScope` 丢弃。
   自动化检查通过（`packages/repo-atelier` 648/648，`plugins/dsh-repo-atelier` 65/65，两仓 typecheck 与产物检查全绿），
   一次性 DSH Web 实机复核了 `all → active` 切换写入 `.dsh/vcs-panel.json` 及刷新后保持，控制台错误与异常均为空。
-  记录见工作区 `tasks/2026-12-20-repo-atelier-batch-scope-config/`。
+  记录见工作区归档 `archive/tasks/2026/2026-12-20-repo-atelier-batch-scope-config/`。
 
 - 2026-12-20：落地跨入口工作区纯数据缓存、分级 SWR 后台重验与 Host 并发合并：
   `@miorin/repo-atelier` 在 `./react` 新增 `createWorkspaceCache`（容量 LRU、
@@ -50,7 +50,7 @@ DSH 集成见本仓库的 `DESIGN.md` 与 `IMPLEMENTATION.md`，变更记录见 
   打包预检与脚手架检查全绿）；`default-workspace`（82 仓）实测 `vcs.repositories` 从 1,178 ms 降至 248 ms，
   并发三请求合计 1,857 ms、省去 328 次重复 `git` 进程；一次性 DSH Web + Chromium（`fixture`，
   1440×900）实测全局工作台切回、`↘`/`↖` 互跳及右侧栏关闭重开均 0 骨架闪现，控制台错误与异常均为 0。
-  评估与落地记录见工作区 `tasks/2026-12-20-repo-atelier-workspace-cache-analysis/`。
+  评估与落地记录见工作区归档 `archive/tasks/2026/2026-12-20-repo-atelier-workspace-cache-analysis/`。
 
 - 2026-12-18：在一次性 DSH Web 的 Git 和 Jujutsu 仓库上实测了跟随一个文件。
   用图钉、`p`、`f` 与历史栏方向键经过改动、未改动、创建前、删除及删除后的节点，原路径再次出现时回到对应行。
@@ -62,7 +62,7 @@ DSH 集成见本仓库的 `DESIGN.md` 与 `IMPLEMENTATION.md`，变更记录见 
   平铺是仓库栏在历史栏折叠时变宽；「全部文件」并入变更树，每张改动文件卡片有「差异 | 源码」，显示偏好收进「显示」菜单。
 一次性 DSH Web（三个 Git 夹具仓库，1600×950）上实机检查了栏宽、头部不溢出、宿主尾端按钮可见、范围行、
 未改动文件的源码读法与「跳到文件」切到「全部文件」。 没有在夹具上执行写操作。
-过程与实现差异见工作区 `tasks/2026-12-18-repo-atelier-layout-redesign/`。
+过程与实现差异见工作区归档 `archive/tasks/2026/2026-12-18-repo-atelier-layout-redesign/`。
 
 - 2026-12-17：全量补齐并升级 Repo Atelier 与 DSH 入口的 tooltips：
   `@miorin/repo-atelier` 在 `primitives.ts` 接入宿主 `Tooltip` 原语（导出 `Tooltip` 与 `hasHostTooltip`，
@@ -103,7 +103,7 @@ DSH 集成见本仓库的 `DESIGN.md` 与 `IMPLEMENTATION.md`，变更记录见 
   一次性 DSH Web + Chromium（`alpha` / `beta` 两夹具工作区，1440×900 明暗双主题）实机验证：左侧栏静默入口、
   38px 单行面包屑顶栏、`beta` ↔ `alpha` 切换与 `T` 平铺、页面重载保持所选工作区、插件详情页开关启停左侧栏入口，
   控制台错误与未捕获异常均为 0；当场修正工作区下拉箭头初始朝向以匹配 `.vcs-chevron` 旋转约定。
-  记录见工作区 `tasks/2026-12-17-repo-atelier-global-workbench/`。
+  记录见工作区归档 `archive/tasks/2026/2026-12-17-repo-atelier-global-workbench/`。
 
 - 2026-12-15：文件视图跨版本的阅读行改为一次比较：新增 `vcs.compare`，锚点记下读到它的版本，
   任意两个版本之间读一份不带上下文的 diff 换算行号，取代只覆盖相邻提交的换算。 一次性 DSH Web 在 `fixture` 上实机
