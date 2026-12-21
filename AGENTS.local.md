@@ -159,6 +159,7 @@
 - 保持插件可以独立安装、启用与停用，并保持 npm 公开发布所需的包结构。
   保留 `src/`、`scripts/`、`tsconfig.json` 与现有的 `test/`。
 - `npm run check` 一次运行测试、类型检查、产物新鲜度与类型包版本钉住。
+  依赖真实文件事件的测试在无法监听文件的环境（如 Claude Code 沙箱）里跳过并写明原因，改动监听代码后要在沙箱外运行它们。
 - 在工作区根目录运行 `node tools/new-dsh-plugin/cli.mts --check plugins/dsh-repo-atelier` 检查骨架。
 - 重排修改过的英文 Markdown 时，在项目根目录运行 `docs/scripts/reflow md <path>`。
   命令需要 Python 3.11 或更新版本。

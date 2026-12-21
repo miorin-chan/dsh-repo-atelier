@@ -30,6 +30,7 @@ import {
   git,
   gitRaw,
   initRepo,
+  nativeWatchProblem,
   postJson,
   route,
 } from './.helpers/host-harness.mts'
@@ -44,6 +45,9 @@ const HAS_JJ = (() => {
     return false
   }
 })()
+
+/** Why tests that wait for real file events cannot run here, or `false`. */
+const NO_WATCH = await nativeWatchProblem()
 
 // Keep Jujutsu fixtures and the Host's jj commands independent of the user's
 // config, and create a fixed identity so signed-commit settings do not apply.
@@ -326,7 +330,7 @@ function watchFixture(t, vcs = 'git', overrides) {
   return { ...host, scratch, root, params: { scopeId: sessionId, repo: root }, handler: host.routes.get(WATCH_ROUTE) }
 }
 
-test('watch invalidates aggregate history once when a changed Agent turn ends', async t => {
+test('watch invalidates aggregate history once when a changed Agent turn ends', { skip: NO_WATCH }, async t => {
   const { handler, params, event } = watchFixture(t)
   const stream = await watchStream(t, handler, params)
   event('tool/call', { turn: 1, name: 'edit', callId: 'other-repo', arguments: '{"path":"../other/file.txt"}' })
@@ -339,7 +343,7 @@ test('watch invalidates aggregate history once when a changed Agent turn ends', 
   assert.equal(await stream.next(250), null, 'duplicate or unchanged ends do not announce another refresh')
 })
 
-test('watch observes external Jujutsu operation heads and snapshots a hidden changed turn once across streams', { skip: !HAS_JJ, timeout: 12_000 }, async t => {
+test('watch observes external Jujutsu operation heads and snapshots a hidden changed turn once across streams', { skip: !HAS_JJ || NO_WATCH, timeout: 12_000 }, async t => {
   let snapshots = 0
   const summaries = new Map()
   const { handler, params, event, root, routes } = watchFixture(t, 'jj', {
