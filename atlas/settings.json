@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "owner": "@miorin/dsh-repo-atelier",
+  "items": [
+    {
+      "id": "detail",
+      "control": "detail",
+      "title": {
+        "de": "Repo Atelier",
+        "en": "Repo Atelier",
+        "es": "Repo Atelier",
+        "fr": "Repo Atelier",
+        "ja": "Repo Atelier",
+        "pt": "Repo Atelier",
+        "ru": "Repo Atelier",
+        "zh": "版本工作台"
+      }
+    }
+  ]
+}
