@@ -257,8 +257,7 @@ or diff stop without interrupting active inputs or dialogs.
 
 ## Install
 
-Requires **DSH 0.2.2-rc.3+** (Desktop or Web) with the right-Sidebar tab and navigation APIs,
-and `git` or `jj` on `PATH`.
+Requires DeepSeek Harness (Desktop or Web) with the right-Sidebar tab and navigation APIs, and `git` or `jj` on `PATH`.
 Discovering and managing Jujutsu sibling workspaces requires **jj 0.47+** and recorded workspace paths.
 The current workspace remains available for browsing without them.
 

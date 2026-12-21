@@ -88,14 +88,14 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   仅在 DSH 工作区列表就绪后校正选择，避免加载中的空列表清掉标签。
   `dsh-repo-atelier.workbench.recent` 独立保存按最近选择排序的工作区 ID，旧版有当前标签时用它初始化。
   选择页在打开时用 `workspaceChoiceRanks` 确定顺序，保留至本次选择结束。
-  DSH 0.3.0-rc.4 的 `WorkspaceView.sessionIds` 记录工作区成员，可能包含侧边会话和子代理。
+  当前 DSH 的 `WorkspaceView.sessionIds` 记录工作区成员，可能包含侧边会话和子代理。
   对于未访问的工作区，工作台先排除已归档成员，再用 `@miorin/dsh-session-list/catalog` 中的 `isListedSession`
   根据 `ctx.sessions.list` 摘要的 `origin` 和 `blank` 筛出非空白主会话，按各工作区最新的 `updatedAt` 排序。
   排序和恢复规则见[工作区标签栏](DESIGN.md#工作区标签栏)。
 - **临时选择标签。** `WorkspaceTabs.choosing` 仅在内存中存在，`activeId` 仍指向取消时要返回的工作区。
   选择工作区、从会话跳转或取消时清除标记。关闭最后一个工作区后复用选择页，标签栏留空。
   关闭快捷键同时核对工作区 ID 和 `data-vcs-choosing`，防止页面切换期间误关返回目标。
-- **工作台的页面命令。** DSH 0.3.0-rc.4 的 `page.close` 与 `page.refresh` 只识别弹层和右侧栏页签，
+- **工作台的页面命令。** 当前 DSH 的 `page.close` 与 `page.refresh` 只识别弹层和右侧栏页签，
   `main` 没有可注册的目标：`page.refresh` 在工作台里吞掉按键却什么也不做，`page.close` 找不到目标时可能关闭窗口。
   [shortcuts.ts](src/client/shortcuts.ts) 用同一个 `registerWorkbenchPageCommand` 镜像这两条命令，
   要求工作台处于前台，焦点在当前工作台内且没有弹层。

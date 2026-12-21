@@ -187,7 +187,7 @@ width="800" alt="Git 提交图与所选提交的内联差异" src="docs/assets/s
 
 ## 安装
 
-需要 **DSH 0.2.2-rc.3+**（Desktop 或 Web，包含右侧栏页签与导航 API），且 `PATH` 中包含 `git` 或 `jj`。
+需要 DeepSeek Harness（Desktop 或 Web，包含右侧栏页签与导航 API），且 `PATH` 中包含 `git` 或 `jj`。
 发现和管理同仓库的其他 Jujutsu 工作区需要 **jj 0.47+**，且工作区路径已登记；否则仍能查看当前工作区。
 
 源码构建从 `../../packages/repo-atelier` 链接 `@miorin/repo-atelier`，
