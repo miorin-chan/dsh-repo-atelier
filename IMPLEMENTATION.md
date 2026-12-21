@@ -184,7 +184,6 @@ Git 忽略这些产物。安装依赖和 `npm test` 都会生成它们，打包�
 本地链接路径见[安装说明](README.zh.md#安装)。
 工作台仅从 `@miorin/dsh-session-list/catalog` 导入上述两个判断函数，随 `client.js` 和工作台测试镜像分别打包。
 Host 和 Client 运行时都无需加载共享库。
-包内附带[共享库许可](LICENSE.dsh-session-list)。
 
 `npm run build:tools` 按 [tsconfig.tools.json](tsconfig.tools.json) 严格检查 `scripts/*.mts` 并在同目录生成 `.mjs`。
 `npm run build` 和 `npm run check` 都先编译工具。

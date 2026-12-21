@@ -226,4 +226,4 @@ DSH 类型只以 `import type` 使用，产物里没有 `@deepseek-ai/*` 的运�
 再按 [`TODO.md`](TODO.md) 的步骤启动。
 
 产品设计：[`DESIGN.md`](DESIGN.md) · 实现与上限：[`IMPLEMENTATION.md`](IMPLEMENTATION.md) · 变更日志：
-[`CHANGELOG.md`](CHANGELOG.md) · 许可：MIT（[`LICENSE`](LICENSE)、[`NOTICE`](NOTICE)）
+[`CHANGELOG.md`](CHANGELOG.md) · 许可：MIT（[`LICENSE`](LICENSE)、[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)）
