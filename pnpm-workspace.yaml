@@ -7,3 +7,4 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@miorin/repo-atelier@0.1.0'
   - '@miorin/repo-atelier@0.1.2'
+  - '@miorin/dsh-plugin-knobs-ui@0.1.2'
