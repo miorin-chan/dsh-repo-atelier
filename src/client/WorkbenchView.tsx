@@ -571,6 +571,7 @@ export function WorkbenchDetailSettings({ view, preference, SwitchComponent, t }
     <KnobsPanel
       scope={PACKAGE_NAME}
       heading={t('settings.section')}
+      note={t('localOnly')}
       data-dsh-repo-atelier-settings=""
     >
       <KnobRow

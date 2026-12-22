@@ -43,6 +43,7 @@ import type {
   TabTitleSnapshot,
   TurnGraphTarget,
 } from '@miorin/repo-atelier/react'
+import { withKnobsLabels } from '@miorin/dsh-plugin-knobs-ui'
 import { ENTRY_DICTIONARIES } from './entry-locales.js'
 import {
   OVERVIEW_SHORTCUT_ID, SHORTCUT_DEFAULTS, SHORTCUT_ID, TILE_SHORTCUT_ID, WORKBENCH_SHORTCUT_ID, mainSessionId,
@@ -107,8 +108,8 @@ const NS = 'vcs'
  */
 /** Sidebar tab type id; it predates the rename and stays so restored layouts keep the tab. */
 const TAB_ID = 'dsh-vcs-panel'
-/** The panel's dictionaries plus the copy of this plugin's own entry points. */
-const LOCALE_DICTIONARIES = Object.freeze({
+/** The panel's dictionaries, the copy of this plugin's own entry points, and the shared settings text. */
+const LOCALE_DICTIONARIES = Object.freeze(withKnobsLabels({
   en: { ...DICTIONARIES.en, ...ENTRY_DICTIONARIES.en },
   zh: { ...DICTIONARIES.zh, ...ENTRY_DICTIONARIES.zh },
   ja: { ...DICTIONARIES.ja, ...ENTRY_DICTIONARIES.ja },
@@ -117,7 +118,7 @@ const LOCALE_DICTIONARIES = Object.freeze({
   de: { ...DICTIONARIES.de, ...ENTRY_DICTIONARIES.de },
   ru: { ...DICTIONARIES.ru, ...ENTRY_DICTIONARIES.ru },
   pt: { ...DICTIONARIES.pt, ...ENTRY_DICTIONARIES.pt },
-})
+}))
 /** DSH's theme publishes the panel's design tokens under this prefix. */
 const DSH_TOKEN_PREFIX = '--dsw-'
 const TAB_KIND = 'vcs'
