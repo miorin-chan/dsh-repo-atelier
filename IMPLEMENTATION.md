@@ -198,5 +198,5 @@ DSH 类型包只以 `import type` 使用：服务声明集中在 `src/dsh.d.ts`�
 
 改名前就存在的持久标识原样保留，原因见[产品设计](DESIGN.md#品牌名与保留的标识)：
 插件行 ID `dsh-vcs-panel`（`cordis.patch.yml`）、右侧栏页签类型与轮末条目 ID `dsh-vcs-panel`、页签种类 `vcs`、
-快捷键 ID `vcs.view.*`、词条命名空间 `vcs`、共享仓库配置 `.dsh/repositories.json` 与面板偏好 `.dsh/vcs-panel.json`、
+快捷键 ID `vcs.view.*`、词条命名空间 `vcs`、共享仓库配置 `.dsh/repositories.json` 与面板偏好 `.dsh/repo-atelier.json`、
 `sessionStorage` 键前缀 `vcs:` 与 DOM 类名前缀 `vcs-`。

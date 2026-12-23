@@ -136,14 +136,15 @@
 ### 会话与工作区两类作用域
 
 插件把会话与已注册工作区分别映射成 Repo Atelier 的作用域：
-- 会话作用域身份是会话 ID，工作目录是会话的 `cwd`，写入 `.dsh/repositories.json` 与 `.dsh/vcs-panel.json` 时归属该会话；
+- 会话作用域身份是会话 ID，工作目录是会话的 `cwd`，
+  写入 `.dsh/repositories.json` 与 `.dsh/repo-atelier.json` 时归属该会话；
 - 工作区作用域身份是带 `ws:` 前缀的工作区 ID，
   经 Host 可选的 `workspaceRegistry` 解析成工作区的规范 `path`，浏览器端永不传递任意磁盘路径；
-  写入 `.dsh/repositories.json` 与 `.dsh/vcs-panel.json` 时仍处于 `workspace-write` 沙箱边界内且不附带伪造会话 ID，
+  写入 `.dsh/repositories.json` 与 `.dsh/repo-atelier.json` 时仍处于 `workspace-write` 沙箱边界内且不附带伪造会话 ID，
   配置与该工作区下的会话右侧栏天然共用。
 
 共享的仓库发现规则保存在 `.dsh/repositories.json`，版本工作台的批量范围（`all`、
-`active` 或 `clean`）与并发度保存在 `.dsh/vcs-panel.json`，
+`active` 或 `clean`）与并发度保存在 `.dsh/repo-atelier.json`，
 因此同一工作区的会话右侧栏与全局版本工作台共用并跨重启保留这个选择；仓库选择、
 勾选的工作树与阅读位置仍按各自作用域保存在 `sessionStorage`。
 
@@ -166,9 +167,9 @@ DSH 的会话事件被翻译成面板的代理活动：写文件类工具的调�
 插件以 `@miorin/dsh-repo-atelier` 发布（0.1.7 及之前名为 `@miorin/dsh-vcs-panel`），
 插件中文名在插件列表、插件设置页、左侧栏全局入口、右侧栏页签、引导卡片、轮末横幅与快捷键中统一为「版本工作台」；
 其余语言的插件列表标题保持英文品牌名 `Repo Atelier`，右侧栏页签与引导卡片仍用短名 `VCS`，窄页签里一眼能认出用途。
-改名前就存在的标识全部保留：插件行 ID 与页签类型 `dsh-vcs-panel`、快捷键 ID `vcs.view.*`、
-会话目录下的 `.dsh/repositories.json`、`.dsh/vcs-panel.json` 与 `sessionStorage` 的 `vcs:` 键。 用户改过的键位、
-仓库配置、阅读状态与恢复的页签布局因此不需要迁移，同一 profile 也仍只能经一个包加载这一行。
+改名前就存在的标识保留：插件行 ID 与页签类型 `dsh-vcs-panel`、快捷键 ID `vcs.view.*` 与 `sessionStorage` 的 `vcs:` 键；
+工作区配置文件拆分为共享的 `.dsh/repositories.json` 与面板专属的 `.dsh/repo-atelier.json`。
+用户改过的键位、阅读状态与恢复的页签布局因此不需要迁移，同一 profile 也仍只能经一个包加载这一行。
 
 ## 成功标准
 
