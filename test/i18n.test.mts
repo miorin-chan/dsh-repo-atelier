@@ -27,7 +27,7 @@ test('entry copy covers every locale with the same keys and placeholders, apart 
 })
 
 test('every entry key is referenced by the plugin sources', () => {
-  const sources = ['index.tsx', 'turn.ts', 'TurnTail.tsx', 'shortcuts.ts', 'WorkbenchView.tsx']
+  const sources = ['index.tsx', 'turn.ts', 'TurnTail.tsx', 'OutsideChanges.tsx', 'shortcuts.ts', 'WorkbenchView.tsx']
     .map(name => readFileSync(fileURLToPath(new URL(`../src/client/${name}`, import.meta.url)), 'utf8'))
     .join('\n')
   for (const key of Object.keys(ENTRY_DICTIONARIES.en)) {

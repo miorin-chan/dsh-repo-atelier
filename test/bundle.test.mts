@@ -32,6 +32,7 @@ function loadBundle({ onEffect, reactOverrides, primitives } = {}) {
     useRef: value => ({ current: value }),
     useState: initial => [typeof initial === 'function' ? initial() : initial, () => undefined],
     useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
+    Component: class { constructor(props) { this.props = props } },
     ...reactOverrides,
   }
   const jsxRuntime = {
@@ -112,6 +113,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
   const fetchCalls = []
   const sidebarOpened = []
   const tabDefinitions = []
+  let turnTailEntries = []
   let sessionSnapshot = { byId: { s1: { id: 's1', retainedBy: { mainView: 1 } } } }
   const document = {
     visibilityState: 'visible',
@@ -139,6 +141,11 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
       2: { turn: 2, head: { kind: 'workingCopy', changeId: 'qpvuntsm9999' }, changed: 1, added: 5, deleted: 2 },
       3: { turn: 3, head: { kind: 'branch', name: 'main' }, changed: null, added: null, deleted: null },
       4: { turn: 4, head: { kind: 'branch', name: 'main' }, changed: 0, added: 0, deleted: 0 },
+      5: { turn: 5, head: { kind: 'branch', name: 'main' }, changed: 5, added: 30, deleted: 9,
+        outside: { files: [1, 4], added: 20, deleted: 4 },
+        graphs: [{ path: '/workspace/alpha', name: 'alpha', files: 3 }] },
+      6: { turn: 6, head: { kind: 'branch', name: 'main' }, changed: 1, added: 8, deleted: 0,
+        outside: { files: [0], added: 8, deleted: 0 } },
     }
     return {
       ok: true,
@@ -191,6 +198,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
           registrations.push({ options, component })
           return () => undefined
         },
+        entriesOfSlot(name) { return name === 'conversation.chat.turnTail' ? turnTailEntries : [] },
       },
     }
     plugin.apply(ctx)
@@ -221,7 +229,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.match(styles[0].textContent, /\.vcs-root/)
     assert.match(styles[0].textContent, /\.vcs-diff-body/)
     assert.match(styles[0].textContent, /\.vcs-graph/)
-    assert.match(styles[0].textContent, /\[data-turn-tail\] \[data-changed-files\] \{\s*display: none !important;/u)
+    assert.match(styles[0].textContent, /\[data-turn-tail\] \[data-changed-files\]:not\(\.vcs-turn-outside \[data-changed-files\]\) \{\s*display: none !important;/u)
     assert.match(styles[0].textContent, /\.vcs-turn-banner/)
     assert.match(styles[0].textContent, /\.vcs-turn-stat/)
     assert.match(styles[0].textContent, /\.vcs-turn-popout/)
@@ -448,10 +456,75 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     const cleanupTurn4 = await flushEffects()
     assert.equal(renderBanner({ ...props, turn: makeTurn(4, 48) }), null)
 
+    // Without DSH's card to list them, outside changes stay in the banner's totals.
+    renderBanner({ ...props, turn: makeTurn(5, 60) })
+    renderBanner({ ...props, turn: makeTurn(6, 72) })
+    const cleanupOutside = await flushEffects()
+    const wholeTurn = renderBanner({ ...props, turn: makeTurn(5, 60) })
+    assert.match(renderTooltip(wholeTurn.props.children.props.children[0]).props['aria-label'], /filesChanged\.other:5 .*\(\+30 −9\)/u)
+
+    // With it, the banner counts the workspace and the card lists the rest in the same frame.
+    const source = value => ({ getSnapshot: () => value, subscribe: () => () => undefined })
+    const files = ['a', '/out/b', 'c', 'd', '/out/e'].map(path => ({ path, display: path, added: 1, deleted: 0 }))
+    const reviews = []
+    const nativeCard = () => null
+    const nativeFace = {
+      hooks: {
+        changesSummary: source({ summary: { turn: 5, cwd: '/workspace', files, total: 5, added: 30, deleted: 9 } }),
+        changesDiff: source({}),
+        showCodeDiff: source(false),
+      },
+      loadChangesDiff() {},
+      openChangesReview: (...args) => { reviews.push(args) },
+    }
+    turnTailEntries = [{
+      component: nativeCard, options: { id: '@deepseek-ai/dsh-client-ui-deliverables' }, locale: 'deliverables', inject: () => nativeFace,
+    }]
+    const renderSplit = splitProps => {
+      const active = tail.component(splitProps)
+      const boundary = active.type(active.props)
+      const banner = boundary.props.children
+      return { boundary, frame: banner.type(banner.props).props.children }
+    }
+    const split = renderSplit({ ...props, turn: makeTurn(5, 60) })
+    assert.equal(split.frame.props.className, 'vcs-turn-frame')
+    const [inside, outsideList] = split.frame.props.children
+    assert.match(renderTooltip(inside).props['aria-label'], /filesChanged\.other:3 .*\(\+10 −5\)/u)
+    const wrapper = outsideList.type(outsideList.props)
+    assert.equal(wrapper.props.className, 'vcs-turn-outside')
+    const card = wrapper.props.children
+    assert.equal(card.type, nativeCard, "DSH's own component draws the list")
+    assert.deepEqual(card.props.useChangesSummary(value => value.summary).files.map(item => item.path), ['/out/b', '/out/e'])
+    assert.equal(card.props.useShowCodeDiff(value => value), true)
+    assert.deepEqual(card.props.turn.data.get('deliverables'), { produced: [], changes: { seq: 60 } })
+    assert.equal(card.props.t('changes.title', { count: '2' }), 'vcs:turn.outsideFiles:2')
+    assert.equal(card.props.t('changes.all'), 'deliverables:changes.all')
+    card.props.openChangesReview({ seq: 60 }, 1)
+    assert.deepEqual(reviews, [[{ seq: 60 }, 4]])
+
+    // A turn that changed nothing in the workspace has no graph to open: only the list remains.
+    const allOutside = renderSplit({ ...props, turn: makeTurn(6, 72) }).frame
+    assert.equal(allOutside.props.className, 'vcs-turn-frame')
+    assert.equal(allOutside.props.children.type, outsideList.type)
+
+    // When the card fails, the boundary shows the unsplit banner instead of losing the entry.
+    const Boundary = split.boundary.type
+    const failed = new Boundary(split.boundary.props)
+    failed.props = split.boundary.props
+    assert.equal(failed.render(), split.boundary.props.children)
+    failed.state = Boundary.getDerivedStateFromError(new Error('card'))
+    const { type, props: fallbackProps } = failed.render()
+    assert.equal(type(fallbackProps).props.children.type === undefined, false)
+    assert.equal(fallbackProps.outsideList, undefined)
+    nativeFace.openChangesReview = undefined
+    assert.throws(() => outsideList.type(outsideList.props), /unknown shape/u)
+    turnTailEntries = []
+
     cleanupTurn1()
     cleanupTurn2()
     cleanupTurn3()
     cleanupTurn4()
+    cleanupOutside()
     capturingEffects = false
 
     // A Turn without mutation evidence contributes nothing and mounts no hooks.
@@ -631,7 +704,8 @@ test('the changed-files card stays hidden by style, never by unregistering the r
   const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
   assert.doesNotMatch(patch, /workspace-changes/u)
   const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
-  assert.match(css, /\[data-turn-tail\] \[data-changed-files\] \{\s*display: none !important;/u)
+  assert.match(css, /\[data-turn-tail\] \[data-changed-files\]:not\(\.vcs-turn-outside \[data-changed-files\]\) \{\s*display: none !important;/u)
+  assert.match(css, /\.vcs-turn-outside li button > span:first-child \{\s*direction: rtl;/u, 'long outside paths keep their file name')
   assert.match(css, /\.vcs-turn-banner:focus-visible \{[^}]*var\(--dsw-focus-ring-color, var\(--dsw-alias-state-business-primary\)\)/u)
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.vcs-turn-banner,\s*\.vcs-turn-popout \{\s*transition: none;/u)
   assert.doesNotMatch(css, /--atelier-/u)

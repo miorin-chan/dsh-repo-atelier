@@ -1,11 +1,13 @@
 /**
- * Turn-tail banner for a completed Turn that changed files.
+ * Turn-tail entry for a completed Turn that changed files.
  *
  * Replaces DSH's per-turn changed-files card with one full-width banner whose
  * target is the version control panel in the right Sidebar: the branch glyph,
  * the branch or `@` on which that turn ran, and that turn's changed-file count
  * on the left; that turn's `+added` / `−deleted` pair and a popout icon on the
- * right. The definition in `turn.js` decides whether the banner appears, and
+ * right. Files the panel cannot show, because they lie outside the workspace,
+ * leave the banner's counts and continue below it in the same frame. The
+ * definition in `turn.js` decides whether the entry appears, and
  * `turn-summary.js` reads the recorded per-turn summary once.
  */
 
@@ -71,6 +73,15 @@ function countsOf(summary: TurnSummary | null): TurnCounts | null {
   return { changed: summary.changed, added: summary.added, deleted: summary.deleted }
 }
 
+/** The part of a turn's totals that lies inside the workspace. */
+function insideCounts(counts: TurnCounts, outside: NonNullable<TurnSummary['outside']>): TurnCounts {
+  return {
+    changed: counts.changed - outside.files.length,
+    added: counts.added - outside.added,
+    deleted: counts.deleted - outside.deleted,
+  }
+}
+
 /** The rendered and textual head pointer, or an empty pair when there is none. */
 interface RenderedHead {
   node: ReactNode
@@ -117,13 +128,19 @@ export interface TurnTailChangesProps {
   t: Translate
   /** Opens the version control panel in the Sidebar. */
   onOpen: () => void
+  /** The list of `summary.outside`; without one the banner counts the whole turn. */
+  outsideList?: ReactNode
 }
 
-/** Render the VCS banner at the end of a Turn. */
-export function TurnTailChanges({ turn, summary = null, locale, t, onOpen }: TurnTailChangesProps) {
+/** Render the VCS banner at the end of a Turn, and the changes outside the workspace below it. */
+export function TurnTailChanges({ turn, summary = null, locale, t, onOpen, outsideList = null }: TurnTailChangesProps) {
   if (!turnChangedFiles(turn)) return null
-  const counts = countsOf(summary)
-  if (counts !== null && counts.changed <= 0) return null
+  const total = countsOf(summary)
+  const outside = outsideList === null ? undefined : summary?.outside
+  const counts = total === null || outside === undefined ? total : insideCounts(total, outside)
+  if (counts !== null && counts.changed <= 0) {
+    return outside === undefined ? null : <div className="vcs-turn-tail"><div className="vcs-turn-frame">{outsideList}</div></div>
+  }
 
   const graphs = summary?.graphs ?? []
   const graph = graphs.length === 1 ? graphs[0] : undefined
@@ -169,5 +186,10 @@ export function TurnTailChanges({ turn, summary = null, locale, t, onOpen }: Tur
       </button>
     </Tooltip>
   )
-  return <div className="vcs-turn-tail">{partial ? <>{button}<small className="vcs-turn-coverage">{coverage}</small></> : button}</div>
+  const banner = partial ? <>{button}<small className="vcs-turn-coverage">{coverage}</small></> : button
+  return (
+    <div className="vcs-turn-tail">
+      {outside === undefined ? banner : <div className="vcs-turn-frame">{banner}{outsideList}</div>}
+    </div>
+  )
 }

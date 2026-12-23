@@ -143,7 +143,8 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   A new staging action after undo clears redo history.
   Restarting DSH clears the history.
 - **Turn banner & shortcut.** File-changing turns end with a compact VCS banner showing that turn's branch (or `@`),
-  changed-file count, and `+` / `−` line totals in place of Chat's changed-files card.
+  its changed-file count in the workspace, and `+` / `−` line totals in place of Chat's changed-files card.
+  Files changed outside the workspace are listed below it in the same frame.
   Click the banner to open the graph for the repository changed that turn,
   or choose among matching repositories in the Repositories column.
   Open the Sidebar tab from anywhere with `⌘⇧G` / `Ctrl+Shift+G`, and press it again to slide back to the conversation.

@@ -22,8 +22,9 @@
   [src/lib/repo-atelier.ts](src/lib/repo-atelier.ts) 在构建时连同包打成 `lib/repo-atelier.js`；
   其余模块逐个产出 `lib/**/*.js`。
 - [src/client/index.tsx](src/client/index.tsx) 是浏览器半入口：注册右侧栏页签、引导卡片、
-  轮末横幅与快捷键，向 Repo Atelier 提供原语、主题前缀、样式与词条。 `turn.ts`、`TurnTail.tsx`、`shortcuts.ts`、
-  `script-runs.ts` 与 `entry-locales.ts` 是插件自己的入口界面；纯模块编译到 `lib/client/` 供 `node --test` 导入。
+  轮末横幅与快捷键，向 Repo Atelier 提供原语、主题前缀、样式与词条。 `turn.ts`、`TurnTail.tsx`、`outside.ts`、
+  `OutsideChanges.tsx`、`shortcuts.ts`、`script-runs.ts` 与 `entry-locales.ts` 是插件自己的入口界面；
+  纯模块编译到 `lib/client/` 供 `node --test` 导入。
 - Git 忽略生成的 `index.js`、`client.js`、`lib/` 和 `scripts/*.mjs`。
   修改源码后用 `npm run build` 更新产物，用 `node scripts/build.mjs --check` 核对运行产物。
   Repo Atelier 改动后先在包里 `npm run build`，再重建本插件。

@@ -145,9 +145,24 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
     随后通过 `scheduleSidebarVcsOpen` 在会话右侧栏 store 接管就绪后调用 `ctx.sidebarRight.openTab('vcs')`
     （已驻留会话同步完成，首次打开的冷会话按帧重试并在切走或卸载时取消）。
 - **隐藏宿主改动卡片**：`workspace-changes` 拒绝 `maxFiles: 0`，因此 `cordis.patch.yml` 不改动宿主配置，
-  改由样式规则 `[data-turn-tail] [data-changed-files] { display: none !important; }` 仅隐藏文件卡片，
-  保留改动记录器与 `present` 交付卡片。
+  改由样式规则隐藏 `[data-turn-tail] [data-changed-files]`，仅作用于文件卡片，
+  并放行 `.vcs-turn-outside` 内由本插件渲染的那一份，保留改动记录器与 `present` 交付卡片。
   宿主 DOM 标记变更时仅退化为重新显示原卡片。
+- **借用宿主改动卡片列出工作区外的文件**：DSH 没有公开这张卡片，也没有按文件筛选的入口，因此这里依赖内部形状。
+  `vcs.turn` 返回 `outside` 时，[outside.ts](src/client/outside.ts) 从 `ctx.slots.entriesOfSlot` 取得 id
+  为 `@deepseek-ai/dsh-client-ui-deliverables` 的在用轮末条目，并调用它的 `inject()` 取得数据源与动作。
+  [OutsideChanges.tsx](src/client/OutsideChanges.tsx) 再以收窄后的 props 渲染原组件：
+  - `changesSummary` 只含工作区外的文件与它们的合计。
+  - `changesDiff`、`loadChangesDiff` 与 `openChangesReview` 把行号换回记录列表中的下标，预览与审阅页因此打开正确的文件。
+  - Turn 数据只给出改动记录、不给交付文件，`present` 卡片仍由宿主条目渲染。
+  - `showCodeDiff` 恒为真，与不受开发者工具开关影响的横幅一致。
+  - 标题换成本插件的「工作区外」文案，其余文案沿用宿主词条。
+  - 找不到条目、成员形状不符或组件抛错时，`OutsideChangesBoundary` 退回以整轮合计显示的横幅。
+    错误不会传到 slot，否则 DSH 会停用整个条目。
+  - DSH 重启后不再提供旧轮次的改动摘要，这份列表随之消失，与宿主卡片相同。
+  - DSH 升级后需复查：条目的 `component`、`inject`、`locale` 与 `module` 字段，`inject()` 的成员名，
+    `deliverables` Turn 数据的 `changes.seq`，`changes.diff` 地址中的 `index` 参数，
+    词条键 `changes.title` 与 `changes.singleTitle`，以及行按钮的首个 `span` 是路径。
 - **原语、主题与词条**：`apply` 先把宿主模块表里的 `@deepseek-ai/dsh-client-ui-primitives`
   （`try/catch` 可选读取）交给 `provideAtelierPrimitives`（涵盖 `Button`、`Input`、
   `SegmentedControl`、`Checkbox`、`StateDot`、`Tooltip`、搜索图标与代码高亮）。

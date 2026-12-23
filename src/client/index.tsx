@@ -53,6 +53,8 @@ import type { SessionListSnapshot } from './shortcuts.js'
 import { createTurnChangesDefinition, turnChangedFiles, turnChanges } from './turn.js'
 import type { TrackedTurn } from './turn.js'
 import { GitBranchIcon, TurnTailChanges } from './TurnTail.jsx'
+import { nativeChangesEntry, TURN_TAIL_SLOT } from './outside.js'
+import { OutsideChangesBoundary, OutsideChangesCard } from './OutsideChanges.jsx'
 import { scriptRuns } from './script-runs.js'
 import {
   createWorkbenchPreference,
@@ -156,6 +158,8 @@ interface SlotRegistryFace {
   inject(name: string, register: () => () => void): () => void
   /** Contribute one component to a declared slot. */
   register(options: SlotRegistration, component: SlotComponent<never>): () => void
+  /** Read the live registrations a slot renders. */
+  entriesOfSlot?(name: string): readonly unknown[]
 }
 
 /** The registration options of the slots this entry contributes to. */
@@ -763,11 +767,20 @@ export function apply(ctx: Context): void {
     locale: NS,
   }, VcsTabTitle)), 'dsh-repo-atelier: sidebar tab title')
 
-  ctx.effect(() => slots.inject('conversation.chat.turnTail', () => {
+  // DSH's own dictionaries are bound by namespace name, outside this plugin's typed namespaces.
+  const nativeTranslators = new Map<string, Translate>()
+  const bindNative = (namespace: string): Translate => {
+    const bound = nativeTranslators.get(namespace) ?? (ctx.locale.bind as (name: string) => Translate)(namespace)
+    nativeTranslators.set(namespace, bound)
+    return bound
+  }
+
+  ctx.effect(() => slots.inject(TURN_TAIL_SLOT, () => {
     /**
      * Banner for a Turn that changed files, reading that Turn's recorded
      * repository head and line-diff totals. Clicking it opens the VCS page in
-     * the right Sidebar.
+     * the right Sidebar. Changes outside the workspace continue in DSH's own
+     * card inside the same frame.
      */
     function ActiveTurnTailEntry(props: TurnTailEntryProps) {
       const locale = useActiveLocale()
@@ -786,22 +799,31 @@ export function apply(ctx: Context): void {
         turnSummaries.observe(props.sessionId, turnNumber, seq)
         return unsubscribe
       }, [props.sessionId, turnNumber, seq])
+      const entry = {
+        turn: props.turn,
+        summary,
+        locale,
+        t: props.t,
+        onOpen: () => {
+          // A transcript can be retained in a different pane. Do not send its
+          // navigation to the session that happens to be on screen.
+          if (ctx.sidebarRight.mounted.getSnapshot() !== props.sessionId) return
+          const graphs = summary?.graphs
+          ctx.sidebarRight.openTab(TAB_KIND, graphs === undefined ? undefined : {
+            params: { scopeId: props.sessionId, graphs },
+          })
+        },
+      }
+      const outside = summary?.outside
+      const nativeCard = outside === undefined || seq === null ? null : nativeChangesEntry(slots)
+      if (outside === undefined || seq === null || nativeCard === null) return <TurnTailChanges {...entry} />
       return (
-        <TurnTailChanges
-          turn={props.turn}
-          summary={summary}
-          locale={locale}
-          t={props.t}
-          onOpen={() => {
-            // A transcript can be retained in a different pane. Do not send its
-            // navigation to the session that happens to be on screen.
-            if (ctx.sidebarRight.mounted.getSnapshot() !== props.sessionId) return
-            const graphs = summary?.graphs
-            ctx.sidebarRight.openTab(TAB_KIND, graphs === undefined ? undefined : {
-              params: { scopeId: props.sessionId, graphs },
-            })
-          }}
-        />
+        <OutsideChangesBoundary fallback={<TurnTailChanges {...entry} />}>
+          <TurnTailChanges {...entry} outsideList={(
+            <OutsideChangesCard entry={nativeCard} outside={outside} seq={seq} slotProps={props} t={props.t}
+              nativeT={bindNative(nativeCard.locale)} />
+          )} />
+        </OutsideChangesBoundary>
       )
     }
 
@@ -811,7 +833,7 @@ export function apply(ctx: Context): void {
       return <ActiveTurnTailEntry {...props} />
     }
     return slots.register({
-      name: 'conversation.chat.turnTail',
+      name: TURN_TAIL_SLOT,
       id: TURN_TAIL_ID,
       order: TURN_TAIL_ORDER,
       locale: NS,

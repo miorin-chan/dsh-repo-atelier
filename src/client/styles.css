@@ -7,10 +7,11 @@
 /* DSH's changed-files card and this entry replace the same surface, but the
    card shares its turn-tail registration with the `present` delivery cards and
    the recorder's summary must keep at least one file. Hide only the card, by
-   its shipped marker, and leave the recorder and delivery cards untouched.
+   its shipped marker, and leave the recorder and delivery cards untouched; the
+   copy this entry renders for changes outside the workspace stays visible.
    Exit condition: remove this rule once DSH offers a supported hide or compact
    mode for that card; if the marker changes, the card simply returns. */
-[data-turn-tail] [data-changed-files] {
+[data-turn-tail] [data-changed-files]:not(.vcs-turn-outside [data-changed-files]) {
   display: none !important;
 }
 
@@ -24,6 +25,60 @@
 .vcs-turn-coverage {
   padding: 3px 14px 0;
   color: var(--dsw-alias-label-secondary);
+}
+
+/* One frame around the banner and DSH's changed-files card. It takes the card's
+   border, radius and fill, and both halves give up their own. */
+.vcs-turn-frame {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg, 16px);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+/* DSH's card draws nothing until its summary arrives, or once the Host forgot it. */
+.vcs-turn-frame:not(:has(.vcs-turn-banner, [data-changed-files])),
+.vcs-turn-outside:empty {
+  display: none;
+}
+
+.vcs-turn-frame .vcs-turn-banner {
+  border: 0;
+  border-radius: 0;
+}
+
+.vcs-turn-frame .vcs-turn-banner:focus-visible {
+  outline-offset: calc(-1 * var(--dsw-focus-ring-width, 2px));
+}
+
+.vcs-turn-frame .vcs-turn-coverage {
+  padding: 0 14px 8px;
+  background: var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1));
+}
+
+.vcs-turn-frame > * + .vcs-turn-outside {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.vcs-turn-outside [data-changed-files] {
+  margin-top: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+/* Paths outside the workspace are absolute, and their end tells the rows apart:
+   a long one loses its start. The marks keep its punctuation left to right. */
+.vcs-turn-outside li button > span:first-child {
+  direction: rtl;
+  text-align: left;
+}
+
+.vcs-turn-outside li button > span:first-child::before,
+.vcs-turn-outside li button > span:first-child::after {
+  content: '\200E';
 }
 
 .vcs-turn-banner {
