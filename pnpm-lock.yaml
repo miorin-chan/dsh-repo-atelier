@@ -51,8 +51,8 @@ importers:
         specifier: 0.2.2
         version: 0.2.2(83b62120676a76c6d80e200df034127c)
       '@miorin/repo-atelier':
-        specifier: 0.1.3
-        version: 0.1.3(react@19.3.1)
+        specifier: link:../../packages/repo-atelier
+        version: link:../../packages/repo-atelier
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
@@ -850,15 +850,6 @@ packages:
     engines: {node: '>=22.18.0'}
     peerDependencies:
       react: '>=19 <20'
-
-  '@miorin/repo-atelier@0.1.3':
-    resolution: {integrity: sha512-nt7TG6KAQ7h2cDZUC5KVh5NUqVIdUb86jPSSAOoPHoC/USWiMfuCshOj8LULHTJPgu5FLrE2bDKwdLclrepL3w==}
-    engines: {node: ^22.18.0 || >=24.11.0}
-    peerDependencies:
-      react: ^18.3.0 || ^19.0.0
-    peerDependenciesMeta:
-      react:
-        optional: true
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -1844,10 +1835,6 @@ snapshots:
       - '@deepseek-ai/dsh-util-time'
       - '@deepseek-ai/dsh-working-directory'
       - '@deepseek-ai/dsh-workspace'
-
-  '@miorin/repo-atelier@0.1.3(react@19.3.1)':
-    optionalDependencies:
-      react: 19.3.1
 
   '@standard-schema/spec@1.1.0': {}
 

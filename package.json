@@ -103,7 +103,7 @@
     "@deepseek-ai/dsh-subprocess": "0.3.0-rc.4",
     "@miorin/dsh-plugin-knobs-ui": "0.1.3",
     "@miorin/dsh-session-list": "0.2.2",
-    "@miorin/repo-atelier": "0.1.3",
+    "@miorin/repo-atelier": "link:../../packages/repo-atelier",
     "@types/node": "^22.20.5",
     "@types/react": "19.3.3",
     "esbuild": "0.28.2",
