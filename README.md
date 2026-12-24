@@ -97,7 +97,9 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   in place with sticky headers, unified or split view, and line wrapping (on by default).
   Gap rows between hunks reveal unchanged lines 20 at a time or all at once, and each node keeps what you expanded.
   **Whole file**, or the button on a file's header, reads files in full with changes marked in place.
-  The display preferences (whole file, split view, line wrap, keep cursor in view,
+  In unified view, a line with only a few words changed is drawn once, with the old text struck through beside the new;
+  larger rewrites stay on two lines, and you can choose always one line or always two.
+  The display preferences (whole file, split view, line wrap, rewritten lines, keep cursor in view,
   merged staging) live in one **Display** menu at every width; only collapse/expand all stays in the Step header.
 - **Files at a version.** **Changed | All files** above the tree adds every unchanged path of the selected commit,
   stash, or working tree to the same tree, dimmed and loaded one folder at a time;
