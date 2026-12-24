@@ -749,8 +749,13 @@ test('workspace scope ids resolve through workspaceRegistry, omit sessionId on c
     git(wsRoot, ['commit', '-qm', 'ws initial'])
 
     const workspaces = new Map([
-      ['ws-1', { id: 'ws-1', path: wsRoot, title: 'Workspace One' }],
-      ['ws-empty', { id: 'ws-empty', path: '', title: 'Empty Path' }],
+      ['ws-1', { id: 'ws-1', defaultEnvironmentId: 'env-1', title: 'Workspace One' }],
+      ['ws-empty', { id: 'ws-empty', defaultEnvironmentId: 'env-empty', title: 'Empty Path' }],
+      ['ws-orphan', { id: 'ws-orphan', defaultEnvironmentId: 'env-missing', title: 'Missing Environment' }],
+    ])
+    const environments = new Map([
+      ['env-1', wsRoot],
+      ['env-empty', ''],
     ])
     const writePolicies = []
     const baseFs = createFakeFs()
@@ -767,7 +772,17 @@ test('workspace scope ids resolve through workspaceRegistry, omit sessionId on c
     const hostWithRegistry = createHost({
       fs: trackingFs,
       get(name) {
-        if (name === 'workspaceRegistry') return { get: id => workspaces.get(id) }
+        if (name === 'workspaceRegistry') {
+          return {
+            get: id => workspaces.get(id),
+            environments: {
+              mainDirectory(envId) {
+                if (!environments.has(envId)) throw new Error(`unknown environment: ${envId}`)
+                return environments.get(envId)
+              },
+            },
+          }
+        }
         if (name === 'workspaceChanges') return { summary: () => { turnSummaryCalled = true; return null } }
         return undefined
       },
@@ -784,8 +799,8 @@ test('workspace scope ids resolve through workspaceRegistry, omit sessionId on c
     const sessionListed = await call(wsHandlers.repositories, route('/api/vcs.repositories', { scopeId: 's-main' }))
     assert.equal(sessionListed.status, 200)
 
-    // Rejected workspace scopes: missing id, malformed empty prefix, empty path, and missing service.
-    for (const badScope of [workspaceScopeId('missing'), 'ws:', workspaceScopeId('ws-empty')]) {
+    // Rejected workspace scopes: missing id, malformed empty prefix, empty path, missing environment, and missing service.
+    for (const badScope of [workspaceScopeId('missing'), 'ws:', workspaceScopeId('ws-empty'), workspaceScopeId('ws-orphan')]) {
       const denied = await call(wsHandlers.repositories, route('/api/vcs.repositories', { scopeId: badScope }))
       assert.equal(denied.status, 409, `expected 409 for ${badScope}`)
     }

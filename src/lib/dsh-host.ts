@@ -59,7 +59,10 @@ interface ObservedEvent {
 /** Optional Host services inspected on the installed DSH runtime. */
 interface OptionalHostServices {
   workingDirectory?: { get(session: Session): string }
-  workspaceRegistry?: { get(id: string): { readonly path?: unknown } | undefined }
+  workspaceRegistry?: {
+    get(id: string): { readonly defaultEnvironmentId?: unknown } | undefined
+    readonly environments?: { mainDirectory(id: string): unknown }
+  }
 }
 
 /** Read the optional Workspace registry service, when mounted in this profile. */
@@ -144,7 +147,16 @@ export function createDshHost(ctx: Context): AtelierHost {
           if (registry === undefined || typeof registry.get !== 'function') return undefined
           const workspace = registry.get(workspaceId)
           if (workspace === undefined) return undefined
-          const path: unknown = workspace?.path
+          const envId = workspace.defaultEnvironmentId
+          if (typeof envId !== 'string' || envId === '' || typeof registry.environments?.mainDirectory !== 'function') {
+            return undefined
+          }
+          let path: unknown
+          try {
+            path = registry.environments.mainDirectory(envId)
+          } catch {
+            return undefined
+          }
           return { cwd: typeof path === 'string' && path !== '' ? path : undefined }
         }
         const session = ctx.sessions.get(id as SessionId)
