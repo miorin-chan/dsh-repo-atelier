@@ -100,7 +100,7 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   In unified view, a line with only a few words changed is drawn once, with the old text struck through beside the new;
   larger rewrites stay on two lines, and you can choose always one line or always two.
   The display preferences (whole file, split view, line wrap, rewritten lines, keep cursor in view,
-  merged staging) live in one **Display** menu at every width; only collapse/expand all stays in the Step header.
+  merged staging) live in one **Rendering** menu at every width; only collapse/expand all stays in the Step header.
 - **Files at a version.** **Changed | All files** above the tree adds every unchanged path of the selected commit,
   stash, or working tree to the same tree, dimmed and loaded one folder at a time;
   changed, deleted, and staged rows stay where they are.
@@ -133,7 +133,7 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   a mixed hunk checkbox stages its remaining changes.
   Staging is available when only the repository's default Git worktree is selected.
   It updates the index and preserves working file contents.
-  Use **Merge staged and unstaged changes** in the **Display** menu to switch between the default merged view (one row
+  Use **Merge staged and unstaged changes** in the **Rendering** menu to switch between the default merged view (one row
   per file) and separate Staged/Unstaged groups, where each file and folder in the merged view shows a checkbox:
   empty for unstaged, a check for staged, and a dash for partially staged.
   In the merged view, clicking a dash stages the remaining changes,
@@ -253,7 +253,7 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
 | `1`–`7`, `n`, `Esc` | While tiled, step to the next pointer of a state (`Shift` steps back), continue with `n`; `Esc` clears the step, then returns to the timeline |
 
 Scrolling with the wheel or trackpad moves the cursor only when it would leave the view;
-turn off **Keep cursor in view** in the **Display** menu to leave it where it is.
+turn off **Keep cursor in view** in the **Rendering** menu to leave it where it is.
 Clicking header buttons or switching back to the window keeps keyboard focus ready on the active timeline
 or diff stop without interrupting active inputs or dialogs.
 
