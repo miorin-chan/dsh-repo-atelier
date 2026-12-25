@@ -22,4 +22,7 @@ Thumbs.db
 tmp/
 scratch/
 *.local.*
-!/AGENTS.local.md
+
+# Uncommitted local instruction overrides
+/AGENTS.local.md
+/CLAUDE.local.md
