@@ -57,8 +57,8 @@ importers:
         specifier: 0.2.2
         version: 0.2.2(f11acc1c749e2f99ef5891f0302cf939)
       '@miorin/repo-atelier':
-        specifier: 0.1.4
-        version: 0.1.4(react@19.3.1)
+        specifier: 0.1.5
+        version: 0.1.5(react@19.3.1)
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
@@ -952,8 +952,8 @@ packages:
     peerDependencies:
       react: '>=19 <20'
 
-  '@miorin/repo-atelier@0.1.4':
-    resolution: {integrity: sha512-LYdOqrLkgrZh/hFh0A8PhNLW4J8yn1VRv9X6PR9KoYkAoGkP/syVWM+PLZy7VtfJqA+Y0cZuxav8L9LWUtUlUA==}
+  '@miorin/repo-atelier@0.1.5':
+    resolution: {integrity: sha512-dbyWS1IgZ8b22Qnzv7U2qxdiaBnsN+TI59DDM1n3ZPwW7ia3o2B/HXnToLGpTFWNDcT0QNTmWTQyygojJsChxg==}
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       react: ^18.3.0 || ^19.0.0
@@ -2185,7 +2185,7 @@ snapshots:
       - '@deepseek-ai/dsh-working-directory'
       - '@deepseek-ai/dsh-workspace'
 
-  '@miorin/repo-atelier@0.1.4(react@19.3.1)':
+  '@miorin/repo-atelier@0.1.5(react@19.3.1)':
     dependencies:
       '@miorin/workspace-repositories': 0.1.1(react@19.3.1)
     optionalDependencies:
