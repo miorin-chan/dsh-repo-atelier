@@ -4,23 +4,15 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import { DICTIONARIES } from '@miorin/repo-atelier/react'
+import { assertEightLocaleParity } from '@miorin/dsh-plugin-test-kit'
 import { ENTRY_DICTIONARIES } from '../lib/client/entry-locales.js'
 
 const LOCALES = ['zh', 'en', 'ja', 'es', 'fr', 'de', 'ru', 'pt']
 
-/** The `{name}` placeholders one text declares, sorted. */
-function placeholders(text) {
-  return [...text.matchAll(/\{(\w+)\}/gu)].map(match => match[1]).sort()
-}
-
 test('entry copy covers every locale with the same keys and placeholders, apart from the panel dictionaries', () => {
-  const keys = Object.keys(ENTRY_DICTIONARIES.en).sort()
+  assertEightLocaleParity(ENTRY_DICTIONARIES)
   for (const locale of LOCALES) {
-    const entry = ENTRY_DICTIONARIES[locale]
-    assert.deepEqual(Object.keys(entry).sort(), keys, `${locale} keys`)
-    for (const key of keys) {
-      assert.notEqual(entry[key].trim(), '', `${locale} ${key}`)
-      assert.deepEqual(placeholders(entry[key]), placeholders(ENTRY_DICTIONARIES.en[key]), `${locale} ${key}`)
+    for (const key of Object.keys(ENTRY_DICTIONARIES[locale])) {
       assert.equal(Object.hasOwn(DICTIONARIES[locale], key), false, `${locale} ${key} is also panel copy`)
     }
   }

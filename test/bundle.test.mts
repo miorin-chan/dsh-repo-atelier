@@ -1,17 +1,29 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import {
+  createMemoryStorage,
+  createTestContext,
+  DSH_LOCALES,
+  installDomEnvironment,
+  loadClientBundle,
+} from '@miorin/dsh-plugin-test-kit'
 
-/** Load the generated bundle with a stub module loader and React. */
-function loadBundle({ onEffect, reactOverrides, primitives } = {}) {
-  let registered
-  new Function('window', readFileSync(new URL('../client.js', import.meta.url), 'utf8'))({
-    __ModuleLoader__: {
-      load(value) { registered = value },
-    },
-  })
+const BUNDLE_URL = new URL('../client.js', import.meta.url)
+const BUNDLE_ID = '@miorin/dsh-repo-atelier'
+const requireFromTest = createRequire(import.meta.url)
+const React = requireFromTest('react')
+
+/** Load the generated bundle with real React and default or overridden primitives. */
+function loadRealBundle(options = {}) {
+  return loadClientBundle(BUNDLE_URL, { expectedId: BUNDLE_ID, ...options })
+}
+
+/** Load the generated bundle with stateless VDOM stand-ins for pure element inspection. */
+function loadBundle({ onEffect, reactOverrides, primitives, modules } = {}) {
   const react = {
-    Component: class {},
+    Component: class { constructor(props) { this.props = props } },
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
     cloneElement: (element, extraProps, ...children) => ({
       ...element,
@@ -32,7 +44,6 @@ function loadBundle({ onEffect, reactOverrides, primitives } = {}) {
     useRef: value => ({ current: value }),
     useState: initial => [typeof initial === 'function' ? initial() : initial, () => undefined],
     useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
-    Component: class { constructor(props) { this.props = props } },
     ...reactOverrides,
   }
   const jsxRuntime = {
@@ -40,13 +51,70 @@ function loadBundle({ onEffect, reactOverrides, primitives } = {}) {
     jsx: (type, props) => ({ type, props: props ?? {}, children: [] }),
     jsxs: (type, props) => ({ type, props: props ?? {}, children: [] }),
   }
-  const plugin = registered.factory(name => {
-    if (name === 'react') return react
-    if (name === 'react/jsx-runtime') return jsxRuntime
-    if (name === '@deepseek-ai/dsh-client-ui-primitives' && primitives !== undefined) return primitives
-    throw new Error(`unexpected require(${name})`)
+  const resolvedModules = primitives === undefined && modules === undefined
+    ? Object.defineProperty({}, '@deepseek-ai/dsh-client-ui-primitives', {
+      enumerable: true,
+      get() { throw new Error('unexpected require(@deepseek-ai/dsh-client-ui-primitives)') },
+    })
+    : modules
+  const loaded = loadClientBundle(BUNDLE_URL, {
+    expectedId: BUNDLE_ID,
+    react,
+    jsxRuntime,
+    primitives,
+    modules: resolvedModules,
   })
-  return { plugin, registered }
+  return { plugin: loaded.plugin, registered: { id: loaded.id }, loaded }
+}
+
+/** Create a fake JSON HTTP response for mocked `/api/vcs.*` routes. */
+function jsonResponse(payload) {
+  return {
+    ok: true,
+    status: 200,
+    async json() { return payload },
+    async text() { return JSON.stringify(payload) },
+  }
+}
+
+const TEST_GIT_CAPABILITIES = {
+  staging: true,
+  workingCopy: 'index',
+  branches: true,
+  remotes: true,
+  tags: true,
+  stashes: true,
+  sync: true,
+  edit: true,
+}
+
+function makeTestReposAnswer(names) {
+  return {
+    repositories: names.map((name, index) => ({
+      path: `/ws/${name}`,
+      name,
+      vcs: 'git',
+      enclosing: index === 0,
+      capabilities: TEST_GIT_CAPABILITIES,
+    })),
+    cwd: '/ws',
+    truncation: null,
+    worktreesTruncated: false,
+  }
+}
+
+function makeTestStatusAnswer(name, branchName = 'main') {
+  return {
+    branch: { name: branchName, detached: false, unborn: false, ahead: 0, behind: 0 },
+    groups: {},
+    total: 0,
+    truncated: false,
+    defaultNode: 'worktree',
+    stageHistory: { undo: null, redo: null },
+    repo: { path: `/ws/${name}`, name },
+    vcs: 'git',
+    capabilities: TEST_GIT_CAPABILITIES,
+  }
 }
 
 /** Unwrap a single outer `Tooltip` wrapper in shallow element tests. */
@@ -68,24 +136,11 @@ function renderWorkbench(tree) {
   return { page, tabs, strip, add: addTooltip.props.children, rows, body, panel: body.props.children.props?.children }
 }
 
-/** A locale service stub that reports one active language. */
-function localeStub(active = 'zh', calls = []) {
-  return {
-    register(ns, dicts) {
-      calls.push({ ns, dicts })
-      return () => undefined
-    },
-    bind(ns) { return key => `${ns}:${key}` },
-    getLocale() { return { active, locales: [], revision: 0 } },
-    subscribe() { return () => undefined },
-  }
-}
-
 test('client.js registers the expected module id and exports apply/inject', () => {
-  const { plugin, registered } = loadBundle()
-  assert.equal(registered.id, '@miorin/dsh-repo-atelier')
-  assert.deepEqual(plugin.inject, ['slots', 'locale', 'uiConversation', 'sidebarRight', 'sidebarRightTabs'])
-  assert.equal(typeof plugin.apply, 'function')
+  const loaded = loadRealBundle()
+  assert.equal(loaded.id, '@miorin/dsh-repo-atelier')
+  assert.deepEqual(loaded.plugin.inject, ['slots', 'locale', 'uiConversation', 'sidebarRight', 'sidebarRightTabs'])
+  assert.equal(typeof loaded.plugin.apply, 'function')
 })
 
 test('the packaged workbench module loads without local dependencies', async () => {
@@ -104,7 +159,6 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     },
   })
   const effects = []
-  const localeCalls = []
   const optionalInjections = []
   const commands = []
   const registrations = []
@@ -147,29 +201,11 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
       6: { turn: 6, head: { kind: 'branch', name: 'main' }, changed: 1, added: 8, deleted: 0,
         outside: { files: [0], added: 8, deleted: 0 } },
     }
-    return {
-      ok: true,
-      status: 200,
-      async json() { return payloads[turnNumber] },
-    }
+    return jsonResponse(payloads[turnNumber])
   }
-  try {
-    const ctx = {
-      inject(deps, callback) {
-        optionalInjections.push(deps)
-        callback({
-          effect: fn => fn(),
-          shortcuts: { register(command) { commands.push(command); return () => undefined } },
-          sessions: { list: { getSnapshot: () => sessionSnapshot } },
-        })
-        return () => undefined
-      },
-      effect(fn, label) {
-        const disposer = fn()
-        effects.push({ label, disposer })
-        return disposer
-      },
-      locale: localeStub('zh', localeCalls),
+  const ctx = createTestContext({
+    activeLocale: 'zh',
+    services: {
       uiConversation: {
         events: {
           register(definition) {
@@ -190,22 +226,35 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
           return () => undefined
         },
       },
-      slots: {
-        inject(key, callback) {
-          return callback()
-        },
-        register(options, component) {
-          registrations.push({ options, component })
-          return () => undefined
-        },
-        entriesOfSlot(name) { return name === 'conversation.chat.turnTail' ? turnTailEntries : [] },
-      },
-    }
+      shortcuts: { register(command) { commands.push(command); return () => undefined } },
+      sessions: { list: { getSnapshot: () => sessionSnapshot } },
+    },
+  })
+  const origInject = ctx.inject
+  ctx.inject = (deps, callback) => {
+    optionalInjections.push(deps)
+    return origInject(deps, callback)
+  }
+  const origEffect = ctx.effect
+  ctx.effect = (fn, label) => {
+    const disposer = origEffect(fn, label)
+    effects.push({ label, disposer })
+    return disposer
+  }
+  const origRegister = ctx.slots.register
+  ctx.slots.register = (options, component) => {
+    registrations.push({ options, component })
+    return origRegister(options, component)
+  }
+  const origEntriesOfSlot = ctx.slots.entriesOfSlot
+  ctx.slots.entriesOfSlot = name => (name === 'conversation.chat.turnTail' ? turnTailEntries : origEntriesOfSlot(name))
+  try {
     plugin.apply(ctx)
 
-    assert.deepEqual(localeCalls.map(call => call.ns), ['vcs'])
-    const dictionary = localeCalls[0].dicts
-    assert.deepEqual(Object.keys(dictionary).sort(), ['de', 'en', 'es', 'fr', 'ja', 'pt', 'ru', 'zh'])
+    assert.equal(ctx.locale.hasNamespace('vcs'), true)
+    assert.equal(ctx.locale.namespaceCount, 1)
+    const dictionary = ctx.locale.getNamespace('vcs')
+    assert.deepEqual(Object.keys(dictionary).sort(), [...DSH_LOCALES].sort())
     for (const entries of Object.values(dictionary)) {
       assert.equal(typeof entries['view.label'], 'string')
       assert.equal(typeof entries['diff.loading'], 'string')
@@ -223,7 +272,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     // The overview and tiled-layout commands start unbound; layout was absent on the stub scope.
     assert.deepEqual(commands.map(command => command.id), ['vcs.view.toggle', 'vcs.view.overview', 'vcs.view.tile'])
     assert.deepEqual(commands.slice(1).map(command => command.defaults), [{}, {}])
-    assert.deepEqual(commands.slice(1).map(command => command.label()), ['vcs:shortcut.overview', 'vcs:shortcut.tile'])
+    assert.deepEqual(commands.slice(1).map(command => command.label()), ['切换版本工作台仓库栏', '切换版本工作台平铺'])
 
     assert.equal(styles.length, 1)
     assert.match(styles[0].textContent, /\.vcs-root/)
@@ -249,14 +298,14 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     const definition = tabDefinitions[0]
     assert.equal(definition.id, 'dsh-vcs-panel')
     assert.equal(definition.kind, 'vcs')
-    assert.equal(definition.title(), 'vcs:view.label')
+    assert.equal(definition.title(), '版本工作台')
     assert.equal(definition.guide.length, 1)
     const guide = definition.guide[0]
     assert.equal(guide.id, 'vcs')
     assert.equal(guide.order, 15, 'the card sits right after Files (10) and before Terminal (20)')
     assert.equal(guide.commandId, 'vcs.view.toggle')
-    assert.equal(guide.title(), 'vcs:view.label')
-    assert.equal(guide.description(), 'vcs:sidebar.guide')
+    assert.equal(guide.title(), '版本工作台')
+    assert.equal(guide.description(), '工作改动、diff 与提交历史。')
     assert.equal(typeof guide.icon, 'function')
     const drawnGuideIcon = guide.icon({ size: 22 })
     assert.equal(drawnGuideIcon.props.width, 22)
@@ -285,13 +334,13 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     const fallbackTitle = renderTooltip(title.component())
     assert.equal(fallbackTitle.type, 'span')
     assert.equal(fallbackTitle.props.className, 'vcs-tab-title')
-    assert.equal(fallbackTitle.props.title, 'vcs:view.label')
+    assert.equal(fallbackTitle.props.title, '版本工作台')
     const [fallbackIcon, fallbackLabel] = fallbackTitle.props.children
     assert.equal(fallbackIcon.type, guide.icon)
     assert.equal(fallbackIcon.props.size, 16)
     assert.equal(fallbackIcon.props.className, 'vcs-tab-icon')
     assert.equal(fallbackLabel.props.className, 'vcs-tab-label')
-    assert.equal(fallbackLabel.props.children, 'vcs:view.label')
+    assert.equal(fallbackLabel.props.children, '版本工作台')
     // The body follows the active language and passes the one-shot focus
     // request through to the panel.
     const bodyTree = body.component({
@@ -316,7 +365,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
       behind: 0,
     })
     const liveTitle = renderTooltip(title.component({ sessionId: 'session-1' }))
-    assert.equal(liveTitle.props.title, 'dsh-vcs-panel · main · vcs:timeline.changes.other · ↑1')
+    assert.equal(liveTitle.props.title, 'dsh-vcs-panel · main · 2 个改动 · ↑1')
     const [, liveLabel] = liveTitle.props.children
     assert.equal(liveLabel.props.children.length, 1)
     assert.equal(liveLabel.props.children[0].props['data-script'], 'alphabetic')
@@ -328,9 +377,9 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.equal(slotTranslatedTitle.props.title, 'dsh-vcs-panel · main · vcs:timeline.changes.other:2 · ↑1')
 
     const previousStorage = globalThis.sessionStorage
-    globalThis.sessionStorage = {
-      getItem: key => (key === 'vcs:session-saved' ? JSON.stringify({ repo: '/ws/saved-repo' }) : null),
-    }
+    globalThis.sessionStorage = createMemoryStorage({
+      'vcs:session-saved': JSON.stringify({ repo: '/ws/saved-repo' }),
+    })
     try {
       const recoveredTitle = renderTooltip(title.component({ sessionId: 'session-saved' }))
       assert.equal(recoveredTitle.props.title, 'saved-repo')
@@ -464,6 +513,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.match(renderTooltip(wholeTurn.props.children.props.children[0]).props['aria-label'], /filesChanged\.other:5 .*\(\+30 −9\)/u)
 
     // With it, the banner counts the workspace and the card lists the rest in the same frame.
+    ctx.effect(() => ctx.locale.register('deliverables', { zh: { 'changes.all': 'deliverables:changes.all' } }), 'test: deliverables locale')
     const source = value => ({ getSnapshot: () => value, subscribe: () => () => undefined })
     const files = ['a', '/out/b', 'c', 'd', '/out/e'].map(path => ({ path, display: path, added: 1, deleted: 0 }))
     const reviews = []
@@ -548,8 +598,11 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     summariesDisposer()
     tabTitlesDisposer()
     assert.equal(style.removed, true)
-    assert.equal(renderTooltip(title.component({ sessionId: 'session-1' })).props.children[1].props.children, 'vcs:view.label')
+    assert.equal(renderTooltip(title.component({ sessionId: 'session-1' })).props.children[1].props.children, '版本工作台')
+    ctx.disposeSync()
+    ctx.assertClean()
   } finally {
+    ctx.disposeSync()
     globalThis.document = previousDocument
     globalThis.fetch = previousFetch
   }
@@ -583,37 +636,28 @@ test('the panel shortcut opens the page, collapses the Sidebar, and reveals it a
   }
   const previousDocument = globalThis.document
   globalThis.document = document
-  try {
-    plugin.apply({
-      inject(deps, callback) {
-        if (deps[1] === 'layout') return () => undefined
-        assert.deepEqual(deps, ['shortcuts', 'sessions'])
-        callback({
-          effect(fn) {
-            const disposer = fn()
-            assert.equal(typeof disposer, 'function')
-            return disposer
-          },
-          shortcuts: { register(command) { commands.push(command); return () => undefined } },
-          sessions: { list: { getSnapshot: () => snapshot } },
-        })
-        return () => undefined
-      },
-      effect(fn) { return fn() },
-      locale: localeStub('en'),
+  const ctx = createTestContext({
+    activeLocale: 'en',
+    services: {
       uiConversation: { events: { register() { return () => undefined } } },
       sidebarRight: sidebar,
       sidebarRightTabs: { register() { return () => undefined } },
-      slots: {
-        inject(key, callback) { return callback() },
-        register() { return () => undefined },
-      },
-    })
+      shortcuts: { register(command) { commands.push(command); return () => undefined } },
+      sessions: { list: { getSnapshot: () => snapshot } },
+    },
+  })
+  const origInject = ctx.inject
+  ctx.inject = (deps, callback) => {
+    if (deps[1] !== 'layout') assert.deepEqual(deps, ['shortcuts', 'sessions'])
+    return origInject(deps, callback)
+  }
+  try {
+    plugin.apply(ctx)
 
     assert.equal(commands.length, 3)
     const command = commands[0]
     assert.equal(command.id, 'vcs.view.toggle')
-    assert.equal(command.label(), 'vcs:shortcut.toggle')
+    assert.equal(command.label(), 'Toggle VCS panel')
     assert.deepEqual(command.regions, ['page', 'editable', 'terminal'])
     assert.deepEqual(command.modals, [])
     assert.deepEqual(command.defaults['desktop:macos'], { code: 'KeyG', modifiers: ['primary', 'shift'] })
@@ -658,7 +702,10 @@ test('the panel shortcut opens the page, collapses the Sidebar, and reveals it a
     // A retained background Session is not the controller's target.
     sidebar.mounted = { getSnapshot: () => 's2' }
     assert.equal(command.resolve({ modal: null, region: 'page', target: null }).status, 'pass')
+    ctx.disposeSync()
+    ctx.assertClean()
   } finally {
+    ctx.disposeSync()
     globalThis.document = previousDocument
   }
 })
@@ -711,108 +758,95 @@ test('the changed-files card stays hidden by style, never by unregistering the r
   assert.doesNotMatch(css, /--atelier-/u)
 })
 
-test('SidebarVcsView passes visible and bumps focusRequest on visibility transitions even at revision 0', () => {
-  const createRunner = () => {
-    const hooks = []
-    let hookIndex = 0
-    const pendingEffects = []
-    const sameDeps = (a, b) => a !== undefined && b !== undefined && a.length === b.length
-      && a.every((v, i) => Object.is(v, b[i]))
-    const reactOverrides = {
-      useState(initial) {
-        const idx = hookIndex++
-        if (idx >= hooks.length) hooks.push({ value: typeof initial === 'function' ? initial() : initial })
-        const slot = hooks[idx]
-        return [slot.value, action => {
-          slot.value = typeof action === 'function' ? action(slot.value) : action
-        }]
-      },
-      useRef(initial) {
-        const idx = hookIndex++
-        if (idx >= hooks.length) hooks.push({ current: initial })
-        return hooks[idx]
-      },
-      useEffect(create, deps) {
-        const idx = hookIndex++
-        const prev = hooks[idx]
-        if (prev === undefined || !sameDeps(prev.deps, deps)) {
-          const entry = { create, deps, dispose: prev?.dispose }
-          hooks[idx] = entry
-          pendingEffects.push(entry)
-        }
-      },
+test('SidebarVcsView passes visible and bumps focusRequest on visibility transitions even at revision 0', async () => {
+  const dom = installDomEnvironment({ fromUrl: import.meta.url })
+  const sessionStorage = createMemoryStorage({
+    'vcs:s1': JSON.stringify({ reposFolded: false }),
+  })
+  const previousSessionStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  const previousFetch = globalThis.fetch
+  Object.defineProperty(globalThis, 'sessionStorage', { value: sessionStorage, configurable: true, writable: true })
+
+  let repoFetches = 0
+  let rafCalls = 0
+  const origWindowRaf = dom.window.requestAnimationFrame
+  const trackedRaf = () => {
+    rafCalls += 1
+    return rafCalls
+  }
+  dom.window.requestAnimationFrame = trackedRaf
+  globalThis.requestAnimationFrame = trackedRaf
+  dom.window.cancelAnimationFrame = () => {}
+  globalThis.cancelAnimationFrame = () => {}
+
+  globalThis.fetch = async url => {
+    const pathname = new URL(url, 'http://127.0.0.1').pathname
+    if (pathname === '/api/vcs.repositories') {
+      repoFetches += 1
+      return jsonResponse(makeTestReposAnswer([]))
     }
-    const { plugin } = loadBundle({ reactOverrides })
-    const registrations = []
-    const previousDocument = globalThis.document
-    globalThis.document = {
-      head: { appendChild() {} },
-      createElement() { return { dataset: {}, textContent: '', remove() {} } },
-    }
-    try {
-      plugin.apply({
-        inject() { return () => undefined },
-        effect(fn) { return fn() },
-        locale: localeStub('en'),
-        uiConversation: { events: { register() { return () => undefined } } },
-        sidebarRight: { mounted: { getSnapshot: () => 's1' }, isExpanded: () => false, active: () => undefined, openTab() {} },
-        sidebarRightTabs: { register() { return () => undefined } },
-        slots: {
-          inject(_key, callback) { return callback() },
-          register(options, component) { registrations.push({ options, component }); return () => undefined },
-        },
-      })
-    } finally {
-      globalThis.document = previousDocument
-    }
-    const SidebarVcsView = registrations.find(entry => entry.options.name === 'sidebar.right.pane.tab').component
-    return {
-      render(tab) {
-        hookIndex = 0
-        const tree = SidebarVcsView({ sessionId: 's1', useTabInfo: () => ({ tab }) })
-        while (pendingEffects.length > 0) {
-          const entry = pendingEffects.shift()
-          entry.dispose?.()
-          const cleanup = entry.create()
-          entry.dispose = typeof cleanup === 'function' ? cleanup : undefined
-        }
-        hookIndex = 0
-        return SidebarVcsView({ sessionId: 's1', useTabInfo: () => ({ tab }) }).props.children.props
-      },
-    }
+    return jsonResponse({})
   }
 
-  // Case 1: starts hidden at revision 0, then becomes visible via tab-chip click (revision stays 0).
-  {
-    const runner = createRunner()
-    const hidden = runner.render({ visible: false, navigation: { revision: 0 } })
-    assert.equal(hidden.visible, false)
-    assert.equal(hidden.focusRequest, 0)
+  const loaded = loadRealBundle()
+  const roots = loaded.createRootManager()
+  const ctx = createTestContext({
+    activeLocale: 'en',
+    services: {
+      uiConversation: { events: { register() { return () => undefined } } },
+      sidebarRight: {
+        mounted: { getSnapshot: () => 's1' },
+        isExpanded: () => false,
+        active: () => undefined,
+        openTab() {},
+        commandTarget: () => undefined,
+        toggleFullscreen() {},
+      },
+      sidebarRightTabs: { register() { return () => undefined } },
+    },
+  })
 
-    const revealed = runner.render({ visible: true, navigation: { revision: 0 } })
-    assert.equal(revealed.visible, true)
-    assert.equal(revealed.focusRequest, 1, 'revealing a tab bumps focusRequest even at revision 0')
+  try {
+    loaded.plugin.apply(ctx)
+    const entry = ctx.slots.require('sidebar.right.pane.tab')
+    const renderView = tab => loaded.react.createElement(entry.component, {
+      sessionId: 's1',
+      t: ctx.locale.bind('vcs'),
+      useTabInfo: () => ({ tab }),
+    })
+    const mountTab = tab => roots.mount(renderView(tab))
+    const rerenderTab = (mounted, tab) => mounted.rerender(renderView(tab))
+    const flush = () => roots.act(async () => {
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
 
-    const hiddenAgain = runner.render({ visible: false, navigation: { revision: 0 } })
-    assert.equal(hiddenAgain.visible, false)
-    assert.equal(hiddenAgain.focusRequest, 1)
-  }
+    // Case 1: starts hidden at revision 0, then becomes visible via tab-chip click (revision stays 0).
+    rafCalls = 0
+    const case1 = mountTab({ visible: false, navigation: { revision: 0 } })
+    await flush()
+    assert.equal(rafCalls, 0)
 
-  // Case 2: restored visible at revision 0 keeps focusRequest at 0, then increments on navigation.
-  {
-    const runner = createRunner()
-    const restored = runner.render({ visible: true, navigation: { revision: 0 } })
-    assert.equal(restored.visible, true)
-    assert.equal(restored.focusRequest, 0, 'reload restoration keeps focusRequest at 0')
+    rerenderTab(case1, { visible: true, navigation: { revision: 0 } })
+    await flush()
+    assert.equal(rafCalls, 1, 'revealing a tab bumps focusRequest even at revision 0')
 
-    const navigated = runner.render({ visible: true, navigation: { revision: 1 } })
-    assert.equal(navigated.visible, true)
-    assert.equal(navigated.focusRequest, 1)
-  }
+    rerenderTab(case1, { visible: false, navigation: { revision: 0 } })
+    await flush()
+    assert.equal(rafCalls, 1)
+    await case1.unmountAsync()
 
-  // Case 3: tab.actions.bindCommands wires the host tab refresh command to the panel command bus.
-  {
-    const runner = createRunner()
+    // Case 2: restored visible at revision 0 keeps focusRequest at 0, then increments on navigation.
+    rafCalls = 0
+    const case2 = mountTab({ visible: true, navigation: { revision: 0 } })
+    await flush()
+    assert.equal(rafCalls, 0, 'reload restoration keeps focusRequest at 0')
+
+    rerenderTab(case2, { visible: true, navigation: { revision: 1 } })
+    await flush()
+    assert.equal(rafCalls, 1)
+    await case2.unmountAsync()
+
+    // Case 3: tab.actions.bindCommands wires the host tab refresh command to the panel command bus.
     let bound = null
     let disposed = 0
     const actions = {
@@ -821,131 +855,154 @@ test('SidebarVcsView passes visible and bumps focusRequest on visibility transit
         return () => { disposed += 1 }
       },
     }
-    runner.render({ visible: true, navigation: { revision: 0 }, actions })
+    const case3 = mountTab({ visible: true, navigation: { revision: 0 }, actions })
+    await flush()
     assert.equal(typeof bound?.refresh, 'function', 'SidebarVcsView binds the host tab refresh command')
     assert.equal(disposed, 0)
-    bound.refresh()
-    runner.render({ visible: true, navigation: { revision: 0 }, actions: undefined })
+    const beforeRefresh = repoFetches
+    await roots.act(async () => {
+      bound.refresh()
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+    assert.ok(repoFetches > beforeRefresh, 'bound refresh command triggers a repository reload')
+    rerenderTab(case3, { visible: true, navigation: { revision: 0 }, actions: undefined })
+    await flush()
     assert.equal(disposed, 1, 'changing or clearing tab actions disposes the previous binding')
+    await case3.unmountAsync()
+
+    ctx.disposeSync()
+    ctx.assertClean()
+  } finally {
+    await roots.unmountAllAsync()
+    ctx.disposeSync()
+    dom.window.requestAnimationFrame = origWindowRaf
+    globalThis.fetch = previousFetch
+    if (previousSessionStorage !== undefined) Object.defineProperty(globalThis, 'sessionStorage', previousSessionStorage)
+    else Reflect.deleteProperty(globalThis, 'sessionStorage')
+    dom.restore()
   }
 })
 
-test('VcsTabTitle subscribes to live snapshots and switches between single-repo, multi-repo, all, and tiled views', () => {
-  const titleHooks = []
-  const titleEffects = []
-  const viewHooks = []
-  const pendingEffects = []
-  let activeHooks = viewHooks
-  let activeEffects = pendingEffects
-  let hookIndex = 0
-  const sameDeps = (a, b) => a !== undefined && b !== undefined && a.length === b.length
-    && a.every((v, i) => Object.is(v, b[i]))
-  let renders = 0
-  const reactOverrides = {
-    useState(initial) {
-      const idx = hookIndex++
-      if (idx >= activeHooks.length) activeHooks.push({ value: typeof initial === 'function' ? initial() : initial })
-      const slot = activeHooks[idx]
-      return [slot.value, action => {
-        slot.value = typeof action === 'function' ? action(slot.value) : action
-        if (activeHooks === titleHooks) renders += 1
-      }]
-    },
-    useEffect(create, deps) {
-      const idx = hookIndex++
-      const prev = activeHooks[idx]
-      if (prev === undefined || !sameDeps(prev.deps, deps)) {
-        const entry = { create, deps, dispose: prev?.dispose }
-        activeHooks[idx] = entry
-        activeEffects.push(entry)
-      }
-    },
-  }
-  const { plugin } = loadBundle({ reactOverrides })
-  const registrations = []
-  const previousDocument = globalThis.document
-  globalThis.document = {
-    head: { appendChild() {} },
-    createElement() { return { dataset: {}, textContent: '', remove() {} } },
-  }
-  try {
-    plugin.apply({
-      inject() { return () => undefined },
-      effect(fn) { return fn() },
-      locale: localeStub('zh'),
-      uiConversation: { events: { register() { return () => undefined } } },
-      sidebarRight: { mounted: { getSnapshot: () => 's1' }, isExpanded: () => false, active: () => undefined, openTab() {} },
-      sidebarRightTabs: { register() { return () => undefined } },
-      slots: {
-        inject(_key, callback) { return callback() },
-        register(options, component) { registrations.push({ options, component }); return () => undefined },
-      },
-    })
-  } finally {
-    globalThis.document = previousDocument
-  }
+test('VcsTabTitle subscribes to live snapshots and switches between single-repo, multi-repo, all, and tiled views', async () => {
+  const dom = installDomEnvironment({ fromUrl: import.meta.url })
+  const sessionStorage = createMemoryStorage()
+  const previousSessionStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  const previousFetch = globalThis.fetch
+  Object.defineProperty(globalThis, 'sessionStorage', { value: sessionStorage, configurable: true, writable: true })
 
-  const VcsTabTitle = registrations.find(entry => entry.options.name === 'sidebar.right.pane.tab.title').component
-  const SidebarVcsView = registrations.find(entry => entry.options.name === 'sidebar.right.pane.tab').component
-
-  const renderTitle = () => {
-    activeHooks = titleHooks
-    activeEffects = titleEffects
-    hookIndex = 0
-    const node = VcsTabTitle({ sessionId: 's1' })
-    while (titleEffects.length > 0) {
-      const entry = titleEffects.shift()
-      entry.dispose?.()
-      entry.dispose = entry.create()
+  let releaseRepos
+  const reposGate = new Promise(resolve => { releaseRepos = resolve })
+  globalThis.fetch = async url => {
+    const pathname = new URL(url, 'http://127.0.0.1').pathname
+    if (pathname === '/api/vcs.repositories') {
+      await reposGate
+      return jsonResponse(makeTestReposAnswer(['dsh-vcs-panel', 'repo-b', 'repo-c']))
     }
-    return node
+    if (pathname === '/api/vcs.status') {
+      return jsonResponse(makeTestStatusAnswer('dsh-vcs-panel', 'main'))
+    }
+    if (pathname === '/api/vcs.log') {
+      return jsonResponse({ commits: [], hasMore: false })
+    }
+    if (pathname === '/api/vcs.activity') {
+      return jsonResponse({ entries: [], next: null, failures: [] })
+    }
+    return jsonResponse({})
   }
 
-  activeHooks = viewHooks
-  activeEffects = pendingEffects
-  hookIndex = 0
-  const bodyProps = SidebarVcsView({
-    sessionId: 's1',
-    useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
-  }).props.children.props
-
-  const initial = renderTooltip(renderTitle())
-  assert.equal(initial.props.children[1].props.children, 'vcs:view.label')
-
-  // Multi-repo repository mode displays repository name and notifies title subscriber.
-  const beforeRenders = renders
-  bodyProps.onTitleChange({
-    mode: 'repository',
-    repositoryCount: 3,
-    repoName: 'dsh-vcs-panel',
-    head: { kind: 'branch', name: 'main' },
-    checkoutCount: 1,
-    commitBased: false,
-    changedCount: 0,
-    ahead: 0,
-    behind: 0,
+  const loaded = loadRealBundle({
+    primitiveOverrides: {
+      Tooltip: ({ label, children }) => React.createElement('span', { 'data-tooltip': label }, children),
+    },
   })
-  assert.equal(renders, beforeRenders + 1)
-  const multiRepo = renderTooltip(renderTitle())
-  assert.equal(multiRepo.props.title, 'dsh-vcs-panel · main')
-  assert.equal(multiRepo.props.children[1].props.children[0].props['data-script'], 'alphabetic')
-  assert.equal(multiRepo.props.children[1].props.children[0].props.children, 'dsh-vcs-panel')
+  const roots = loaded.createRootManager()
+  const commands = []
+  const ctx = createTestContext({
+    activeLocale: 'zh',
+    services: {
+      uiConversation: { events: { register() { return () => undefined } } },
+      sidebarRight: {
+        mounted: { getSnapshot: () => 's1' },
+        isExpanded: () => true,
+        active: () => ({ id: 'tab-vcs', kind: 'vcs' }),
+        openTab() {},
+        commandTarget: () => undefined,
+        toggleFullscreen() {},
+      },
+      sidebarRightTabs: { register() { return () => undefined } },
+      shortcuts: { register(command) { commands.push(command); return () => undefined } },
+      sessions: (() => {
+        const snapshot = { byId: { s1: { id: 's1', retainedBy: { mainView: 1 } } } }
+        return { list: { getSnapshot: () => snapshot } }
+      })(),
+    },
+  })
 
-  // All-repositories mode shows plain localized label without scriptRuns spans.
-  bodyProps.onTitleChange({ mode: 'all', repositoryCount: 3 })
-  const allView = renderTooltip(renderTitle())
-  assert.equal(allView.props.children[1].props.children, 'vcs:all.title')
+  try {
+    loaded.plugin.apply(ctx)
+    const titleEntry = ctx.slots.require('sidebar.right.pane.tab.title')
+    const viewEntry = ctx.slots.require('sidebar.right.pane.tab')
+    const titleMount = roots.mountSlot(titleEntry, {
+      locale: ctx.locale,
+      ownerProps: { sessionId: 's1' },
+    })
+    const viewMount = roots.mountSlot(viewEntry, {
+      locale: ctx.locale,
+      ownerProps: { sessionId: 's1', useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }) },
+    })
+    const flush = () => roots.act(async () => {
+      for (let i = 0; i < 10; i += 1) await Promise.resolve()
+    })
 
-  // Tiled mode shows plain localized label without scriptRuns spans.
-  bodyProps.onTitleChange({ mode: 'tiled', repositoryCount: 3 })
-  const tiledView = renderTooltip(renderTitle())
-  assert.equal(tiledView.props.children[1].props.children, 'vcs:tile.title')
+    const labelEl = () => titleMount.container.querySelector('.vcs-tab-label')
+    const tooltipText = () => titleMount.container.querySelector('[data-tooltip]')?.getAttribute('data-tooltip')
+    assert.equal(labelEl()?.textContent, '版本工作台')
 
-  // Unmount title subscription cleanly.
-  for (const entry of titleHooks) entry.dispose?.()
-  const afterDisposeRenders = renders
-  bodyProps.onTitleChange({ mode: 'empty' })
-  assert.equal(renders, afterDisposeRenders)
+    // Multi-repo repository mode displays repository name and notifies title subscriber.
+    releaseRepos()
+    await flush()
+    assert.equal(tooltipText(), 'dsh-vcs-panel · main')
+    const scriptSpan = labelEl()?.querySelector('[data-script="alphabetic"]')
+    assert.equal(scriptSpan?.textContent, 'dsh-vcs-panel')
+
+    // All-repositories mode shows plain localized label without scriptRuns spans.
+    const allRow = viewMount.container.querySelector('[data-all-repositories]')
+    assert.ok(allRow, 'overview exposes the all-repositories row when multiple repos exist')
+    await roots.act(async () => {
+      allRow.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+    assert.equal(labelEl()?.textContent, '全部仓库')
+    assert.ok(!labelEl()?.querySelector('[data-script]'))
+
+    // Tiled mode shows plain localized label without scriptRuns spans.
+    const tileCmd = commands.find(command => command.id === 'vcs.view.tile')
+    assert.ok(tileCmd)
+    await roots.act(async () => {
+      tileCmd.resolve({ modal: null, region: 'page', target: null }).run()
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+    assert.equal(labelEl()?.textContent, '平铺仓库')
+    assert.ok(!labelEl()?.querySelector('[data-script]'))
+
+    // Unmount title subscription cleanly without affecting live panel updates.
+    await titleMount.unmountAsync()
+    await roots.act(async () => {
+      tileCmd.resolve({ modal: null, region: 'page', target: null }).run()
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+    await viewMount.unmountAsync()
+
+    ctx.disposeSync()
+    ctx.assertClean()
+  } finally {
+    await roots.unmountAllAsync()
+    ctx.disposeSync()
+    globalThis.fetch = previousFetch
+    if (previousSessionStorage !== undefined) Object.defineProperty(globalThis, 'sessionStorage', previousSessionStorage)
+    else Reflect.deleteProperty(globalThis, 'sessionStorage')
+    dom.restore()
+  }
 })
 
 test('client.js injects the renderer and loads with or without DSH primitives', () => {
@@ -953,11 +1010,16 @@ test('client.js injects the renderer and loads with or without DSH primitives', 
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-renderer'))
 
   // The built client bundle loads cleanly both when DSH seeds ui-primitives and when require throws.
-  const withoutPrimitives = loadBundle()
+  const throwingModules = {}
+  Object.defineProperty(throwingModules, '@deepseek-ai/dsh-client-ui-primitives', {
+    enumerable: true,
+    get() { throw new Error('missing ui-primitives') },
+  })
+  const withoutPrimitives = loadRealBundle({ modules: throwingModules })
   assert.equal(typeof withoutPrimitives.plugin.apply, 'function')
-  const withPrimitives = loadBundle({
+  const withPrimitives = loadRealBundle({
     primitives: {
-      Button: ({ children, ...rest }) => ({ type: 'dsh-button', props: { ...rest, children } }),
+      Button: ({ children, ...rest }) => React.createElement('button', rest, children),
       languageForPath: path => (path.endsWith('.ts') ? 'typescript' : undefined),
     },
   })
@@ -973,17 +1035,13 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
       Switch: SwitchPrimitive,
     },
   })
-  const activeSlots = new Map()
   const commands = []
   const selectedPanels = []
   let activePanelId = null
-  const storageMap = new Map()
+  const localStorage = createMemoryStorage()
   const previousLocalStorage = globalThis.localStorage
   const previousDocument = globalThis.document
-  globalThis.localStorage = {
-    getItem: key => storageMap.get(key) ?? null,
-    setItem: (key, value) => { storageMap.set(key, value) },
-  }
+  globalThis.localStorage = localStorage
   globalThis.document = {
     head: { appendChild() {} },
     createElement() { return { dataset: {}, textContent: '', remove() {} } },
@@ -998,24 +1056,12 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
   const sessions = {
     list: { getSnapshot: () => ({ byId: { s2: { id: 's2', retainedBy: { mainView: 1 } } } }) },
   }
-  try {
-    plugin.apply({
-      get(name) {
-        if (name === 'layout') return layout
-        if (name === 'sessions') return sessions
-        return undefined
-      },
-      inject(deps, callback) {
-        callback({
-          effect: fn => fn(),
-          shortcuts: { register(command) { commands.push(command); return () => undefined } },
-          sessions,
-          layout,
-        })
-        return () => undefined
-      },
-      effect: fn => fn(),
-      locale: localeStub('zh'),
+  const ctx = createTestContext({
+    activeLocale: 'zh',
+    services: {
+      layout,
+      sessions,
+      shortcuts: { register(command) { commands.push(command); return () => undefined } },
       uiConversation: { events: { register: () => () => undefined } },
       sidebarRight: {
         mounted: { getSnapshot: () => 's2' },
@@ -1024,26 +1070,22 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
         openTab() {},
       },
       sidebarRightTabs: { register: () => () => undefined },
-      slots: {
-        inject(_name, callback) { return callback() },
-        register(options, component) {
-          activeSlots.set(options.name, { options, component })
-          return () => { activeSlots.delete(options.name) }
-        },
-      },
-    })
+    },
+  })
+  try {
+    plugin.apply(ctx)
 
     // Quiet sidebar entry mirrors Code review (no trailing badge, monochrome icon using size, order 21).
-    assert.equal(activeSlots.has('sidebar.panellist.trailing'), false)
-    const nav = activeSlots.get('sidebar.panellist')
+    assert.equal(ctx.slots.has('sidebar.panellist.trailing'), false)
+    const nav = ctx.slots.require('sidebar.panellist')
     assert.equal(nav.options.id, 'dsh-repo-atelier-workbench')
     assert.equal(nav.options.order, 21)
-    assert.equal(nav.options.label(), 'vcs:workbench.navLabel')
+    assert.equal(nav.options.label(), '版本工作台')
     const icon = nav.component({ size: 18 })
     assert.equal(icon.props.size, 18)
 
     // The workbench starts with just the session's workspace, above the three columns.
-    const main = activeSlots.get('main')
+    const main = ctx.slots.require('main')
     assert.equal(main.options.key, 'dsh-repo-atelier-workbench')
     const emptyTree = main.component({})
     const emptyPage = emptyTree.type(emptyTree.props)
@@ -1060,18 +1102,18 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     assert.equal(panel.props.scopeId, 'ws:ws-2')
     assert.equal(panel.props.presentation, undefined, 'main panel uses full width without right-sidebar fullscreen')
     assert.equal(panel.props.headerLeading, false, 'the workspace dropdown no longer occupies the repository header')
-    assert.equal(panel.props.t('empty.repository'), 'vcs:workbench.noRepos')
-    assert.equal(panel.props.t('empty.repositoryHint'), 'vcs:workbench.noReposHint')
-    assert.equal(panel.props.t('all.title'), 'vcs:all.title')
+    assert.equal(panel.props.t('empty.repository'), '这个工作区里没有找到仓库。')
+    assert.equal(panel.props.t('empty.repositoryHint'), '点上方的「＋」选择包含仓库的工作区。')
+    assert.equal(panel.props.t('all.title'), '全部仓库')
     assert.equal(strip.props.role, 'tablist')
     assert.equal(body.props.role, 'tabpanel')
     assert.equal(tabs.length, 1)
-    assert.equal(tabs[0].close.props['aria-label'], 'vcs:workbench.closeTab')
+    assert.equal(tabs[0].close.props['aria-label'], '关闭「Beta」标签页')
     assert.equal(tabs[0].button.props['aria-keyshortcuts'], 'Delete')
     assert.equal(tabs[0].button.props['aria-controls'], body.props.id)
     assert.equal(tabs[0].button.props['aria-description'], '/Users/dev/beta')
     assert.equal(tabs[0].button.props.id, body.props['aria-labelledby'])
-    assert.equal(add.props['aria-label'], 'vcs:workbench.openTab')
+    assert.equal(add.props['aria-label'], '打开工作区标签页')
     assert.equal(add.props['aria-expanded'], undefined)
     assert.equal(add.props['aria-haspopup'], undefined)
 
@@ -1084,7 +1126,7 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     assert.equal(choosing.tabs[1].button.props.id, choosing.body.props['aria-labelledby'])
     assert.equal(choosing.tabs[1].button.props['aria-controls'], choosing.body.props.id)
     assert.equal(choosing.rows.find(row => row.props['aria-description'].endsWith('/beta')).props.children[2].props.children,
-      'vcs:workbench.currentSession\nvcs:workbench.opened')
+      '当前会话\n已打开')
     const chooser = choosing.body.props.children[2]
     const opened: string[] = []
     const [filter, results] = chooser.type({
@@ -1120,7 +1162,7 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     assert.equal(render().panel.props.scopeId, 'ws:ws-1')
     render().tabs[0].button.props.onClick()
     assert.equal(render().panel.props.scopeId, 'ws:ws-2')
-    const previousRecent = storageMap.get('dsh-repo-atelier.workbench.recent')
+    const previousRecent = localStorage.getItem('dsh-repo-atelier.workbench.recent')
     render().add.props.onClick()
     const escape = isComposing => render().page.props.onKeyDown({
       key: 'Escape', nativeEvent: { isComposing }, preventDefault() {}, stopPropagation() {},
@@ -1135,13 +1177,13 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     render().add.props.onClick()
     render().tabs[2].close.props.onClick({ detail: 1 })
     assert.equal(render().panel.props.scopeId, 'ws:ws-2')
-    assert.equal(storageMap.get('dsh-repo-atelier.workbench.recent'), previousRecent)
+    assert.equal(localStorage.getItem('dsh-repo-atelier.workbench.recent'), previousRecent)
     render().add.props.onClick()
     pick('/alpha')
     assert.equal(render().tabs.length, 2, 'choosing an open workspace reuses its tab')
     for (const snapshot of [{ phase: 'pending' }, { state: 'loading' }, { state: 'error' }]) {
       activeTree.type({ ...activeTree.props, useWorkspaces: selector => selector({ items: [], ...snapshot }) })
-      assert.deepEqual(JSON.parse(storageMap.get('dsh-repo-atelier.workbench.tabs')), ['ws-2', 'ws-1'])
+      assert.deepEqual(JSON.parse(localStorage.getItem('dsh-repo-atelier.workbench.tabs')), ['ws-2', 'ws-1'])
     }
     key(1, 'Delete')
     assert.equal(render().panel.props.scopeId, 'ws:ws-2')
@@ -1157,7 +1199,7 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     assert.equal(closed.strip.props.role, undefined)
     assert.equal(closed.panel, undefined, 'no VCS panel or repository scan on the chooser')
     assert.equal(closed.body.props.className, 'vcs-ws-start')
-    assert.equal(closed.body.props.children[1].props.children, 'vcs:workbench.chooseWorkspace')
+    assert.equal(closed.body.props.children[1].props.children, '选择工作区')
     closed.add.props.onClick()
     assert.equal(render().tabs.length, 0)
     t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -1181,8 +1223,8 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     t.mock.timers.reset()
     const { rows } = closed
     assert.equal(rows.length, 2)
-    assert.deepEqual(JSON.parse(storageMap.get('dsh-repo-atelier.workbench.recent')), ['ws-1', 'ws-2'])
-    assert.equal(rows[1].props.children[2].props.children, 'vcs:workbench.currentSession')
+    assert.deepEqual(JSON.parse(localStorage.getItem('dsh-repo-atelier.workbench.recent')), ['ws-1', 'ws-2'])
+    assert.equal(rows[1].props.children[2].props.children, '当前会话')
     assert.equal(rows[0].props['aria-description'], '/Users/dev/alpha')
     rows[0].props.onClick()
     assert.equal(render().panel.props.scopeId, 'ws:ws-1')
@@ -1198,7 +1240,7 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
 
     // The workbench refresh mirrors page.refresh, which DSH routes only to Sidebar tabs.
     const refreshCmd = commands.find(cmd => cmd.id === 'vcs.workbench.refresh')
-    assert.equal(refreshCmd.label(), 'vcs:shortcut.refreshWorkspaceTab')
+    assert.equal(refreshCmd.label(), '刷新版本工作台当前工作区标签页')
     assert.deepEqual(refreshCmd.defaults['desktop:macos'], { code: 'KeyR', modifiers: ['primary', 'alt'] })
 
     // Unbound global workbench shortcut toggles between main panel and conversation.
@@ -1210,7 +1252,7 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     assert.equal(activePanelId, 'dsh-repo-atelier-workbench')
 
     // Plugin detail settings panel hides summary view, renders page view, and unmounts workbench when switched off.
-    const config = activeSlots.get('plugins.bundle.config')
+    const config = ctx.slots.require('plugins.bundle.config')
     assert.equal(config.options.key, '@miorin/dsh-repo-atelier')
     const summaryTree = config.component({ view: 'summary' })
     assert.equal(summaryTree.type(summaryTree.props), null)
@@ -1225,17 +1267,20 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     // Turning off while active returns layout to conversation, unmounts main + nav, and leaves right-sidebar tab intact.
     switchEl.props.onChange(false)
     assert.equal(activePanelId, null)
-    assert.equal(activeSlots.has('main'), false)
-    assert.equal(activeSlots.has('sidebar.panellist'), false)
-    assert.equal(activeSlots.has('sidebar.right.pane.tab'), true)
+    assert.equal(ctx.slots.has('main'), false)
+    assert.equal(ctx.slots.has('sidebar.panellist'), false)
+    assert.equal(ctx.slots.has('sidebar.right.pane.tab'), true)
     assert.equal(workbenchCmd.resolve({ modal: null }).status, 'pass')
 
     // Turning back on restores main + nav cleanly.
     switchEl.props.onChange(true)
-    assert.equal(activeSlots.has('main'), true)
-    assert.equal(activeSlots.has('sidebar.panellist'), true)
+    assert.equal(ctx.slots.has('main'), true)
+    assert.equal(ctx.slots.has('sidebar.panellist'), true)
     assert.deepEqual(selectedPanels, ['dsh-repo-atelier-workbench', null])
+    ctx.disposeSync()
+    ctx.assertClean()
   } finally {
+    ctx.disposeSync()
     globalThis.localStorage = previousLocalStorage
     globalThis.document = previousDocument
   }
@@ -1243,7 +1288,6 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
 
 test('bidirectional interconnection hands off reading context between right sidebar and global workbench', async () => {
   const { plugin } = loadBundle()
-  const activeSlots = new Map()
   const selectedPanels = []
   const openedSessions = []
   const openedWorkspaces = []
@@ -1252,19 +1296,13 @@ test('bidirectional interconnection hands off reading context between right side
   let mountedSession = 's2'
   let coldAdoptRemaining = 0
 
-  const localMap = new Map()
-  const sessionMap = new Map()
+  const localStorage = createMemoryStorage()
+  const sessionStorage = createMemoryStorage()
   const previousLocalStorage = globalThis.localStorage
   const previousSessionStorage = globalThis.sessionStorage
   const previousDocument = globalThis.document
-  globalThis.localStorage = {
-    getItem: key => localMap.get(key) ?? null,
-    setItem: (key, value) => { localMap.set(key, value) },
-  }
-  globalThis.sessionStorage = {
-    getItem: key => sessionMap.get(key) ?? null,
-    setItem: (key, value) => { sessionMap.set(key, value) },
-  }
+  globalThis.localStorage = localStorage
+  globalThis.sessionStorage = sessionStorage
   globalThis.document = {
     head: { appendChild() {} },
     createElement() { return { dataset: {}, textContent: '', remove() {} } },
@@ -1310,18 +1348,12 @@ test('bidirectional interconnection hands off reading context between right side
     { workspaceId: 'ws-3', title: 'Gamma', path: '/Users/dev/gamma', sessionIds: ['side', 'child'] },
   ]
   const useWorkspaces = selector => selector({ items: workspaces, archivedSessionIds: [], state: 'idle', phase: 'ready' })
-
-  try {
-    plugin.apply({
-      get(name) {
-        if (name === 'layout') return layout
-        if (name === 'sessions') return sessions
-        if (name === 'uiWorkspace') return uiWorkspace
-        return undefined
-      },
-      inject: () => () => undefined,
-      effect: fn => fn(),
-      locale: localeStub('zh'),
+  const ctx = createTestContext({
+    activeLocale: 'zh',
+    services: {
+      layout,
+      sessions,
+      uiWorkspace,
       uiConversation: { events: { register: () => () => undefined } },
       sidebarRight: {
         mounted: { getSnapshot: () => mountedSession },
@@ -1336,17 +1368,14 @@ test('bidirectional interconnection hands off reading context between right side
         },
       },
       sidebarRightTabs: { register: () => () => undefined },
-      slots: {
-        inject(_name, callback) { return callback() },
-        register(options, component) {
-          activeSlots.set(options.name, { options, component })
-          return () => { activeSlots.delete(options.name) }
-        },
-      },
-    })
+    },
+  })
+
+  try {
+    plugin.apply(ctx)
 
     // Seed sidebar reading state on s2 (tiled, custom repo + commit + files view) and workbench layout on ws:ws-2.
-    sessionMap.set('vcs:s2', JSON.stringify({
+    sessionStorage.setItem('vcs:s2', JSON.stringify({
       repo: '/Users/dev/beta/app',
       node: 'abcdef1234567',
       nodeChosen: true,
@@ -1354,7 +1383,7 @@ test('bidirectional interconnection hands off reading context between right side
       reposFolded: false,
       historyFolded: true,
     }))
-    sessionMap.set('vcs:ws:ws-2', JSON.stringify({
+    sessionStorage.setItem('vcs:ws:ws-2', JSON.stringify({
       repo: '/Users/dev/beta/old',
       reposFolded: true,
       historyFolded: false,
@@ -1362,7 +1391,7 @@ test('bidirectional interconnection hands off reading context between right side
     }))
 
     // 1. Right sidebar passes an up-left viewJump for a session belonging to a registered workspace.
-    const sidebarSlot = activeSlots.get('sidebar.right.pane.tab')
+    const sidebarSlot = ctx.slots.require('sidebar.right.pane.tab')
     const sidebarTree = sidebarSlot.component({
       sessionId: 's2',
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
@@ -1386,8 +1415,8 @@ test('bidirectional interconnection hands off reading context between right side
     // Activating the sidebar view jump hands off reading content (preserving tiled + workbench geometry) and opens workbench.
     sidebarJump.onJump()
     assert.equal(activePanelId, 'dsh-repo-atelier-workbench')
-    assert.equal(localMap.get('dsh-repo-atelier.workbench.workspace'), 'ws-2')
-    const handedToWorkbench = JSON.parse(sessionMap.get('vcs:ws:ws-2'))
+    assert.equal(localStorage.getItem('dsh-repo-atelier.workbench.workspace'), 'ws-2')
+    const handedToWorkbench = JSON.parse(sessionStorage.getItem('vcs:ws:ws-2'))
     assert.equal(handedToWorkbench.repo, '/Users/dev/beta/app')
     assert.equal(handedToWorkbench.node, 'abcdef1234567')
     assert.equal(handedToWorkbench.detailView, 'files')
@@ -1396,7 +1425,7 @@ test('bidirectional interconnection hands off reading context between right side
     assert.equal(handedToWorkbench.sidebarWidth, 420, 'workbench layout geometry preserved')
 
     // 2. Global workbench passes a down-right viewJump targeting the workspace's active/recent session.
-    const mainSlot = activeSlots.get('main')
+    const mainSlot = ctx.slots.require('main')
     const workbenchTree = mainSlot.component({
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useWorkspaces,
@@ -1411,7 +1440,7 @@ test('bidirectional interconnection hands off reading context between right side
     assert.equal(sessionJump.title, 'vcs:workbench.returnToCurrentSessionTitle:Beta Chat')
 
     // Activating the workbench view jump descends to s2, exits tiled mode, keeps sidebar geometry, and opens VCS tab.
-    sessionMap.set('vcs:ws:ws-2', JSON.stringify({
+    sessionStorage.setItem('vcs:ws:ws-2', JSON.stringify({
       repo: '/Users/dev/beta/next',
       node: '1122334455667',
       nodeChosen: true,
@@ -1423,14 +1452,14 @@ test('bidirectional interconnection hands off reading context between right side
     sessionJump.onJump()
     assert.deepEqual(openedSessions, ['s2'])
     assert.deepEqual(openedTabs, [{ session: 's2', kind: 'vcs' }])
-    const handedToSidebar = JSON.parse(sessionMap.get('vcs:s2'))
+    const handedToSidebar = JSON.parse(sessionStorage.getItem('vcs:s2'))
     assert.equal(handedToSidebar.repo, '/Users/dev/beta/next')
     assert.equal(handedToSidebar.node, '1122334455667')
     assert.equal(handedToSidebar.historyFolded, false, 'descending to right sidebar leaves the tiles')
     assert.equal(handedToSidebar.sidebarWidth, 320, 'sidebar layout geometry preserved')
 
     // 3. Without any independent session, use openWorkspace and hand off before mount.
-    sessionMap.set('vcs:ws:ws-3', JSON.stringify({ repo: '/Users/dev/gamma', node: 'fedcba7654321', nodeChosen: true }))
+    sessionStorage.setItem('vcs:ws:ws-3', JSON.stringify({ repo: '/Users/dev/gamma', node: 'fedcba7654321', nodeChosen: true }))
     add.props.onClick()
     renderWorkbench(workbenchTree).rows.find(row => row.props['aria-description'].endsWith('/gamma')).props.onClick()
     const gammaPage = mainSlot.component({
@@ -1446,8 +1475,8 @@ test('bidirectional interconnection hands off reading context between right side
     await Promise.resolve()
     assert.deepEqual(openedWorkspaces, ['ws-3'])
     assert.deepEqual(openedSessions, ['s2'])
-    assert.equal(sessionMap.has('vcs:side') || sessionMap.has('vcs:child'), false)
-    assert.equal(JSON.parse(sessionMap.get('vcs:blank-ws-3')).repo, '/Users/dev/gamma')
+    assert.equal(sessionStorage.getItem('vcs:side') !== null || sessionStorage.getItem('vcs:child') !== null, false)
+    assert.equal(JSON.parse(sessionStorage.getItem('vcs:blank-ws-3')).repo, '/Users/dev/gamma')
     assert.deepEqual(openedTabs.at(-1), { session: 'blank-ws-3', kind: 'vcs' })
 
     // Handing off to an existing tab must not reorder or duplicate tabs. A closed one is appended.
@@ -1457,25 +1486,25 @@ test('bidirectional interconnection hands off reading context between right side
     const returned = renderWorkbench(workbenchTree)
     assert.equal(returned.panel.props.scopeId, 'ws:ws-2')
     assert.deepEqual(returned.tabs.map(tab => tab.button.props['aria-description']), ['/Users/dev/beta', '/Users/dev/gamma'])
-    assert.deepEqual(JSON.parse(localMap.get('dsh-repo-atelier.workbench.recent')).slice(0, 2), ['ws-2', 'ws-3'])
+    assert.deepEqual(JSON.parse(localStorage.getItem('dsh-repo-atelier.workbench.recent')).slice(0, 2), ['ws-2', 'ws-3'])
     returned.tabs[0].close.props.onClick({ detail: 1 })
     assert.equal(renderWorkbench(workbenchTree).panel.props.scopeId, 'ws:ws-3')
     sidebarJump.onJump()
-    assert.deepEqual(JSON.parse(localMap.get('dsh-repo-atelier.workbench.tabs')), ['ws-3', 'ws-2'])
+    assert.deepEqual(JSON.parse(localStorage.getItem('dsh-repo-atelier.workbench.tabs')), ['ws-3', 'ws-2'])
     assert.equal(renderWorkbench(workbenchTree).panel.props.scopeId, 'ws:ws-2')
-    assert.equal(JSON.parse(sessionMap.get('vcs:ws:ws-3')).node, 'fedcba7654321')
+    assert.equal(JSON.parse(sessionStorage.getItem('vcs:ws:ws-3')).node, 'fedcba7654321')
 
     // The sidebar handoff is an explicit open, even after the user has closed every tab.
     renderWorkbench(workbenchTree).tabs[1].close.props.onClick({ detail: 1 })
     renderWorkbench(workbenchTree).tabs[0].close.props.onClick({ detail: 1 })
     assert.equal(renderWorkbench(workbenchTree).panel, undefined)
-    assert.equal(JSON.parse(sessionMap.get('vcs:ws:ws-3')).node, 'fedcba7654321')
+    assert.equal(JSON.parse(sessionStorage.getItem('vcs:ws:ws-3')).node, 'fedcba7654321')
     sidebarJump.onJump()
-    assert.deepEqual(JSON.parse(localMap.get('dsh-repo-atelier.workbench.tabs')), ['ws-2'])
+    assert.deepEqual(JSON.parse(localStorage.getItem('dsh-repo-atelier.workbench.tabs')), ['ws-2'])
     assert.equal(renderWorkbench(workbenchTree).panel.props.scopeId, 'ws:ws-2')
 
     // 4. Turning off the global workbench in plugin settings immediately omits the right-sidebar viewJump.
-    const configSlot = activeSlots.get('plugins.bundle.config')
+    const configSlot = ctx.slots.require('plugins.bundle.config')
     const configTree = configSlot.component({ view: 'page' })
     configTree.type(configTree.props).props.children.props.control.props.onChange(false)
     const disabledSidebarTree = sidebarSlot.component({
@@ -1484,7 +1513,10 @@ test('bidirectional interconnection hands off reading context between right side
       useWorkspaces,
     })
     assert.equal(disabledSidebarTree.props.children.props.viewJump, undefined)
+    ctx.disposeSync()
+    ctx.assertClean()
   } finally {
+    ctx.disposeSync()
     globalThis.localStorage = previousLocalStorage
     globalThis.sessionStorage = previousSessionStorage
     globalThis.document = previousDocument
@@ -1496,15 +1528,9 @@ test('host Tooltip primitive wraps entry surfaces and omits native title attribu
   const { plugin } = loadBundle({
     primitives: { Tooltip: HostTooltip },
   })
-  const activeSlots = new Map()
-  let turnDef = null
-  const storageMap = new Map()
   const previousLocalStorage = globalThis.localStorage
   const previousDocument = globalThis.document
-  globalThis.localStorage = {
-    getItem: key => storageMap.get(key) ?? null,
-    setItem: (key, value) => { storageMap.set(key, value) },
-  }
+  globalThis.localStorage = createMemoryStorage()
   globalThis.document = {
     head: { appendChild() {} },
     createElement() { return { dataset: {}, textContent: '', remove() {} } },
@@ -1513,47 +1539,35 @@ test('host Tooltip primitive wraps entry surfaces and omits native title attribu
     { workspaceId: 'ws-1', title: 'Alpha', path: '/Users/dev/alpha', sessionIds: ['s1'] },
   ]
   const useWorkspaces = selector => selector({ items: workspaces, archivedSessionIds: [], state: 'idle', phase: 'ready' })
-  try {
-    const sessions = {
-      list: { getSnapshot: () => ({ byId: { s1: { id: 's1', title: 'Alpha Chat', retainedBy: { mainView: 1 } } } }), subscribe: () => () => {} },
-    }
-    const ctx = {
-      get(name) {
-        if (name === 'layout') return { panelInfo: { getSnapshot: () => ({ activePanelId: null }) }, selectPanel() {} }
-        if (name === 'workspaces') return { list: { getSnapshot: () => ({ items: workspaces, archivedSessionIds: [] }), subscribe: () => () => {} } }
-        if (name === 'uiWorkspace') return { openSession() {}, openWorkspace: async () => {} }
-        if (name === 'sessions') return sessions
-        return undefined
-      },
-      inject(_deps, fn) { fn(ctx) },
-      effect(fn) { fn() },
-      on() {},
-      locale: localeStub('en'),
-      slots: {
-        inject(_name, register) { return register() },
-        register(options, component) {
-          activeSlots.set(options.name, { options, component })
-          return () => { activeSlots.delete(options.name) }
-        },
-      },
-      uiConversation: { events: { register(def) { turnDef = def } } },
-      sidebarRight: { isExpanded: () => false, active: () => undefined, openTab() {}, hide() {}, mounted: { getSnapshot: () => 's1' } },
-      sidebarRightTabs: { register() {} },
+  const sessions = {
+    list: { getSnapshot: () => ({ byId: { s1: { id: 's1', title: 'Alpha Chat', retainedBy: { mainView: 1 } } } }), subscribe: () => () => {} },
+  }
+  const ctx = createTestContext({
+    activeLocale: 'en',
+    services: {
+      layout: { panelInfo: { getSnapshot: () => ({ activePanelId: null }) }, selectPanel() {} },
+      workspaces: { list: { getSnapshot: () => ({ items: workspaces, archivedSessionIds: [] }), subscribe: () => () => {} } },
+      uiWorkspace: { openSession() {}, openWorkspace: async () => {} },
       sessions,
       shortcuts: { register() {} },
-    }
+      uiConversation: { events: { register() {} } },
+      sidebarRight: { isExpanded: () => false, active: () => undefined, openTab() {}, hide() {}, mounted: { getSnapshot: () => 's1' } },
+      sidebarRightTabs: { register() {} },
+    },
+  })
+  try {
     plugin.apply(ctx)
 
     // 1. Tab title renders through HostTooltip with portal and no native title on its span.
-    const tabTitleWrap = renderTooltip(activeSlots.get('sidebar.right.pane.tab.title').component())
+    const tabTitleWrap = renderTooltip(ctx.slots.require('sidebar.right.pane.tab.title').component())
     assert.equal(tabTitleWrap.type, HostTooltip)
-    assert.equal(tabTitleWrap.props.label, 'vcs:view.label')
+    assert.equal(tabTitleWrap.props.label, 'VCS')
     assert.equal(tabTitleWrap.props.side, 'bottom')
     assert.equal(tabTitleWrap.props.portal, true)
     assert.equal(tabTitleWrap.children[0].props.title, undefined)
 
     // 2. Turn-tail banner renders through HostTooltip with top placement and no native title.
-    const turnSlot = activeSlots.get('conversation.chat.turnTail')
+    const turnSlot = ctx.slots.require('conversation.chat.turnTail')
     const turnBannerOuter = turnSlot.component({
       turn: { turn: 1, data: { get: key => (key === 'vcs-changes' ? { changed: true, seq: 4 } : undefined) } },
       sessionId: 's1',
@@ -1569,7 +1583,7 @@ test('host Tooltip primitive wraps entry surfaces and omits native title attribu
     assert.equal(bannerWrap.children[0].props.title, undefined)
 
     // 3. Sidebar and global workbench both supply structured viewJump metadata for the layout menu's jump item and its host Tooltip.
-    const sidebarTree = activeSlots.get('sidebar.right.pane.tab').component({
+    const sidebarTree = ctx.slots.require('sidebar.right.pane.tab').component({
       sessionId: 's1',
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
@@ -1578,14 +1592,17 @@ test('host Tooltip primitive wraps entry surfaces and omits native title attribu
     assert.equal(sidebarTree.props.children.props.viewJump.direction, 'up-left')
     assert.equal(sidebarTree.props.children.props.viewJump.title, 'vcs:workbench.openInWorkbenchTitle:Alpha')
 
-    const wbPage = activeSlots.get('main').component({
+    const wbPage = ctx.slots.require('main').component({
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useWorkspaces,
     })
     const { panel: wbPanel } = renderWorkbench(wbPage)
     assert.equal(wbPanel.props.viewJump.direction, 'down-right')
     assert.equal(wbPanel.props.viewJump.title, 'vcs:workbench.returnToCurrentSessionTitle:Alpha Chat')
+    ctx.disposeSync()
+    ctx.assertClean()
   } finally {
+    ctx.disposeSync()
     globalThis.localStorage = previousLocalStorage
     globalThis.document = previousDocument
   }
