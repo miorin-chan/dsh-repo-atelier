@@ -27,6 +27,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { registerFetchRoutes } from '@miorin/dsh-http-bridge/host'
 
 import { createDshHost, dshTurns } from '../lib/dsh-host.js'
 import { createTurnTracker } from '../lib/turns.js'
@@ -81,10 +82,14 @@ export function apply(ctx: Context, config: unknown): void {
   const watchHub = createWatchHub(host, { signal: lifetime.signal })
   ctx.effect(() => watchHub.attach(), 'dsh-repo-atelier: refresh signals')
 
-  for (const route of createAtelierRoutes(host, { backends, watchHub, signal: lifetime.signal })) {
-    ctx.effect(
-      () => ctx.connection.fetch.register({ ...route, requestBody: 'buffered' }),
-      `dsh-repo-atelier: ${route.path}`,
-    )
-  }
+  registerFetchRoutes(
+    ctx,
+    createAtelierRoutes(host, { backends, watchHub, signal: lifetime.signal }).map(route => ({
+      path: route.path,
+      methods: route.methods,
+      requestBody: 'buffered' as const,
+      handle: request => route.fetch(request),
+    })),
+    { signal: lifetime.signal, description: 'dsh-repo-atelier: authenticated routes' },
+  )
 }

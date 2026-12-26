@@ -5,6 +5,7 @@ allowBuilds:
   esbuild: true
 
 minimumReleaseAgeExclude:
+  - '@miorin/dsh-http-bridge@0.1.0'
   - '@miorin/dsh-plugin-test-kit@0.1.1'
   - '@miorin/repo-atelier@0.1.0 || 0.1.3 || 0.1.4'
   - '@miorin/repo-atelier@0.1.2 || 0.1.3 || 0.1.4'
