@@ -288,7 +288,7 @@ npm pack --dry-run            # preview package contents
 
 The plugin sources in `src/host/`, `src/lib/`, and `src/client/` adapt DSH to Repo Atelier.
 Build tools live in `scripts/*.mts`.
-Git ignores the generated `index.js`, `client.js`, `lib/`, and `scripts/*.mjs`.
+Git ignores the generated `index.js`, `client.js`, `client.js.map`, `lib/`, and `scripts/*.mjs`.
 The npm package includes both entries and `lib/`, including the `lib/client/` modules used by Node tests.
 Install dependencies before running `npm run check` on a fresh checkout.
 Use `npm run build` to refresh the artifacts after editing the sources.

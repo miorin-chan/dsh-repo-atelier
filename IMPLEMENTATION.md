@@ -185,7 +185,7 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 | 源码 | 产物 | 形态 |
 | --- | --- | --- |
 | `src/host/index.ts` | `index.js` | ESM，Node；`../lib/*.js` 说明符改写为 `./lib/*.js` 并保持 external |
-| `src/client/index.tsx` | `client.js` | 单文件 CommonJS，内联 Repo Atelier 面板，外套 `window.__ModuleLoader__.load({ id, factory })` |
+| `src/client/index.tsx` | `client.js`、`client.js.map` | 压缩后的单文件 CommonJS 和它的源码映射，内联 Repo Atelier 面板，外套 `window.__ModuleLoader__.load({ id, factory })` |
 | `src/lib/repo-atelier.ts` | `lib/repo-atelier.js` | 打包 `@miorin/repo-atelier` 的 `core` 与 `node` |
 | 其余 `src/lib/**/*.ts` | `lib/**/*.js` | 每个模块单独产出，相对说明符保留 |
 | `src/client/workbench.ts` | `lib/client/workbench.js` | 供 Node 测试的 ESM，内联共享会话目录判断函数 |

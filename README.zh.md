@@ -217,7 +217,8 @@ npm pack --dry-run            # 预览打包内容
 ```
 
 插件源码位于 `src/host/`、`src/lib/` 和 `src/client/`，负责把 DSH 接到 Repo Atelier。
-构建工具源码位于 `scripts/*.mts`。Git 忽略生成的 `index.js`、`client.js`、`lib/` 和 `scripts/*.mjs`。
+构建工具源码位于 `scripts/*.mts`。
+Git 忽略生成的 `index.js`、`client.js`、`client.js.map`、`lib/` 和 `scripts/*.mjs`。
 npm 包收录这两个入口及整个 `lib/`，其中 `lib/client/` 下的模块供 Node 测试使用。
 全新检出时先安装依赖，再运行 `npm run check`。修改源码后可运行 `npm run build` 更新产物。
 构建把 Repo Atelier 内联进 `client.js` 与 `lib/repo-atelier.js`。
