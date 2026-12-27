@@ -58,7 +58,7 @@ import type { TrackedTurn } from './turn.js'
 import { GitBranchIcon, TurnTailChanges } from './TurnTail.jsx'
 import { nativeChangesEntry, TURN_TAIL_SLOT } from './outside.js'
 import { OutsideChangesBoundary, OutsideChangesCard } from './OutsideChanges.jsx'
-import { scriptRuns } from './script-runs.js'
+import { scriptRuns } from '@miorin/dsh-client-micro-ui/script-runs'
 import {
   createWorkbenchPreference,
   createWorkspaceSelectionStore,

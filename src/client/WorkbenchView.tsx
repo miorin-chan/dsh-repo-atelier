@@ -10,7 +10,7 @@ import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import { RepoAtelier, Tooltip, ViewErrorBoundary } from '@miorin/repo-atelier/react'
 import type { WorkspaceCache } from '@miorin/repo-atelier/react'
 
-import { scriptRuns } from './script-runs.js'
+import { scriptRuns } from '@miorin/dsh-client-micro-ui/script-runs'
 import { GitBranchIcon } from './TurnTail.jsx'
 import {
   filterWorkspaces,
