@@ -951,7 +951,7 @@ test('a panel that cannot be loaded says so, and loads on a second try', async (
     delete chunks['client.panel.js']
     await roots.act(async () => { retry.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
     await flush()
-    assert.equal(view.container.querySelector('[role="alert"]'), null)
+    assert.ok((view.container.querySelector('[role="alert"]')) == null)
     assert.ok(view.container.querySelector('.vcs-root'), 'the panel replaces the notice')
     await view.unmountAsync()
     ctx.disposeSync()
