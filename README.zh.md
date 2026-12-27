@@ -218,10 +218,11 @@ npm pack --dry-run            # 预览打包内容
 
 插件源码位于 `src/host/`、`src/lib/` 和 `src/client/`，负责把 DSH 接到 Repo Atelier。
 构建工具源码位于 `scripts/*.mts`。
-Git 忽略生成的 `index.js`、`client.js`、`client.js.map`、`lib/` 和 `scripts/*.mjs`。
-npm 包收录这两个入口及整个 `lib/`，其中 `lib/client/` 下的模块供 Node 测试使用。
+Git 忽略生成的 `index.js`、`client.js`、`client.panel.js`、两者的源码映射、`lib/` 和 `scripts/*.mjs`。
+npm 包收录两个入口、`client.panel.js` 及整个 `lib/`，其中 `lib/client/` 下的模块供 Node 测试使用。
 全新检出时先安装依赖，再运行 `npm run check`。修改源码后可运行 `npm run build` 更新产物。
-构建把 Repo Atelier 内联进 `client.js` 与 `lib/repo-atelier.js`。
+构建把 Repo Atelier 内联进 `client.js`、`client.panel.js` 与 `lib/repo-atelier.js`。
+`client.panel.js` 包含面板与工作台，启动后在后台下载，其中之一首次显示时才执行。
 `client.js` 和 Node 测试模块 `lib/client/workbench.js` 都内联 `@miorin/dsh-session-list/catalog` 的会话选择规则。
 使用打包后的插件无需另装共享会话列表。
 DSH 类型只以 `import type` 使用，产物里没有 `@deepseek-ai/*` 的运行时 import。

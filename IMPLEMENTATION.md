@@ -170,12 +170,22 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   页签标题、轮末横幅、工作区标签栏与视图跳转共用 `@miorin/repo-atelier/react` 的 `Tooltip`。
   仅在缺少宿主 `Tooltip` 时使用原生 `title`。
   `provideAtelierTokenPrefix('--dsw-')` 让内联颜色与委托气泡使用 DSH 主题。
-  样式把 `atelierStyles('--dsw-')` 与插件自有的 [styles.css](src/client/styles.css)（轮末横幅、页签标题、
-  工作区标签栏与隐藏宿主改动卡片规则）拼入单个 `<style data-plugin="dsh-repo-atelier">`。
-  `vcs` 命名空间合并注册 Repo Atelier 词条和[插件入口文案](src/client/entry-locales.ts)，
-  涵盖引导卡片、快捷键、轮末横幅与全局工作台的八语字典。
   未知 locale 跟随宿主回退到英文。
   插件列表展示名与描述位于 `locale/*.json`。
+- **按需加载面板**：每个页面都会加载所有插件的 `client.js`，而多数访问不打开面板。
+  因此 `client.js` 只含入口，即引导卡片、快捷键、页签标题、轮末横幅、导航图标与设置。
+  面板和工作台由 [panel-chunk.tsx](src/client/panel-chunk.tsx) 汇总，构建为 `client.panel.js`，启动后在后台下载，
+  两者之一首次显示时才执行。
+  - [lazy-panel.tsx](src/client/lazy-panel.tsx) 决定何时下载，并在文件到达前显示等待、失败与重试，原因写在文件开头。
+  - 样式与词条也分成两份。`client.js` 启动时插入 `<style data-plugin="dsh-repo-atelier">`，
+    内容是 [styles.css](src/client/styles.css)（轮末横幅、页签标题与隐藏宿主改动卡片规则），
+    并注册 `vcs` 词条，内容是[插件入口文案](src/client/entry-locales.ts)和入口用到的
+    [Repo Atelier 词条](src/client/early-panel-locales.ts)；`test/i18n.test.mts` 保证后者与包内一致。
+    面板加载后再插入 `<style data-plugin="dsh-repo-atelier/panel">`，
+    内容是 `atelierStyles('--dsw-')` 与 [panel.css](src/client/panel.css)，并注册 `vcs.panel` 词条，
+    内容是 Repo Atelier 全部词条和[工作台文案](src/client/workbench-locales.ts)。
+    停用插件会撤除两份。
+  - 面板加载前收到的命令与视图跳转由 `@miorin/repo-atelier` 保留，面板显示后立即执行。
 
 ### 构建与类型
 
@@ -185,14 +195,17 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 | 源码 | 产物 | 形态 |
 | --- | --- | --- |
 | `src/host/index.ts` | `index.js` | ESM，Node；`../lib/*.js` 说明符改写为 `./lib/*.js` 并保持 external |
-| `src/client/index.tsx` | `client.js`、`client.js.map` | 压缩后的单文件 CommonJS 和它的源码映射，内联 Repo Atelier 面板，外套 `window.__ModuleLoader__.load({ id, factory })` |
+| `src/client/index.tsx` | `client.js`、`client.js.map` | 压缩后的单文件 CommonJS 和它的源码映射，外套 `window.__ModuleLoader__.load({ id, factory })` |
+| `src/client/panel-chunk.tsx` | `client.panel.js`、`client.panel.js.map` | 形态同上，内联 Repo Atelier 面板与工作台，登记为 `client.js` 的分块 |
 | `src/lib/repo-atelier.ts` | `lib/repo-atelier.js` | 打包 `@miorin/repo-atelier` 的 `core` 与 `node` |
 | 其余 `src/lib/**/*.ts` | `lib/**/*.js` | 每个模块单独产出，相对说明符保留 |
 | `src/client/workbench.ts` | `lib/client/workbench.js` | 供 Node 测试的 ESM，内联共享会话目录判断函数 |
 | 其余 `src/client/**/*.ts` | `lib/client/**/*.js` | 客户端纯模块镜像，供 `node --test` 直接 import |
 
 构建删除源码里已不存在的 `lib/` 产物，`--check` 把它们与落后的产物一样报为过期。
-`client.js` 只把宿主模块表提供的 `react`、`react/jsx-runtime` 与 `@deepseek-ai/*` 设为 external，其余内联。
+两个浏览器文件只把宿主模块表提供的 `react`、`react/jsx-runtime` 与 `@deepseek-ai/*` 设为 external，其余内联。
+两者都用到的模块只打包进 `client.js`，面板从那里读取它们的导出，因此共享的 store 只有一份。
+拆分方法写在 [client-panel.mts](scripts/client-panel.mts)。
 Git 忽略这些产物。安装依赖和 `npm test` 都会生成它们，打包时 `lib/client/` 随 `lib/` 一并收录。
 `@miorin/repo-atelier`、`@miorin/dsh-plugin-knobs-ui` 与 `@miorin/dsh-session-list` 均列为 `devDependencies`，
 发布时钉死精确版本。

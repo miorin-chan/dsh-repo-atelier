@@ -8,6 +8,10 @@
  * application-wide shortcut. Reads and writes go through the authenticated
  * `/api/vcs.*` routes; writes only happen from explicit header, branch,
  * remote-branch, tag, or commit actions.
+ *
+ * Every page loads this module, so the panel and the workbench stay out of it:
+ * `panel-chunk.tsx` brings them, with their dictionaries and stylesheet, when
+ * one of them is first shown.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -21,20 +25,16 @@ import type { SlotComponent, Translate } from '@deepseek-ai/dsh-client-ui-slots'
 
 import {
   ATELIER_TOKEN_PREFIX,
-  atelierStyles,
   createTabTitleStore,
   createTurnSummaryStore,
   createWorkspaceCache,
-  DICTIONARIES,
   fallbackTabTitleSnapshot,
   formatTabTitle,
   handoffReadingState,
   provideAtelierPrimitives,
   provideAtelierTokenPrefix,
-  RepoAtelier,
   sendPanelCommand,
   Tooltip,
-  ViewErrorBoundary,
 } from '@miorin/repo-atelier/react'
 import type {
   AtelierPrimitives,
@@ -44,7 +44,10 @@ import type {
   TurnGraphTarget,
 } from '@miorin/repo-atelier/react'
 import { withKnobsLabels } from '@miorin/dsh-plugin-knobs-ui'
+import { EARLY_PANEL_DICTIONARIES } from './early-panel-locales.js'
 import { ENTRY_DICTIONARIES } from './entry-locales.js'
+import { createLazyPart, LazyPanel } from './lazy-panel.jsx'
+import type { PanelFile, RetryButtonProps } from './lazy-panel.jsx'
 import {
   OVERVIEW_SHORTCUT_ID, SHORTCUT_DEFAULTS, SHORTCUT_ID, TILE_SHORTCUT_ID, WORKBENCH_SHORTCUT_ID, mainSessionId,
   registerWorkspaceClose, registerWorkspaceRefresh, sidebarRefreshBinding, workspaceCloseBinding, workspaceRefreshBinding,
@@ -74,24 +77,25 @@ import type {
   WorkbenchWorkspaceItem,
   WorkspacesSnapshot,
 } from './workbench.js'
-import {
-  WorkbenchDetailSettings,
-  WorkbenchNavIcon,
-  WorkbenchPage,
-} from './WorkbenchView.jsx'
-import type { HostSwitchProps, UseWorkspacesHook, WorkspaceIcons } from './WorkbenchView.jsx'
-import pluginStyles from './styles.css'
+import { WorkbenchDetailSettings, WorkbenchNavIcon } from './WorkbenchEntry.jsx'
+import type { HostSwitchProps } from './WorkbenchEntry.jsx'
+import type { UseWorkspacesHook, WorkspaceIcons } from './WorkbenchView.jsx'
+import entryStyles from './styles.css'
+
+/** `panel-chunk.tsx`, which the build writes to `client.panel.js`. */
+declare const __DSH_LOAD_PANEL__: PanelFile<typeof import('./panel-chunk.jsx')>
 
 /**
- * The panel's locale namespace.
+ * The locale namespaces of the entry points and of the panel.
  *
- * Its key domain is the open string: pluralized copy selects one of a base
+ * Their key domain is the open string: pluralized copy selects one of a base
  * key's CLDR categories at runtime (`format.ts`), so the eight dictionaries
  * legitimately differ in which category keys they carry.
  */
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
     vcs: string
+    'vcs.panel': string
   }
 }
 
@@ -101,8 +105,10 @@ declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
   }
 }
 
-/** Locale namespace owned by this plugin. */
+/** Locale namespace of the entry points, registered at startup. */
 const NS = 'vcs'
+/** Locale namespace of the panel and the workbench, registered when they load. */
+const PANEL_NS = 'vcs.panel'
 
 /**
  * Right-Sidebar identity: the type's id (also the key its body and title
@@ -110,16 +116,16 @@ const NS = 'vcs'
  */
 /** Sidebar tab type id; it predates the rename and stays so restored layouts keep the tab. */
 const TAB_ID = 'dsh-vcs-panel'
-/** The panel's dictionaries, the copy of this plugin's own entry points, and the shared settings text. */
+/** The copy of this plugin's own entry points, the panel copy they show, and the shared settings text. */
 const LOCALE_DICTIONARIES = Object.freeze(withKnobsLabels({
-  en: { ...DICTIONARIES.en, ...ENTRY_DICTIONARIES.en },
-  zh: { ...DICTIONARIES.zh, ...ENTRY_DICTIONARIES.zh },
-  ja: { ...DICTIONARIES.ja, ...ENTRY_DICTIONARIES.ja },
-  es: { ...DICTIONARIES.es, ...ENTRY_DICTIONARIES.es },
-  fr: { ...DICTIONARIES.fr, ...ENTRY_DICTIONARIES.fr },
-  de: { ...DICTIONARIES.de, ...ENTRY_DICTIONARIES.de },
-  ru: { ...DICTIONARIES.ru, ...ENTRY_DICTIONARIES.ru },
-  pt: { ...DICTIONARIES.pt, ...ENTRY_DICTIONARIES.pt },
+  en: { ...EARLY_PANEL_DICTIONARIES.en, ...ENTRY_DICTIONARIES.en },
+  zh: { ...EARLY_PANEL_DICTIONARIES.zh, ...ENTRY_DICTIONARIES.zh },
+  ja: { ...EARLY_PANEL_DICTIONARIES.ja, ...ENTRY_DICTIONARIES.ja },
+  es: { ...EARLY_PANEL_DICTIONARIES.es, ...ENTRY_DICTIONARIES.es },
+  fr: { ...EARLY_PANEL_DICTIONARIES.fr, ...ENTRY_DICTIONARIES.fr },
+  de: { ...EARLY_PANEL_DICTIONARIES.de, ...ENTRY_DICTIONARIES.de },
+  ru: { ...EARLY_PANEL_DICTIONARIES.ru, ...ENTRY_DICTIONARIES.ru },
+  pt: { ...EARLY_PANEL_DICTIONARIES.pt, ...ENTRY_DICTIONARIES.pt },
 }))
 /** DSH's theme publishes the panel's design tokens under this prefix. */
 const DSH_TOKEN_PREFIX = '--dsw-'
@@ -382,12 +388,26 @@ function dshPrimitives(): (AtelierPrimitives & WorkspaceIcons) | null {
   }
 }
 
-/** Extract the native Switch component from DSH's ui-primitives module, when present. */
-function hostSwitchOf(primitives: AtelierPrimitives | null): ComponentType<HostSwitchProps> | undefined {
-  const candidate = (primitives as unknown as { readonly Switch?: unknown } | null)?.Switch
+/** One component of DSH's ui-primitives module, when present. */
+function hostComponent<Props>(primitives: AtelierPrimitives | null, name: 'Button' | 'Switch'): ComponentType<Props> | undefined {
+  const candidate = (primitives as Readonly<Record<string, unknown>> | null)?.[name]
   return typeof candidate === 'function' || (typeof candidate === 'object' && candidate !== null)
-    ? candidate as ComponentType<HostSwitchProps>
+    ? candidate as ComponentType<Props>
     : undefined
+}
+
+/** Retry button for a shell without ui-primitives. */
+function PlainButton({ onClick, children }: RetryButtonProps) {
+  return <button type="button" onClick={onClick}>{children}</button>
+}
+
+/** Add one stylesheet to the page, and return its removal. */
+function addStyles(part: string, css: string): () => void {
+  const style = document.createElement('style')
+  style.dataset.plugin = part
+  style.textContent = css
+  document.head.appendChild(style)
+  return () => { style.remove() }
 }
 
 /** Register the unbound global shortcut that opens or closes the VCS workbench panel. */
@@ -439,7 +459,8 @@ export function apply(ctx: Context): void {
   // set; its two calls are the only slot service surface this entry uses.
   const slots = (ctx as unknown as { readonly slots: SlotRegistryFace }).slots
   const primitives = dshPrimitives()
-  const hostSwitch = hostSwitchOf(primitives)
+  const hostSwitch = hostComponent<HostSwitchProps>(primitives, 'Switch')
+  const RetryButton = hostComponent<RetryButtonProps>(primitives, 'Button') ?? PlainButton
   ctx.effect(() => {
     provideAtelierPrimitives(primitives)
     provideAtelierTokenPrefix(DSH_TOKEN_PREFIX)
@@ -449,13 +470,17 @@ export function apply(ctx: Context): void {
     }
   }, 'dsh-repo-atelier: primitives and tokens')
   ctx.effect(() => ctx.locale.register(NS, LOCALE_DICTIONARIES), 'dsh-repo-atelier: locale')
-  ctx.effect(() => {
-    const style = document.createElement('style')
-    style.dataset.plugin = 'dsh-repo-atelier'
-    style.textContent = `${atelierStyles(DSH_TOKEN_PREFIX)}\n${pluginStyles}`
-    document.head.appendChild(style)
-    return () => { style.remove() }
-  }, 'dsh-repo-atelier: styles')
+  ctx.effect(() => addStyles('dsh-repo-atelier', entryStyles), 'dsh-repo-atelier: styles')
+
+  // The panel and the workbench share one chunk, which brings their copy and stylesheet.
+  const panel = createLazyPart(__DSH_LOAD_PANEL__, part => {
+    const disposers = [
+      ctx.locale.register(PANEL_NS, part.PANEL_DICTIONARIES),
+      addStyles('dsh-repo-atelier/panel', part.panelStyles(DSH_TOKEN_PREFIX)),
+    ]
+    return [part, () => { for (const dispose of disposers) dispose() }]
+  })
+  ctx.effect(() => () => { panel.dispose() }, 'dsh-repo-atelier: panel')
 
   ctx.effect(() => ctx.uiConversation.events.register(createTurnChangesDefinition()), 'dsh-repo-atelier: turn changes')
 
@@ -476,6 +501,7 @@ export function apply(ctx: Context): void {
   }, 'dsh-repo-atelier: turn summaries and workspace cache')
 
   const t: Translate = ctx.locale.bind(NS)
+  const panelTranslate: Translate = ctx.locale.bind(PANEL_NS)
   const tabTitles = createTabTitleStore()
   ctx.effect(() => () => { tabTitles.dispose() }, 'dsh-repo-atelier: tab titles')
 
@@ -666,32 +692,36 @@ export function apply(ctx: Context): void {
     }, [props.sessionId, workspaceItems])
     const canOpenWorkbench = workbenchEnabled && sessionWorkspace !== null
       && typeof readOptionalService<ClientLayoutService>(ctx, 'layout')?.selectPanel === 'function'
-    const panelT = props.t ?? t
+    const panelT = props.t ?? panelTranslate
     const refreshBinding = useSyncExternalStore(subscribeShortcutCatalog, getSidebarRefreshBinding)
 
     return (
-      <ViewErrorBoundary key={props.sessionId} t={t}>
-        <RepoAtelier
-          {...props}
-          scopeId={props.sessionId}
-          locale={locale}
-          visible={tab.visible}
-          focusRequest={focusRequest}
-          presentation={presentation}
-          turnGraph={turnGraph}
-          viewJump={canOpenWorkbench ? {
-            direction: 'up-left',
-            label: panelT('workbench.openInWorkbench'),
-            title: panelT('workbench.openInWorkbenchTitle', { name: workspaceDisplayName(sessionWorkspace) }),
-            onJump: () => { openWorkbenchFromSession(props.sessionId, sessionWorkspace.workspaceId) },
-          } : undefined}
-          refreshShortcut={refreshBinding}
-          cache={workspaceCache}
-          workspaceKey={sessionWorkspace?.path ?? null}
-          activityAt={workspaceActivityAt(sessionWorkspace, props.sessionId, sessionsById)}
-          onTitleChange={onTitleChange}
-        />
-      </ViewErrorBoundary>
+      <LazyPanel part={panel} t={panelT} Button={RetryButton}>
+        {({ RepoAtelier, ViewErrorBoundary }) => (
+          <ViewErrorBoundary key={props.sessionId} t={panelT}>
+            <RepoAtelier
+              {...props}
+              scopeId={props.sessionId}
+              locale={locale}
+              visible={tab.visible}
+              focusRequest={focusRequest}
+              presentation={presentation}
+              turnGraph={turnGraph}
+              viewJump={canOpenWorkbench ? {
+                direction: 'up-left',
+                label: panelT('workbench.openInWorkbench'),
+                title: panelT('workbench.openInWorkbenchTitle', { name: workspaceDisplayName(sessionWorkspace) }),
+                onJump: () => { openWorkbenchFromSession(props.sessionId, sessionWorkspace.workspaceId) },
+              } : undefined}
+              refreshShortcut={refreshBinding}
+              cache={workspaceCache}
+              workspaceKey={sessionWorkspace?.path ?? null}
+              activityAt={workspaceActivityAt(sessionWorkspace, props.sessionId, sessionsById)}
+              onTitleChange={onTitleChange}
+            />
+          </ViewErrorBoundary>
+        )}
+      </LazyPanel>
     )
   }
 
@@ -758,7 +788,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register({
     name: 'sidebar.right.pane.tab',
     key: TAB_ID,
-    locale: NS,
+    locale: PANEL_NS,
   }, SidebarVcsView)), 'dsh-repo-atelier: sidebar tab body')
 
   ctx.effect(() => slots.inject('sidebar.right.pane.tab.title', () => slots.register({
@@ -858,26 +888,31 @@ export function apply(ctx: Context): void {
     const focusRequest = useSyncExternalStore(subscribeWorkbenchFocus, getWorkbenchFocus)
     const closeBinding = useSyncExternalStore(subscribeShortcutCatalog, getCloseBinding)
     const refreshBinding = useSyncExternalStore(subscribeShortcutCatalog, getWorkspaceRefreshBinding)
+    const panelT = props.t ?? panelTranslate
     return (
-      <WorkbenchPage
-        t={props.t ?? t}
-        locale={locale}
-        useWorkspaces={props.useWorkspaces}
-        icons={primitives ?? undefined}
-        workspaceSelection={workspaceSelection}
-        closeBinding={closeBinding}
-        refreshBinding={refreshBinding}
-        workspaceCache={workspaceCache}
-        focusRequest={focusRequest}
-        getCurrentSessionId={() => {
-          const sessions = readOptionalService<ClientSessionList>(ctx, 'sessions')
-          return mainSessionId(sessions?.list?.getSnapshot?.())
-        }}
-        getSessionsById={getHostSessionsById}
-        subscribeSessions={subscribeHostSessions}
-        canOpenSessionTarget={canOpenSessionTarget}
-        onOpenInSession={openSessionFromWorkbench}
-      />
+      <LazyPanel part={panel} t={panelT} Button={RetryButton}>
+        {({ WorkbenchPage }) => (
+          <WorkbenchPage
+            t={panelT}
+            locale={locale}
+            useWorkspaces={props.useWorkspaces}
+            icons={primitives ?? undefined}
+            workspaceSelection={workspaceSelection}
+            closeBinding={closeBinding}
+            refreshBinding={refreshBinding}
+            workspaceCache={workspaceCache}
+            focusRequest={focusRequest}
+            getCurrentSessionId={() => {
+              const sessions = readOptionalService<ClientSessionList>(ctx, 'sessions')
+              return mainSessionId(sessions?.list?.getSnapshot?.())
+            }}
+            getSessionsById={getHostSessionsById}
+            subscribeSessions={subscribeHostSessions}
+            canOpenSessionTarget={canOpenSessionTarget}
+            onOpenInSession={openSessionFromWorkbench}
+          />
+        )}
+      </LazyPanel>
     )
   }
 
@@ -901,7 +936,7 @@ export function apply(ctx: Context): void {
       disposeMain = slots.inject('main', () => slots.register({
         name: 'main',
         key: WORKBENCH_PANEL_ID,
-        locale: NS,
+        locale: PANEL_NS,
       }, MainWorkbenchView))
       disposeNav = slots.inject('sidebar.panellist', () => slots.register({
         name: 'sidebar.panellist',

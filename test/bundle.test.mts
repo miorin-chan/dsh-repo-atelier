@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import {
   createMemoryStorage,
@@ -117,6 +117,15 @@ function makeTestStatusAnswer(name, branchName = 'main') {
   }
 }
 
+/** Render a page as it looks once `client.panel.js` has loaded, which only the first call waits for. */
+async function showPanel(page) {
+  const { part } = page.props
+  part.load()
+  while (part.getSnapshot().status === 'loading') await new Promise(resolve => { setImmediate(resolve) })
+  assert.equal(part.getSnapshot().status, 'ready')
+  return page.type(page.props)
+}
+
 /** Unwrap a single outer `Tooltip` wrapper in shallow element tests. */
 function renderTooltip(node) {
   return typeof node?.type === 'function' ? node.type(node.props) : node
@@ -153,7 +162,7 @@ test('the packaged workbench module loads without local dependencies', async () 
 test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and Turn-tail entry', async () => {
   const pendingEffects = []
   let capturingEffects = false
-  const { plugin } = loadBundle({
+  const { plugin, loaded } = loadBundle({
     onEffect: fn => {
       if (capturingEffects) pendingEffects.push(fn)
     },
@@ -257,7 +266,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.deepEqual(Object.keys(dictionary).sort(), [...DSH_LOCALES].sort())
     for (const entries of Object.values(dictionary)) {
       assert.equal(typeof entries['view.label'], 'string')
-      assert.equal(typeof entries['diff.loading'], 'string')
+      assert.equal('diff.loading' in entries, false, 'panel copy waits for the panel')
       assert.equal(typeof entries['turn.openHint'], 'string')
       assert.equal(typeof entries['turn.openSummary'], 'string')
       assert.equal(typeof entries['turn.filesChanged.other'], 'string')
@@ -275,9 +284,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.deepEqual(commands.slice(1).map(command => command.label()), ['切换版本工作台仓库栏', '切换版本工作台平铺'])
 
     assert.equal(styles.length, 1)
-    assert.match(styles[0].textContent, /\.vcs-root/)
-    assert.match(styles[0].textContent, /\.vcs-diff-body/)
-    assert.match(styles[0].textContent, /\.vcs-graph/)
+    assert.doesNotMatch(styles[0].textContent, /\.vcs-(?:root|diff-body|graph|ws-bar)\b/u, 'panel styles wait for the panel')
     assert.match(styles[0].textContent, /\[data-turn-tail\] \[data-changed-files\]:not\(\.vcs-turn-outside \[data-changed-files\]\) \{\s*display: none !important;/u)
     assert.match(styles[0].textContent, /\.vcs-turn-banner/)
     assert.match(styles[0].textContent, /\.vcs-turn-stat/)
@@ -285,6 +292,9 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.match(styles[0].textContent, /\.vcs-tab-title/)
     assert.match(styles[0].textContent, /\.vcs-tab-icon/)
     assert.match(styles[0].textContent, /\[data-script='alphabetic'\]:lang\(zh\)/)
+    for (const shared of ['working-badge', 'add', 'del']) {
+      assert.match(styles[0].textContent, new RegExp(`\\.vcs-${shared} \\{`, 'u'), 'the turn banner shows before the panel loads')
+    }
     assert.doesNotMatch(styles[0].textContent, /data-surface|--atelier-/u)
 
     // The fold that publishes "this Turn changed files" has no view target.
@@ -325,7 +335,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     )
     const body = registrations[0]
     assert.equal(body.options.key, 'dsh-vcs-panel')
-    assert.equal(body.options.locale, 'vcs')
+    assert.equal(body.options.locale, 'vcs.panel')
     assert.equal(typeof body.component, 'function')
     const title = registrations[1]
     assert.equal(title.options.key, 'dsh-vcs-panel')
@@ -341,12 +351,30 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.equal(fallbackIcon.props.className, 'vcs-tab-icon')
     assert.equal(fallbackLabel.props.className, 'vcs-tab-label')
     assert.equal(fallbackLabel.props.children, '版本工作台')
-    // The body follows the active language and passes the one-shot focus
-    // request through to the panel.
-    const bodyTree = body.component({
+    // The first page to show the panel loads it, with its copy and styles.
+    const { size } = statSync(BUNDLE_URL)
+    assert.ok(size < 256 * 1024, `client.js should hold only the entry (<256 KiB), got ${size} bytes`)
+    assert.deepEqual(loaded.loadedChunks, [])
+    const bodyTree = await showPanel(body.component({
       sessionId: 'session-1',
       useTabInfo: () => ({ tab: { visible: false, navigation: { revision: 0 } } }),
-    })
+    }))
+    assert.deepEqual(loaded.loadedChunks, ['client.panel.js'])
+    const panelDictionary = ctx.locale.getNamespace('vcs.panel')
+    assert.deepEqual(Object.keys(panelDictionary).sort(), [...DSH_LOCALES].sort())
+    for (const entries of Object.values(panelDictionary)) {
+      assert.equal(typeof entries['diff.loading'], 'string')
+      assert.equal(typeof entries['workbench.openInWorkbench'], 'string')
+    }
+    assert.equal(styles.length, 2)
+    const panelStyles = styles[1].textContent
+    assert.match(panelStyles, /\.vcs-diff-body[\s\S]*\.vcs-ws-bar/u, "the workbench's rules follow the panel's own")
+    assert.match(panelStyles, /\.vcs-graph/u)
+    assert.ok(panelStyles.lastIndexOf('--vcs-header-height: 38px;') > panelStyles.indexOf('.vcs-diff-body'))
+    assert.doesNotMatch(panelStyles, /--atelier-/u)
+
+    // The body follows the active language and passes the one-shot focus
+    // request through to the panel.
     assert.equal(bodyTree.props.children.props.locale, 'zh')
     assert.equal(bodyTree.props.children.props.focusRequest, 0)
     assert.equal(typeof bodyTree.props.children.props.onTitleChange, 'function')
@@ -465,10 +493,10 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.deepEqual(sidebarOpened[1], ['vcs', { params: { scopeId: 'session-1', graphs: [graph] } }])
     renderTooltip(renderBanner({ ...props, sessionId: 'background' }).props.children).props.onClick()
     assert.equal(sidebarOpened.length, 2, 'a retained transcript cannot navigate the visible session')
-    const navigated = body.component({
+    const navigated = await showPanel(body.component({
       sessionId: 'session-1',
       useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 6, params: { scopeId: 'session-1', graphs: [graph] } } } }),
-    })
+    }))
     assert.deepEqual(navigated.props.children.props.turnGraph, { scopeId: 'session-1', revision: 6, graphs: [graph] })
     const [, right] = withCounts.props.children
     const [stat, popout] = right.props.children
@@ -583,9 +611,9 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
 
     // Every registration is owned by an effect, so unload removes it.
     for (const effect of effects) assert.equal(typeof effect.label, 'string')
-    const style = styles[0]
     const localeDisposer = effects.find(effect => effect.label.includes('locale'))?.disposer
     const styleDisposer = effects.find(effect => effect.label.includes('styles'))?.disposer
+    const panelDisposer = effects.find(effect => effect.label.endsWith(': panel'))?.disposer
     const turnDisposer = effects.find(effect => effect.label.includes('turn changes'))?.disposer
     const summariesDisposer = effects.find(effect => effect.label.includes('turn summaries'))?.disposer
     const tabTitlesDisposer = effects.find(effect => effect.label.includes('tab titles'))?.disposer
@@ -595,9 +623,11 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
     assert.equal(typeof summariesDisposer, 'function')
     assert.equal(typeof tabTitlesDisposer, 'function')
     styleDisposer()
+    panelDisposer()
     summariesDisposer()
     tabTitlesDisposer()
-    assert.equal(style.removed, true)
+    assert.deepEqual(styles.map(style => style.removed), [true, true])
+    assert.equal(ctx.locale.hasNamespace('vcs.panel'), false)
     assert.equal(renderTooltip(title.component({ sessionId: 'session-1' })).props.children[1].props.children, '版本工作台')
     ctx.disposeSync()
     ctx.assertClean()
@@ -711,7 +741,7 @@ test('the panel shortcut opens the page, collapses the Sidebar, and reveals it a
 })
 
 test('only the workspace tab row reserves space for macOS controls, independent of column folding', () => {
-  const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../src/client/panel.css', import.meta.url), 'utf8')
   const bar = css.match(/\[data-platform='darwin'\] \.vcs-ws-bar\s*\{([^}]+)\}/u)?.[1] ?? ''
   assert.match(bar, /height: var\(--dsh-frame-top-clearance, 48px\);/u)
   assert.match(bar, /padding-inline-start: var\(--dsh-frame-leading-clearance, 10px\);/u)
@@ -726,13 +756,13 @@ test('only the workspace tab row reserves space for macOS controls, independent 
 })
 
 test('workspace tabs and the add button keep keyboard focus rings inside the scroll strip', () => {
-  const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../src/client/panel.css', import.meta.url), 'utf8')
   const focus = css.match(/\.vcs-ws-tab button:focus-visible,\s*\.vcs-ws-add:focus-visible\s*\{([^}]+)\}/u)?.[1] ?? ''
   assert.match(focus, /outline-offset: calc\(-1 \* var\(--dsw-focus-ring-width, 2px\)\);/u)
 })
 
 test('workspace search shows focus on its rounded border without a separate outline', () => {
-  const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../src/client/panel.css', import.meta.url), 'utf8')
   const focus = css.match(/\.vcs-ws-search:focus\s*\{([^}]+)\}/u)?.[1] ?? ''
   assert.match(focus, /outline: none;/u)
   assert.match(focus, /border-color: var\(--dsw-alias-state-business-primary\);/u)
@@ -740,7 +770,7 @@ test('workspace search shows focus on its rounded border without a separate outl
 })
 
 test('the workspace chooser hides the idle scrollbar without moving or disabling its rows', () => {
-  const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../src/client/panel.css', import.meta.url), 'utf8')
   assert.match(css, /\.vcs-ws-start:not\(\[data-show-scrollbar\]\)\s*\{[^}]*--dsh-scrollbar-thumb: transparent;/u)
   const list = css.match(/\.vcs-ws-start \.vcs-picker-choices\s*\{([^}]+)\}/u)?.[1] ?? ''
   assert.match(list, /scrollbar-gutter: stable;/u)
@@ -876,6 +906,60 @@ test('SidebarVcsView passes visible and bumps focusRequest on visibility transit
     await roots.unmountAllAsync()
     ctx.disposeSync()
     dom.window.requestAnimationFrame = origWindowRaf
+    globalThis.fetch = previousFetch
+    if (previousSessionStorage !== undefined) Object.defineProperty(globalThis, 'sessionStorage', previousSessionStorage)
+    else Reflect.deleteProperty(globalThis, 'sessionStorage')
+    dom.restore()
+  }
+})
+
+test('a panel that cannot be loaded says so, and loads on a second try', async () => {
+  const dom = installDomEnvironment({ fromUrl: import.meta.url })
+  const previousSessionStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  const previousFetch = globalThis.fetch
+  const previousWarn = console.warn
+  const warnings = []
+  Object.defineProperty(globalThis, 'sessionStorage', { value: createMemoryStorage(), configurable: true, writable: true })
+  globalThis.fetch = async url => jsonResponse(url.startsWith('/api/vcs.repositories') ? makeTestReposAnswer([]) : {})
+  console.warn = (...args) => { warnings.push(args) }
+
+  const chunks = { 'client.panel.js': new URL('./missing/client.panel.js', import.meta.url) }
+  const loaded = loadRealBundle({ chunks })
+  const roots = loaded.createRootManager()
+  const ctx = createTestContext({
+    activeLocale: 'en',
+    services: {
+      uiConversation: { events: { register() { return () => undefined } } },
+      sidebarRight: { mounted: { getSnapshot: () => 's1' }, isExpanded: () => true, active: () => undefined, openTab() {} },
+      sidebarRightTabs: { register() { return () => undefined } },
+    },
+  })
+  ctx.effect(() => ctx.locale.register('common', { en: { 'load.failed': 'Failed to load', retry: 'Retry' } }), "test: DSH's shared texts")
+  const flush = () => roots.act(async () => { await new Promise(resolve => { setImmediate(resolve) }) })
+  try {
+    loaded.plugin.apply(ctx)
+    const view = roots.mountSlot(ctx.slots.require('sidebar.right.pane.tab'), {
+      locale: ctx.locale,
+      ownerProps: { sessionId: 's1', useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }) },
+    })
+    await flush()
+    assert.equal(view.container.querySelector('[role="alert"]')?.textContent, 'Failed to load')
+    assert.equal(warnings.length, 1)
+    const retry = view.container.querySelector('button')
+    assert.equal(retry.textContent, 'Retry')
+
+    delete chunks['client.panel.js']
+    await roots.act(async () => { retry.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+    await flush()
+    assert.equal(view.container.querySelector('[role="alert"]'), null)
+    assert.ok(view.container.querySelector('.vcs-root'), 'the panel replaces the notice')
+    await view.unmountAsync()
+    ctx.disposeSync()
+    ctx.assertClean()
+  } finally {
+    await roots.unmountAllAsync()
+    ctx.disposeSync()
+    console.warn = previousWarn
     globalThis.fetch = previousFetch
     if (previousSessionStorage !== undefined) Object.defineProperty(globalThis, 'sessionStorage', previousSessionStorage)
     else Reflect.deleteProperty(globalThis, 'sessionStorage')
@@ -1028,7 +1112,7 @@ test('client.js injects the renderer and loads with or without DSH primitives', 
   assert.match(bundleText, /@deepseek-ai\/dsh-client-ui-primitives/u)
 })
 
-test('global workbench registers quiet sidebar entry, main panel, settings switch, and unbound toggle shortcut', t => {
+test('global workbench registers quiet sidebar entry, main panel, settings switch, and unbound toggle shortcut', async t => {
   const SwitchPrimitive = props => ({ type: 'dsh-switch', props })
   const { plugin } = loadBundle({
     primitives: {
@@ -1087,7 +1171,7 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
     // The workbench starts with just the session's workspace, above the three columns.
     const main = ctx.slots.require('main')
     assert.equal(main.options.key, 'dsh-repo-atelier-workbench')
-    const emptyTree = main.component({})
+    const emptyTree = await showPanel(main.component({}))
     const emptyPage = emptyTree.type(emptyTree.props)
     assert.match(emptyPage.props.className, /vcs-workbench-empty/)
 
@@ -1095,9 +1179,9 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
       { workspaceId: 'ws-1', title: 'Alpha', path: '/Users/dev/alpha', sessionIds: ['s1'] },
       { workspaceId: 'ws-2', title: 'Beta', path: '/Users/dev/beta', sessionIds: ['s2'] },
     ]
-    const activeTree = main.component({
+    const activeTree = await showPanel(main.component({
       useWorkspaces: selector => selector({ items: workspaces, state: 'idle', phase: 'ready' }),
-    })
+    }))
     const { panel, strip, tabs, add, body } = renderWorkbench(activeTree)
     assert.equal(panel.props.scopeId, 'ws:ws-2')
     assert.equal(panel.props.presentation, undefined, 'main panel uses full width without right-sidebar fullscreen')
@@ -1392,12 +1476,12 @@ test('bidirectional interconnection hands off reading context between right side
 
     // 1. Right sidebar passes an up-left viewJump for a session belonging to a registered workspace.
     const sidebarSlot = ctx.slots.require('sidebar.right.pane.tab')
-    const sidebarTree = sidebarSlot.component({
+    const sidebarTree = await showPanel(sidebarSlot.component({
       sessionId: 's2',
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
       useWorkspaces,
-    })
+    }))
     const sidebarJump = sidebarTree.props.children.props.viewJump
     assert.ok(sidebarJump, 'right sidebar exposes viewJump when workspace matches')
     assert.equal(sidebarJump.direction, 'up-left')
@@ -1405,11 +1489,11 @@ test('bidirectional interconnection hands off reading context between right side
     assert.equal(sidebarJump.title, 'vcs:workbench.openInWorkbenchTitle:Beta')
 
     // Ungrouped session omits viewJump cleanly.
-    const ungroupedTree = sidebarSlot.component({
+    const ungroupedTree = await showPanel(sidebarSlot.component({
       sessionId: 's-orphan',
       useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
       useWorkspaces,
-    })
+    }))
     assert.equal(ungroupedTree.props.children.props.viewJump, undefined)
 
     // Activating the sidebar view jump hands off reading content (preserving tiled + workbench geometry) and opens workbench.
@@ -1426,10 +1510,10 @@ test('bidirectional interconnection hands off reading context between right side
 
     // 2. Global workbench passes a down-right viewJump targeting the workspace's active/recent session.
     const mainSlot = ctx.slots.require('main')
-    const workbenchTree = mainSlot.component({
+    const workbenchTree = await showPanel(mainSlot.component({
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useWorkspaces,
-    })
+    }))
     const { panel: workbenchPanel, add } = renderWorkbench(workbenchTree)
     assert.equal(workbenchPanel.props.scopeId, 'ws:ws-2')
     assert.equal(workbenchPanel.props.focusRequest, 1, 'ascending bumps workbench focusRequest')
@@ -1462,10 +1546,10 @@ test('bidirectional interconnection hands off reading context between right side
     sessionStorage.setItem('vcs:ws:ws-3', JSON.stringify({ repo: '/Users/dev/gamma', node: 'fedcba7654321', nodeChosen: true }))
     add.props.onClick()
     renderWorkbench(workbenchTree).rows.find(row => row.props['aria-description'].endsWith('/gamma')).props.onClick()
-    const gammaPage = mainSlot.component({
+    const gammaPage = await showPanel(mainSlot.component({
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useWorkspaces,
-    })
+    }))
     const { panel: gammaPanel } = renderWorkbench(gammaPage)
     assert.equal(gammaPanel.props.scopeId, 'ws:ws-3')
     const gammaJump = gammaPanel.props.viewJump
@@ -1507,11 +1591,11 @@ test('bidirectional interconnection hands off reading context between right side
     const configSlot = ctx.slots.require('plugins.bundle.config')
     const configTree = configSlot.component({ view: 'page' })
     configTree.type(configTree.props).props.children.props.control.props.onChange(false)
-    const disabledSidebarTree = sidebarSlot.component({
+    const disabledSidebarTree = await showPanel(sidebarSlot.component({
       sessionId: 's2',
       useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
       useWorkspaces,
-    })
+    }))
     assert.equal(disabledSidebarTree.props.children.props.viewJump, undefined)
     ctx.disposeSync()
     ctx.assertClean()
@@ -1523,7 +1607,7 @@ test('bidirectional interconnection hands off reading context between right side
   }
 })
 
-test('host Tooltip primitive wraps entry surfaces and omits native title attributes', () => {
+test('host Tooltip primitive wraps entry surfaces and omits native title attributes', async () => {
   const HostTooltip = ({ children, ...rest }) => ({ type: 'dsh-tooltip', props: rest, children })
   const { plugin } = loadBundle({
     primitives: { Tooltip: HostTooltip },
@@ -1583,19 +1667,19 @@ test('host Tooltip primitive wraps entry surfaces and omits native title attribu
     assert.equal(bannerWrap.children[0].props.title, undefined)
 
     // 3. Sidebar and global workbench both supply structured viewJump metadata for the layout menu's jump item and its host Tooltip.
-    const sidebarTree = ctx.slots.require('sidebar.right.pane.tab').component({
+    const sidebarTree = await showPanel(ctx.slots.require('sidebar.right.pane.tab').component({
       sessionId: 's1',
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
       useWorkspaces,
-    })
+    }))
     assert.equal(sidebarTree.props.children.props.viewJump.direction, 'up-left')
     assert.equal(sidebarTree.props.children.props.viewJump.title, 'vcs:workbench.openInWorkbenchTitle:Alpha')
 
-    const wbPage = ctx.slots.require('main').component({
+    const wbPage = await showPanel(ctx.slots.require('main').component({
       t: (key, vars) => (vars?.name ? `vcs:${key}:${vars.name}` : `vcs:${key}`),
       useWorkspaces,
-    })
+    }))
     const { panel: wbPanel } = renderWorkbench(wbPage)
     assert.equal(wbPanel.props.viewJump.direction, 'down-right')
     assert.equal(wbPanel.props.viewJump.title, 'vcs:workbench.returnToCurrentSessionTitle:Alpha Chat')

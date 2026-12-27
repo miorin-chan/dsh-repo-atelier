@@ -288,11 +288,14 @@ npm pack --dry-run            # preview package contents
 
 The plugin sources in `src/host/`, `src/lib/`, and `src/client/` adapt DSH to Repo Atelier.
 Build tools live in `scripts/*.mts`.
-Git ignores the generated `index.js`, `client.js`, `client.js.map`, `lib/`, and `scripts/*.mjs`.
-The npm package includes both entries and `lib/`, including the `lib/client/` modules used by Node tests.
+Git ignores the generated `index.js`, `client.js`, `client.panel.js`, their source maps, `lib/`, and `scripts/*.mjs`.
+The npm package includes both entries, `client.panel.js`, and `lib/`,
+including the `lib/client/` modules used by Node tests.
 Install dependencies before running `npm run check` on a fresh checkout.
 Use `npm run build` to refresh the artifacts after editing the sources.
-The build inlines Repo Atelier into `client.js` and `lib/repo-atelier.js`.
+The build inlines Repo Atelier into `client.js`, `client.panel.js`, and `lib/repo-atelier.js`.
+`client.panel.js` holds the panel and the workbench.
+The page fetches it soon after the start and runs it when one of them is first shown.
 Both `client.js` and the Node test module `lib/client/workbench.js` bundle the session selection rules
 from `@miorin/dsh-session-list/catalog`.
 The packaged plugin needs no separate session list installation.

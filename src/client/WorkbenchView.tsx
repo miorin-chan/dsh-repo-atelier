@@ -1,13 +1,12 @@
 /**
- * Global VCS workbench UI: the navigation icon, workspace tabs above Repo
- * Atelier's columns, the main panel page, and the plugin settings switch.
+ * Global VCS workbench page: workspace tabs above Repo Atelier's columns. It
+ * loads with the panel; `WorkbenchEntry.tsx` holds what shows before that.
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { ComponentType, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
-import { KnobRow, KnobsPanel } from '@miorin/dsh-plugin-knobs-ui'
 import { RepoAtelier, Tooltip, ViewErrorBoundary } from '@miorin/repo-atelier/react'
 import type { WorkspaceCache } from '@miorin/repo-atelier/react'
 
@@ -15,7 +14,6 @@ import { scriptRuns } from './script-runs.js'
 import { GitBranchIcon } from './TurnTail.jsx'
 import {
   filterWorkspaces,
-  PACKAGE_NAME,
   resolveSessionWorkspaceId,
   resolveWorkspaceTabs,
   resolveWorkspaceTargetSession,
@@ -27,7 +25,6 @@ import {
   workspaceTabLabel,
 } from './workbench.js'
 import type {
-  WorkbenchPreference,
   WorkbenchSessionSummary,
   WorkbenchSessionTarget,
   WorkbenchWorkspaceItem,
@@ -37,21 +34,8 @@ import type {
 
 const SEARCH_THRESHOLD = 6
 
-/** Minimal props of DSH's native Switch primitive when available from the host module table. */
-export interface HostSwitchProps {
-  checked: boolean
-  onChange: (checked: boolean) => void
-  label?: string
-  disabled?: boolean
-}
-
 /** Snapshot selector hook matching DSH's `useWorkspaces` standard prop. */
 export type UseWorkspacesHook = <Selected>(selector: (snapshot: WorkspacesSnapshot) => Selected) => Selected
-
-/** Left-sidebar panel icon matching DSH's built-in Code review quiet monochrome style. */
-export function WorkbenchNavIcon({ size }: { size?: number }) {
-  return <GitBranchIcon size={size ?? 16} />
-}
 
 /** Use the host's sprite when available, with standalone fallbacks for older shells. */
 export type WorkspaceIcons = Partial<Pick<typeof import('@deepseek-ai/dsh-client-ui-primitives'),
@@ -535,53 +519,5 @@ export function WorkbenchPage({
         </ViewErrorBoundary>
       </div>
     </div>
-  )
-}
-
-/** Accessible switch fallback when the host does not expose `Switch` from ui-primitives. */
-function FallbackSwitch({ checked, onChange, label }: HostSwitchProps) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      className="vcs-ws-switch"
-      onClick={() => { onChange(!checked) }}
-    >
-      <span className="vcs-ws-switch-thumb" aria-hidden="true" />
-    </button>
-  )
-}
-
-export interface WorkbenchDetailSettingsProps {
-  view: 'summary' | 'page'
-  preference: WorkbenchPreference
-  SwitchComponent?: ComponentType<HostSwitchProps>
-  t: Translate
-}
-
-/** Plugin detail settings panel (`plugins.bundle.config`) following workspace knobs guidelines. */
-export function WorkbenchDetailSettings({ view, preference, SwitchComponent, t }: WorkbenchDetailSettingsProps) {
-  const enabled = useSyncExternalStore(preference.subscribe, preference.getSnapshot)
-  if (view !== 'page') return null
-  const label = t('settings.workbenchTitle')
-  const SwitchControl = SwitchComponent ?? FallbackSwitch
-  return (
-    <KnobsPanel
-      scope={PACKAGE_NAME}
-      heading={t('settings.section')}
-      note={t('localOnly')}
-      data-dsh-repo-atelier-settings=""
-    >
-      <KnobRow
-        data-dsh-repo-atelier-workbench-setting=""
-        icon={<GitBranchIcon size={16} />}
-        title={label}
-        onTitleClick={() => { preference.setEnabled(!enabled) }}
-        description={t('settings.workbenchHint')}
-        control={<SwitchControl checked={enabled} onChange={next => { preference.setEnabled(next) }} label={label} />}
-      />
-    </KnobsPanel>
   )
 }
