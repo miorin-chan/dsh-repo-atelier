@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-repo-atelier",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
@@ -106,7 +106,7 @@
     "@miorin/dsh-plugin-knobs-ui": "0.1.3",
     "@miorin/dsh-plugin-test-kit": "0.1.1",
     "@miorin/dsh-session-list": "0.2.5",
-    "@miorin/repo-atelier": "link:../../packages/repo-atelier",
+    "@miorin/repo-atelier": "0.1.7",
     "@types/node": "^22.20.5",
     "@types/react": "19.3.3",
     "esbuild": "0.28.2",
