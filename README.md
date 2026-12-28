@@ -96,26 +96,23 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
 - **Inline change tree.** Browse changed files as a collapsible list, or expand any file to read its diff
   in place with sticky headers, unified or split view, and line wrapping (on by default).
   Gap rows between hunks reveal unchanged lines 20 at a time or all at once, and each node keeps what you expanded.
-  **Whole file**, or the button on a file's header, reads files in full with changes marked in place.
+  **Whole file** in the **Rendering** menu shows open files in full with changes marked in place.
   In unified view, a line with only a few words changed is drawn once, with the old text struck through beside the new;
   larger rewrites stay on two lines, and you can choose always one line or always two.
   The display preferences (whole file, split view, line wrap, rewritten lines, keep cursor in view,
   merged staging) live in one **Rendering** menu at every width; only collapse/expand all stays in the Step header.
-- **Files at a version.** **Changed | All files** above the tree adds every unchanged path of the selected commit,
-  stash, or working tree to the same tree, dimmed and loaded one folder at a time;
-  changed, deleted, and staged rows stay where they are.
-  Each changed file's header switches between **Diff** and **Source** (`f`), keeping the line you are on;
-  Source reads the whole file at that version with its changes marked, and unchanged files read as Source.
-  In the current working tree, the pencil in a Source header opens the file for a quick edit.
-  Saving writes the file on disk without staging it, and never overwrites a change made since you opened it.
-  **Jump to file** (`/`) searches every path of that version.
-  Open unchanged folders and files stay open as you move along the timeline.
-- **Follow a file.** Pin an open file or press `p` on its row.
-  Press `Esc` to return to History, move with `↑` or `↓`, then press `→` to read the corresponding line.
-  Unchanged steps show the source even in **Changed**.
-  The panel follows one exact path per repository.
-  If a rename or deletion removes the path, the panel keeps your place until the path reappears.
-  Click the pinned name to return to the card or `×` to stop following and leave it open.
+- **Open any file.** The change tree lists only what the step changed.
+  Double-click a diff line, press `f`, or click **Open** on a file's header to open the whole file at that line.
+  **Files** in the toolbar, or `/`, finds any other file of that version by its tree or its name.
+  Changed lines are marked beside their numbers, and clicking a mark returns to that change.
+  `Esc` returns to the changes with their folds, scroll position, and cursor as you left them.
+- **Edit in place.** Text files of the current working tree are editable as soon as they open;
+  `⌘S` / `Ctrl+S` writes the file on disk without staging it.
+  Unsaved text stays as a draft, marked `●`, while you switch files or commits or reload the page.
+  If an agent or an editor changes the file meanwhile, compare the two texts, keep yours, or load the one on disk.
+  Files in history, in other worktrees, in conflict, or over 512 KB are read-only.
+- **Read one file through History.** With a file open, choose another commit:
+  the panel shows the file as it was there and stays at the same code.
 - **Git & Jujutsu native.** Shows staged and unstaged groups (untracked items marked `U`,
   new additions `A`) and ahead/behind in Git.
   The visible panel follows local Git changes and updates status and history independently.
@@ -233,7 +230,7 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
 | `←` `→`, `Home` `End`, `Delete` | With a workspace tab focused, switch to the previous or next tab, jump to the first or last tab, or close the focused tab |
 | `↑` `↓`, `Enter` | Move through the workspace chooser and open a workspace. In the filter field, `Enter` opens the first match. |
 | `Esc` | Close the temporary **Choose workspace** tab and return to the previous workspace. |
-| `↑` `↓` or `j` `k` | Move through commits, or one stop at a time through tree rows and the hunk headers, lines, and gap rows of open diffs and the lines of open sources (returns to commit header at row 0) |
+| `↑` `↓` or `j` `k` | Move through commits, or one stop at a time through tree rows and the hunk headers, lines, and gap rows of open diffs (returns to commit header at row 0) |
 | `Shift+↑` `↓` or `J` `K`, `PageUp` `PageDown` | Move almost a page: the view scrolls and the cursor moves as far, keeping its place on screen |
 | `[` / `]` | Jump to the previous / next hunk header across files |
 | `s` / `u` | Stage or unstage the file, folder, group, hunk, or line under the cursor in a Git working tree |
@@ -246,8 +243,8 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
 | Right-click / `Shift+F10` | Right-click or activate a branch, remote-branch, tag, or stash badge for its actions; press `Shift+F10` on the branch control for branch actions, on a commit row for commit actions, or on a stash row for stash actions |
 | `Enter`, `Esc` | Confirm or cancel a branch, remote-branch, tag, commit, or stash action dialog |
 | `{` / `}` | Move to the previous / next tree row, skipping the hunk headers and lines of open diffs |
-| `f`, `/` | Read the file under the cursor as its diff or its source, keeping the line; focus **Jump to file** (`Esc` clears it, then returns to the tree) |
-| `p` | Open and follow the file under the cursor, or stop following it. Collapsing its card or all files also stops following. |
+| `f` or double-click, `/` | Open the file under the cursor at that line; search the file names of this version |
+| `Esc`, `⌘S`, `⌘Enter`, `⌘F` | In an open file: return to the changes; save; save and return; find and replace (`Ctrl` on Windows and Linux) |
 | `T`, `/` | Tile the repositories or return to the timeline; search the open Repositories column (both commands can be bound in **Settings → Shortcuts**) |
 | `Space`, `o` | In **All repositories**, expand or fold the burst or shared change under the cursor; open the selected row in its repository |
 | `1`–`7`, `n`, `Esc` | While tiled, step to the next pointer of a state (`Shift` steps back), continue with `n`; `Esc` clears the step, then returns to the timeline |

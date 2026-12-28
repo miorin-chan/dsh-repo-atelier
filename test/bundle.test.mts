@@ -180,6 +180,7 @@ test('apply registers the dictionaries, stylesheet, Sidebar page, Turn fold, and
   let sessionSnapshot = { byId: { s1: { id: 's1', retainedBy: { mainView: 1 } } } }
   const document = {
     visibilityState: 'visible',
+    documentElement: { style: {} },
     head: {
       appendChild(element) { styles.push(element) },
     },
@@ -1127,6 +1128,7 @@ test('global workbench registers quiet sidebar entry, main panel, settings switc
   const previousDocument = globalThis.document
   globalThis.localStorage = localStorage
   globalThis.document = {
+    documentElement: { style: {} },
     head: { appendChild() {} },
     createElement() { return { dataset: {}, textContent: '', remove() {} } },
   }
@@ -1388,6 +1390,7 @@ test('bidirectional interconnection hands off reading context between right side
   globalThis.localStorage = localStorage
   globalThis.sessionStorage = sessionStorage
   globalThis.document = {
+    documentElement: { style: {} },
     head: { appendChild() {} },
     createElement() { return { dataset: {}, textContent: '', remove() {} } },
   }
@@ -1458,12 +1461,12 @@ test('bidirectional interconnection hands off reading context between right side
   try {
     plugin.apply(ctx)
 
-    // Seed sidebar reading state on s2 (tiled, custom repo + commit + files view) and workbench layout on ws:ws-2.
+    // Seed sidebar reading state on s2 (tiled, custom repo + commit + open directory) and workbench layout on ws:ws-2.
     sessionStorage.setItem('vcs:s2', JSON.stringify({
       repo: '/Users/dev/beta/app',
       node: 'abcdef1234567',
       nodeChosen: true,
-      detailView: 'files',
+      treeDirs: ['src/'],
       reposFolded: false,
       historyFolded: true,
     }))
@@ -1503,7 +1506,7 @@ test('bidirectional interconnection hands off reading context between right side
     const handedToWorkbench = JSON.parse(sessionStorage.getItem('vcs:ws:ws-2'))
     assert.equal(handedToWorkbench.repo, '/Users/dev/beta/app')
     assert.equal(handedToWorkbench.node, 'abcdef1234567')
-    assert.equal(handedToWorkbench.detailView, 'files')
+    assert.deepEqual(handedToWorkbench.treeDirs, ['src/'])
     assert.equal(handedToWorkbench.reposFolded, false, 'ascending to workbench keeps the tiles: Repositories opens')
     assert.equal(handedToWorkbench.historyFolded, true, 'and History folds beside it')
     assert.equal(handedToWorkbench.sidebarWidth, 420, 'workbench layout geometry preserved')
@@ -1528,7 +1531,6 @@ test('bidirectional interconnection hands off reading context between right side
       repo: '/Users/dev/beta/next',
       node: '1122334455667',
       nodeChosen: true,
-      detailView: 'changes',
       reposFolded: false,
       historyFolded: true,
       sidebarWidth: 360,
@@ -1616,6 +1618,7 @@ test('host Tooltip primitive wraps entry surfaces and omits native title attribu
   const previousDocument = globalThis.document
   globalThis.localStorage = createMemoryStorage()
   globalThis.document = {
+    documentElement: { style: {} },
     head: { appendChild() {} },
     createElement() { return { dataset: {}, textContent: '', remove() {} } },
   }
