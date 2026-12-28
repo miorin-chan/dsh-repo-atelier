@@ -170,7 +170,7 @@ html[data-platform='darwin'] .vcs-ws-bar {
   pointer-events: none;
 }
 
-.vcs-ws-tab:is([data-selected], :hover, :focus-within) .vcs-ws-close {
+.vcs-ws-tab:is([data-selected], :focus-within) .vcs-ws-close {
   opacity: 1;
   pointer-events: auto;
 }
@@ -184,6 +184,10 @@ html[data-platform='darwin'] .vcs-ws-bar {
 }
 
 @media (hover: hover) {
+  .vcs-ws-tab:hover .vcs-ws-close {
+    opacity: 1;
+    pointer-events: auto;
+  }
   .vcs-ws-tab:not([data-selected]):hover,
   .vcs-ws-tab .vcs-ws-close:hover,
   .vcs-ws-add:hover {
