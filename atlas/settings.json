@@ -1,18 +1,6 @@
 {
   "version": 1,
   "owner": "@miorin/dsh-repo-atelier",
-  "flags": {
-    "workflowImpact": {
-      "en": "At the end of a turn, changes in the workspace appear as a summary. Click it to review individual files in the right sidebar. Files outside the workspace are still listed below.",
-      "zh": "每轮结束后，对话里只汇总工作区内的改动。点横幅到右侧栏逐个查看文件。工作区外的改动仍在下方列出。",
-      "ja": "各ターンの終了時、ワークスペース内の変更は概要だけが表示されます。バナーをクリックすると右サイドバーでファイルごとに確認できます。ワークスペース外の変更は引き続き下に一覧表示されます。",
-      "de": "Am Ende jeder Runde sehen Sie für den Arbeitsbereich eine Zusammenfassung der Änderungen. Klicken Sie darauf, um einzelne Dateien in der rechten Seitenleiste zu prüfen. Dateien außerhalb des Arbeitsbereichs bleiben darunter aufgelistet.",
-      "es": "Al final de cada turno, los cambios del espacio de trabajo aparecen en un resumen. Haga clic en él para revisar cada archivo en la barra lateral derecha. Los archivos externos siguen en la lista de abajo.",
-      "fr": "À la fin de chaque tour, les modifications de l’espace de travail sont résumées dans un bandeau. Cliquez dessus pour examiner chaque fichier dans le volet droit. Les fichiers externes restent listés en dessous.",
-      "pt": "Ao fim de cada turno, a conversa mostra um resumo das alterações no espaço de trabalho. Clique nele para revisar cada arquivo na barra lateral direita. Os arquivos externos continuam listados abaixo.",
-      "ru": "После каждого хода в чате видна сводка изменений в рабочей области. Нажмите на неё, чтобы просмотреть файлы по отдельности на правой панели. Файлы вне рабочей области по-прежнему перечислены ниже."
-    }
-  },
   "items": [
     {
       "id": "enabled",
