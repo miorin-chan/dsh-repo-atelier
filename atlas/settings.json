@@ -2,7 +2,7 @@
   "version": 1,
   "owner": "@miorin/dsh-repo-atelier",
   "flags": {
-    "significantWorkflowChange": {
+    "workflowImpact": {
       "en": "At the end of a turn, changes in the workspace appear as a summary. Click it to review individual files in the right sidebar. Files outside the workspace are still listed below.",
       "zh": "每轮结束后，对话里只汇总工作区内的改动。点横幅到右侧栏逐个查看文件。工作区外的改动仍在下方列出。",
       "ja": "各ターンの終了時、ワークスペース内の変更は概要だけが表示されます。バナーをクリックすると右サイドバーでファイルごとに確認できます。ワークスペース外の変更は引き続き下に一覧表示されます。",
