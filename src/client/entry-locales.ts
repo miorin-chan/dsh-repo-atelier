@@ -2,7 +2,7 @@
  * Copy for the DSH entry points around the panel, which every page loads: the
  * sidebar guide card, the session shortcuts, the turn-tail entry, the
  * workbench's sidebar row, and the plugin detail toggle. It registers under the
- * `vcs` namespace; the panel and the workbench bring theirs under `vcs.panel`.
+ * `vcs` namespace. Repo Atelier adds the panel copy under `vcs.panel`.
  */
 
 import type { LocaleDict } from '@miorin/repo-atelier/react'

@@ -36,19 +36,12 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   each headed by its name over a row of its actions; one layout button at the top right folds and unfolds columns.
   A narrow Sidebar shows one column at a time, and **Changes only** gives the diff the full width.
 - **Workspace tabs.** Open **VCS workbench** in the left sidebar for a full-width view outside a conversation.
-  Use `+` to open a temporary **Choose workspace** tab.
-  Press it again to refocus the same chooser.
-  The list puts recent choices first and marks open workspaces and the current session's workspace.
-  With more than six registered workspaces, you can filter by name or path.
-  Your choice replaces the temporary tab or switches to the workspace's existing tab.
-  Press `Esc` or close the temporary tab to return to the previous workspace.
-  Closing the last workspace shows the same chooser, which stays open across reloads.
-  The workbench remembers the tab order and the active workspace.
-  Scroll horizontally to see more tabs.
+  Use `+` to choose a workspace or `Esc` to cancel.
+  See [Atelier](../../packages/dsh-atelier/DESIGN.md) for navigation.
   Within the same browser session, each workspace keeps its reading position across tab switches and page reloads.
   You can hide the left sidebar entry on the plugin detail page.
-- **Move between the Sidebar and the workbench.** Click the leftmost visible column's title
-  with its diagonal arrow (`↖ title` from the Sidebar, `title ↘` from the workbench).
+- **Move between the Sidebar and the workbench.** Open the layout menu at the top right
+  and choose the diagonal arrow (`↖` from the Sidebar, `↘` from the workbench).
   From the Sidebar, it activates or opens the session's workspace tab and keeps tiled view if active.
   From the workbench, it opens a session's `VCS` tab in the active workspace and exits tiled view.
   Both directions carry over the repository, selection, open files, and reading position.
@@ -65,7 +58,7 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   **Load limit** there caps how many repositories the panel reads (50 by default, up to 500 or no limit).
   The panel stores shared discovery rules as relative paths in `.dsh/repositories.json` under the session directory
   or the active workspace root, and stores Repo Atelier's batch scope and concurrency in `.dsh/repo-atelier.json`,
-  so the sidebar and the global workbench in that workspace share them across restarts.
+  so both views share these settings across restarts when they use the same directory.
   Use **Scan for unlisted repositories** in **Manage repositories** to look for additional repositories there.
   Add the results you want to the draft, then save to update discovery.
 - **Tiled repositories.** **Tile repositories** in the Repositories header (`T`) folds History and widens the column
@@ -261,8 +254,9 @@ Discovering and managing Jujutsu sibling workspaces requires **jj 0.47+** and re
 The current workspace remains available for browsing without them.
 
 Source builds link `@miorin/repo-atelier` from `../../packages/repo-atelier`
-and `@miorin/dsh-session-list` from `../../packages/dsh-session-list`.
-In a fresh checkout, run `pnpm install --frozen-lockfile` in each linked package and then in the plugin directory.
+and `@miorin/dsh-atelier` from `../../packages/dsh-atelier`.
+In a fresh checkout, follow [Atelier's build instructions](../../packages/dsh-atelier/README.md) first.
+Run `pnpm install --frozen-lockfile` in the Repo Atelier package and then in the plugin directory.
 Add the plugin directory using either of these methods.
 
 - **In DSH:** Open **Plugins → Add plugin** and select the directory.
@@ -290,13 +284,12 @@ The npm package includes both entries, `client.panel.js`, and `lib/`,
 including the `lib/client/` modules used by Node tests.
 Install dependencies before running `npm run check` on a fresh checkout.
 Use `npm run build` to refresh the artifacts after editing the sources.
-The build inlines Repo Atelier into `client.js`, `client.panel.js`, and `lib/repo-atelier.js`.
-`client.panel.js` holds the panel and the workbench.
-The page fetches it soon after the start and runs it when one of them is first shown.
-Both `client.js` and the Node test module `lib/client/workbench.js` bundle the session selection rules
-from `@miorin/dsh-session-list/catalog`.
-The packaged plugin needs no separate session list installation.
-DSH types are used only with `import type`, so no artifact imports `@deepseek-ai/*` at runtime.
+The build bundles [Atelier](../../packages/dsh-atelier/README.md) into `client.js`
+for workspace tabs and sidebar navigation.
+Both views use the same Repo Atelier panel in `client.panel.js`.
+The page fetches it in the background and runs it the first time either view shows the panel.
+The packaged plugin includes both libraries.
+The client uses DSH's own UI controls when the host provides them.
 Run `dsh plugin` lifecycle checks against a temporary `DSH_HOME` to keep your real profile untouched.
 To check the panel in a running DSH Web, create the Git fixture with `node scripts/fixture.mts <dir>`
 and follow the steps in [`TODO.md`](TODO.md).

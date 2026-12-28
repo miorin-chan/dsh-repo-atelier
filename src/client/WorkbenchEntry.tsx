@@ -1,16 +1,16 @@
 /**
- * Entry points of the global VCS workbench: its icon in the left sidebar and
- * the settings switch that shows or hides it.
+ * Detail settings for the global VCS workbench.
  */
 
 import { useSyncExternalStore } from 'react'
 import type { ComponentType } from 'react'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { WorkbenchPreference } from '@miorin/dsh-atelier'
 import { KnobRow, KnobsPanel } from '@miorin/dsh-plugin-knobs-ui'
 
 import { GitBranchIcon } from './TurnTail.jsx'
-import { PACKAGE_NAME } from './workbench.js'
-import type { WorkbenchPreference } from './workbench.js'
+
+export const PACKAGE_NAME = '@miorin/dsh-repo-atelier'
 
 /** Minimal props of DSH's native Switch primitive when available from the host module table. */
 export interface HostSwitchProps {
@@ -18,11 +18,6 @@ export interface HostSwitchProps {
   onChange: (checked: boolean) => void
   label?: string
   disabled?: boolean
-}
-
-/** Left-sidebar panel icon matching DSH's built-in Code review quiet monochrome style. */
-export function WorkbenchNavIcon({ size }: { size?: number }) {
-  return <GitBranchIcon size={size ?? 16} />
 }
 
 /** Accessible switch fallback when the host does not expose `Switch` from ui-primitives. */

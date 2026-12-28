@@ -27,14 +27,10 @@ width="800" alt="Git 提交图与所选提交的内联差异" src="docs/assets/s
   面板是从左向右读的三栏：仓库栏、历史栏与这一步栏，每栏上面一行写名称，下面一行放操作；右上角的排版按钮负责折叠与展开。
   窄右侧栏一次只显示一栏，选「只看改动」就把整宽留给 diff。
 - **工作区标签。** 点击左侧栏的「版本工作台」在主内容区全宽打开工作台。
-  可在插件详情页隐藏这个入口。点「＋」打开「选择工作区」临时标签，再点一次会聚焦同一页。
-  最近使用的工作区排在前面，列表标出已打开的工作区和当前会话所在的工作区。
-  工作区超过 6 个时可按名称或路径筛选。选中工作区会在原位打开，已打开的直接切回原标签。
-  按 `Esc` 或关闭临时标签可回到之前的工作区。
-  关闭最后一个工作区后直接显示选择页，刷新后仍保留。
-  工作台记住工作区标签的顺序和当前项，标签多时可横向滚动。
+  可在插件详情页隐藏这个入口。点「＋」选择工作区，按 `Esc` 取消。
+  标签导航见 [Atelier](../../packages/dsh-atelier/DESIGN.md)。
   在同一浏览器会话中，切回工作区或刷新页面都能从上次读到的位置继续。
-- **在会话与工作台之间跳转。** 点击最左可见栏带斜向箭头的标题即可互跳（右侧栏为 `↖ 标题`，工作台为 `标题 ↘`）。
+- **在会话与工作台之间跳转。** 打开右上角的排版菜单，选择带斜向箭头的操作（右侧栏为 `↖`，工作台为 `↘`）。
   从右侧栏跳转会激活或打开会话所属的工作区标签，并保留平铺状态。
   反向跳转会在当前工作区的会话中展开右侧栏「版本工作台」页签并退出平铺。
   两个方向都带上当前仓库、选中节点、打开的文件与阅读位置，两侧各自保留各栏的折叠与栏宽。
@@ -48,7 +44,7 @@ width="800" alt="Git 提交图与所选提交的内联差异" src="docs/assets/s
   这里的「加载上限」决定面板最多读取多少个仓库（默认 50，可调到 500 或不设限）。
   共享发现规则用相对路径保存在会话目录或当前工作区根目录下的 `.dsh/repositories.json` 中，
   仓库栏的批量范围与并发度保存在同目录下的 `.dsh/repo-atelier.json` 中，
-  同一工作区的右侧栏与全局工作台共用，重启后仍保留。
+  右侧栏与全局工作台使用同一目录时共用这些设置，重启后仍保留。
   要找该目录下未纳入的仓库，在「管理仓库」点「扫描未纳入的仓库」，把所需结果加入草稿后保存。
 - **平铺仓库。** 仓库栏头部的「平铺仓库」（`T`）折叠历史栏，让仓库栏变宽，把全部仓库排成并列的列，
   可按关注或按目录排序；`1`–`7` 逐个遍历某一状态的指针，选中指针的卡片列出它通常的下一步，
@@ -191,8 +187,9 @@ width="800" alt="Git 提交图与所选提交的内联差异" src="docs/assets/s
 发现和管理同仓库的其他 Jujutsu 工作区需要 **jj 0.47+**，且工作区路径已登记；否则仍能查看当前工作区。
 
 源码构建从 `../../packages/repo-atelier` 链接 `@miorin/repo-atelier`，
-从 `../../packages/dsh-session-list` 链接 `@miorin/dsh-session-list`。
-全新检出时，先在这两个包的目录中分别执行 `pnpm install --frozen-lockfile`，再在插件目录执行同一命令。
+从 `../../packages/dsh-atelier` 链接 `@miorin/dsh-atelier`。
+全新检出时，先按 [Atelier 构建说明](../../packages/dsh-atelier/README.zh.md) 准备共享包，
+再依次在 Repo Atelier 和插件目录中执行 `pnpm install --frozen-lockfile`。
 构建完成后，用以下任一方式添加插件目录。
 
 - **界面安装：** 打开 **Plugins → Add plugin** 并选择该目录。
@@ -218,11 +215,10 @@ npm pack --dry-run            # 预览打包内容
 Git 忽略生成的 `index.js`、`client.js`、`client.panel.js`、两者的源码映射、`lib/` 和 `scripts/*.mjs`。
 npm 包收录两个入口、`client.panel.js` 及整个 `lib/`，其中 `lib/client/` 下的模块供 Node 测试使用。
 全新检出时先安装依赖，再运行 `npm run check`。修改源码后可运行 `npm run build` 更新产物。
-构建把 Repo Atelier 内联进 `client.js`、`client.panel.js` 与 `lib/repo-atelier.js`。
-`client.panel.js` 包含面板与工作台，启动后在后台下载，其中之一首次显示时才执行。
-`client.js` 和 Node 测试模块 `lib/client/workbench.js` 都内联 `@miorin/dsh-session-list/catalog` 的会话选择规则。
-使用打包后的插件无需另装共享会话列表。
-DSH 类型只以 `import type` 使用，产物里没有 `@deepseek-ai/*` 的运行时 import。
+构建把负责工作区标签和右侧栏导航的 [Atelier](../../packages/dsh-atelier/README.zh.md) 打进 `client.js`。
+两端共用 `client.panel.js` 中的 Repo Atelier 面板。
+页面启动后在后台下载这份代码，任一入口首次显示面板时才执行。
+插件包已包含这两个库。宿主提供原生控件时，客户端直接使用它们。
 验证 `dsh plugin` 安装、升级与卸载时请使用临时 `DSH_HOME`，保持真实 profile 独立。
 在运行中的 DSH Web 里检查面板时，用 `node scripts/fixture.mts <dir>` 生成 Git 夹具，
 再按 [`TODO.md`](TODO.md) 的步骤启动。

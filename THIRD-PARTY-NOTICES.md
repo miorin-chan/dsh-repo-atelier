@@ -23,6 +23,11 @@ The published artifacts bundle third-party code from these packages:
 
 ### Included via Workspace Packages
 
+#### `@miorin/dsh-atelier` (`0.1.0`) in `client.js`
+
+The workspace tabs, picker, navigation and shortcut handling originated in `@miorin/dsh-repo-atelier`.
+The MIT license (see `@miorin/dsh-atelier (LICENSE)` below) retains the original contributors' copyright notice.
+
 #### `@miorin/repo-atelier` (`0.1.7`) in `client.js`, `client.panel.js`, `lib/repo-atelier.js`
 
 1. **FileDiff component and diff toolbar icons**
@@ -218,6 +223,33 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+#### `@miorin/dsh-atelier (LICENSE)`
+
+```text
+MIT License
+
+Copyright (c) 2026 dsh-repo-atelier contributors
+Copyright (c) 2026 dsh-atelier contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 #### `@miorin/repo-atelier (licenses/Apache-2.0.txt)`

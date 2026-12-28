@@ -12,7 +12,7 @@ import { WORKBENCH_DICTIONARIES } from '../lib/client/workbench-locales.js'
 
 const LOCALES = ['zh', 'en', 'ja', 'es', 'fr', 'de', 'ru', 'pt']
 /** Modules that every page loads; the others load with the panel. */
-const STARTUP = ['index.tsx', 'turn.ts', 'TurnTail.tsx', 'OutsideChanges.tsx', 'shortcuts.ts', 'WorkbenchEntry.tsx']
+const STARTUP = ['index.tsx', 'turn.ts', 'TurnTail.tsx', 'OutsideChanges.tsx', 'WorkbenchEntry.tsx']
 
 function read(names) {
   return names.map(name => readFileSync(fileURLToPath(new URL(`../src/client/${name}`, import.meta.url)), 'utf8')).join('\n')
@@ -25,7 +25,7 @@ function base(key) {
 
 for (const [name, dictionaries, sources] of [
   ['entry', ENTRY_DICTIONARIES, STARTUP],
-  ['workbench', WORKBENCH_DICTIONARIES, ['index.tsx', 'WorkbenchView.tsx']],
+  ['workbench', WORKBENCH_DICTIONARIES, ['panel-chunk.tsx']],
 ]) {
   test(`${name} copy covers every locale with the same keys and placeholders, apart from Repo Atelier's dictionaries`, () => {
     assertEightLocaleParity(dictionaries)
