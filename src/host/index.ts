@@ -8,8 +8,8 @@
  * overview of every discovered repository's pointers. Repository
  * management reads and writes discovery rules and Git/Jujutsu backend choices
  * owned by the session directory. `GET /api/vcs.refs` reads local refs.
- * For sessions, `GET /api/vcs.change` checks the current Jujutsu working
- * copy and `POST /api/vcs.change` creates a child of that version.
+ * For sessions, `GET /api/vcs.change` checks the impact of a Jujutsu change
+ * action and `POST /api/vcs.change` creates a child or updates a description.
  * `POST /api/vcs.remote-tags` is a cancellable read of one selected remote.
  * `POST /api/vcs.sync` brings a Git branch
  * level with its upstream by fetching and then either fast-forwarding or
@@ -21,8 +21,8 @@
  * stages or unstages a file or selected lines. `POST /api/vcs.stage-history`
  * undoes or redoes those index changes. `POST /api/vcs.edit` saves a quick edit
  * of one working-tree file unless it changed since it was opened. Reset and drop
- * only follow an explicit dialog. Jujutsu bookmarks and tags are never
- * rewritten. The backend is chosen by the repository's configured preference
+ * only follow an explicit dialog. These routes do not edit Jujutsu bookmarks
+ * or tags directly. The backend is chosen by the repository's configured preference
  * when its marker exists, else by marker precedence (Jujutsu before Git), and
  * runs through the injected subprocess service with fixed argv.
  */

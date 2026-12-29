@@ -68,7 +68,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 - **共用正文**。[Panel](src/client/panel-chunk.tsx) 把 `scopeId`、语言、焦点请求、
   刷新信号、刷新按键、活动时间与 `viewJump` 交给同一个 `RepoAtelier`。
   `sessionScope` 取自 `body.kind === 'session'`，独立于两端共享的仓库缓存。
-  `/api/vcs.change` 的影响检查与新建请求均由引擎根据 `scopes.get` 返回的 `kind` 校验会话身份。
+  面板按引擎提供的 `capabilities.changeTargets` 展示指定版本的操作。
+  `/api/vcs.change` 的影响检查、新建子变更与修改描述均由引擎根据 `scopes.get` 返回的 `kind` 校验会话身份。
   会话视图另传轮末导航、页签标题发布函数和 `presentation`，
   平铺需要全屏时通过 `sidebarRight.commandTarget` 定位窗格并调用 `toggleFullscreen`。
   全局视图传 `headerLeading={false}`，仓库栏以仓库计数为标题。

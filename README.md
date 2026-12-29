@@ -111,10 +111,12 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   The visible panel follows local Git changes and updates status and history independently.
   Jujutsu shows change IDs and bookmarks.
   Use Refresh to snapshot checked workspaces after external file edits.
-- **Start a Jujutsu child change.** In the session sidebar,
+- **Create Jujutsu child changes and edit descriptions.** In the session sidebar,
   select only the Jujutsu workspace containing the session directory.
-  In History, create a child of `@` to keep the current version and continue in a new, empty change.
-  This action is unavailable in the global workbench.
+  Use the History header to start a child of the current `@`.
+  From a history row or its details, edit the multiline description or start a child of that version.
+  For a bookmark or tag, locate its version in History first.
+  These actions are unavailable in the global workbench.
 - **Git staging.** Point at or focus a row to show its command in the staging column at the left edge:
   `+` stages a row under **Unstaged**, and `−` unstages a row under **Staged**.
   A half-filled dot marks a file that has changes in both groups; its command stages the remaining changes
@@ -214,8 +216,9 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   staging, sync, branch, remote-branch, tag, commit, or stash action.
   A conflicting merge, pull, pick, revert, drop, or rebase is aborted, and a stash
   that would conflict is not applied; pushes and remote deletions never force anything.
-  Jujutsu snapshots the working copy on manual refresh, after an Agent turn with changes, or before creating a child.
-  If the snapshot changes `@`, review the updated version before trying again.
+  Jujutsu snapshots the working copy on manual refresh, after an Agent turn with changes,
+  or before creating a child or updating a description.
+  If the snapshot changes `@`, review it before trying again.
   Follows DSH themes and all 8 UI languages, and loads large histories and diffs on demand.
 
 ## Keyboard
