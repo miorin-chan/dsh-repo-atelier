@@ -111,11 +111,14 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   The visible panel follows local Git changes and updates status and history independently.
   Jujutsu shows change IDs and bookmarks.
   Use Refresh to snapshot checked workspaces after external file edits.
-- **Create Jujutsu child changes and edit descriptions.** In the session sidebar,
-  select only the Jujutsu workspace containing the session directory.
+- **Jujutsu changes.** In the session sidebar, select only the Jujutsu workspace containing the session directory.
   Use the History header to start a child of the current `@`.
-  From a history row or its details, edit the multiline description or start a child of that version.
-  For a bookmark or tag, locate its version in History first.
+  From a history row or its details, start a child of that version, edit its multiline description,
+  resume editing the original change, or create a merge change.
+  Resuming edits moves `@` to the original change.
+  Subsequent file edits become part of it at the next snapshot.
+  You can also start a merge from a local bookmark or tag menu.
+  The new `@` has the previous `@` and the selected version as parents and retains any conflicts.
   These actions are unavailable in the global workbench.
 - **Jujutsu bookmarks and tags.** In the session sidebar, open the repository containing the session directory.
   From the global workbench, choose `↘` in the layout menu to return to a session.
@@ -200,7 +203,7 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   push sends exactly that tag to a chosen configured remote and never forces,
   so a tag already on the remote with a different object is refused rather than moved.
   The push dialog loads the repository's remotes and says so when there are none.
-- **Commit actions.** Right-click a commit row (or focus it and press `Shift+F10`) for Add Tag,
+- **Git commit actions.** Right-click a commit row (or focus it and press `Shift+F10`) for Add Tag,
   Create Branch (with an option to check it out immediately), Checkout, Cherry Pick, Revert, Drop,
   Merge into current branch, Rebase current branch on this Commit, and Reset current branch to this Commit.
   In Git, **Check Out in New Worktree…** opens the worktree form with the commit as a detached HEAD.
@@ -222,10 +225,11 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   and a conflicting stash can be recovered on a new branch at its base instead.
 - **Working files, local branches, and upstream changes stay explicit.** Operations on them start from a worktree,
   staging, sync, branch, remote-branch, tag, commit, or stash action.
-  A conflicting merge, pull, pick, revert, drop, or rebase is aborted, and a stash
-  that would conflict is not applied; pushes and remote deletions never force anything.
+  In Git, the panel aborts a conflicting merge, pull, pick, revert, drop,
+  or rebase and skips a stash that would conflict.
+  Pushes and remote deletions never force anything.
   Jujutsu snapshots the working copy on manual refresh, after an Agent turn with changes,
-  or before creating a child or updating a description.
+  or before creating a child or merge change, editing an original change, or updating a description.
   If the snapshot changes `@`, review it before trying again.
   Follows DSH themes and all 8 UI languages, and loads large histories and diffs on demand.
 
