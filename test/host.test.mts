@@ -243,6 +243,7 @@ const BATCH_SCOPE_ROUTE = '/api/vcs.batch-scope'
 const REPOSITORY_PREVIEW_ROUTE = '/api/vcs.repository-preview'
 const WATCH_ROUTE = '/api/vcs.watch'
 const CHANGE_ROUTE = '/api/vcs.change'
+const NAME_ROUTE = '/api/vcs.name'
 
 /** Consume frames from the registered watch route while retaining a pending read across assertions. */
 async function watchStream(t, handler, params) {
@@ -485,6 +486,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.tag',
     '/api/vcs.commit-op',
     CHANGE_ROUTE,
+    NAME_ROUTE,
     '/api/vcs.worktree',
     '/api/vcs.stage',
     '/api/vcs.stage-history',
@@ -499,8 +501,9 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.batch-scope', '/api/vcs.files', '/api/vcs.fetch', '/api/vcs.sync', '/api/vcs.switch',
     '/api/vcs.branch', '/api/vcs.tag', '/api/vcs.commit-op', '/api/vcs.worktree', '/api/vcs.stage', '/api/vcs.stage-history',
   ])
+  const getAndPostPaths = new Set(['/api/vcs.stash', '/api/vcs.edit', CHANGE_ROUTE, NAME_ROUTE])
   for (const registered of routes) {
-    if (registered.path === '/api/vcs.stash' || registered.path === '/api/vcs.edit' || registered.path === CHANGE_ROUTE) {
+    if (getAndPostPaths.has(registered.path)) {
       assert.deepEqual(registered.methods, ['GET', 'POST'])
     } else if (registered.path !== REPOSITORY_CONFIG_ROUTE && registered.path !== REPOSITORY_PREVIEW_ROUTE) {
       assert.deepEqual(registered.methods, postPaths.has(registered.path) ? ['POST'] : ['GET'])

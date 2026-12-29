@@ -117,6 +117,14 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   From a history row or its details, edit the multiline description or start a child of that version.
   For a bookmark or tag, locate its version in History first.
   These actions are unavailable in the global workbench.
+- **Jujutsu bookmarks and tags.** In the session sidebar, open the repository containing the session directory.
+  From the global workbench, choose `↘` in the layout menu to return to a session.
+  Open a history row's menu or its details to create a local bookmark or tag at that version,
+  or advance a local bookmark to it.
+  You can keep several Jujutsu workspaces selected or view only another workspace
+  if the action leaves every working copy in place and preserves what other workspaces can rewrite.
+  With only the session workspace selected, eligible local bookmarks also offer **Advance bookmark to @…**
+  in **Bookmarks and tags**.
 - **Git staging.** Point at or focus a row to show its command in the staging column at the left edge:
   `+` stages a row under **Unstaged**, and `−` unstages a row under **Staged**.
   A half-filled dot marks a file that has changes in both groups; its command stages the remaining changes
@@ -186,7 +194,7 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   Merge and pull use the same conflict-abort rules as local merges;
   pull fetches the named remote branch first, then merges it.
   Merge and pull are omitted on a detached HEAD.
-- **Tag actions.** Right-click a tag badge in the history timeline or click/activate it
+- **Git tag actions.** Right-click a tag badge in the history timeline or click/activate it
   in the commit's Step header for `Delete Tag…` and `Push Tag…`.
   Delete removes only the local tag and states that a remote copy stays;
   push sends exactly that tag to a chosen configured remote and never forces,
