@@ -1,5 +1,19 @@
 # 变更日志
 
+## 0.1.15 — 2026-12-29
+
+- Add full-window showcase scene for organization profile.
+- Integrate git and jujutsu operation history in the dsh workbench.
+- Expose jujutsu revision operations in conversation sessions.
+- Explain jujutsu editing and merge changes in sessions.
+- Expose jujutsu naming in the session workbench.
+- Explain jujutsu history actions in the session sidebar.
+- Enable jujutsu child changes in conversation sessions.
+- Verify branch and tag routes in the dsh adapter.
+- Cover file writes and content search in the route allowlist.
+- Use shared atelier navigation and preserve repository reading positions.
+- Update `@miorin/repo-atelier` to `0.1.9` and `@miorin/dsh-atelier` to `0.1.0`.
+
 ## 0.1.14 — 2026-12-28
 
 - 随 Repo Atelier：变更树只列这一步的改动，双击 diff 的一行、按 `f` 或点「打开」就在同一行打开整份文件；

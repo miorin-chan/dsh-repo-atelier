@@ -28,7 +28,7 @@ The published artifacts bundle third-party code from these packages:
 The workspace tabs, picker, navigation and shortcut handling originated in `@miorin/dsh-repo-atelier`.
 The MIT license (see `@miorin/dsh-atelier (LICENSE)` below) retains the original contributors' copyright notice.
 
-#### `@miorin/repo-atelier` (`0.1.7`) in `client.js`, `client.panel.js`, `lib/repo-atelier.js`
+#### `@miorin/repo-atelier` (`0.1.9`) in `client.js`, `client.panel.js`, `lib/repo-atelier.js`
 
 1. **FileDiff component and diff toolbar icons**
    - Files: `src/react/diff/FileDiff.ts`, `src/react/diff/FileDiff.css`, `src/react/ui.tsx`
