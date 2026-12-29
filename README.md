@@ -120,6 +120,18 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   You can also start a merge from a local bookmark or tag menu.
   The new `@` has the previous `@` and the selected version as parents and retains any conflicts.
   These actions are unavailable in the global workbench.
+- **Jujutsu revision actions.** In the session sidebar, select only the session's Jujutsu workspace.
+  Open the menu on a history row or in its details and review the impact before confirming.
+  - **Duplicate change** creates a copy with the same parents.
+    **Revert change** creates a child of `@` that reverses the selected change.
+    Both leave `@` in place.
+  - Insert an empty change before or after the selected revision to start editing the new change as `@`.
+  - **Rebase** moves only the selected revision (`-r`) by default.
+    You can choose to move its descendants too (`-s`).
+  - **Squash into another change** moves the edits into the destination you choose and removes the source change.
+  - **Split change** keeps edits to the checked files in the original change and puts the rest in a new child.
+  - **Abandon change** deletes its local bookmarks by default.
+    You can move them to the parents instead.
 - **Jujutsu bookmarks and tags.** In the session sidebar, open the repository containing the session directory.
   From the global workbench, choose `↘` in the layout menu to return to a session.
   Open a history row's menu or its details to create a local bookmark or tag at that version,
