@@ -476,6 +476,9 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.content-search',
     '/api/vcs.compare',
     '/api/vcs.log',
+    '/api/vcs.operations',
+    '/api/vcs.operation',
+    '/api/vcs.recovery',
     '/api/vcs.commit',
     '/api/vcs.stash',
     '/api/vcs.stash-check',
@@ -499,6 +502,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     [`GET ${REPOSITORY_CONFIG_ROUTE}`, `GET ${REPOSITORY_PREVIEW_ROUTE}`, `POST ${REPOSITORY_CONFIG_ROUTE}`],
   )
   const postPaths = new Set([
+    '/api/vcs.recovery',
     '/api/vcs.remote-tags',
     '/api/vcs.batch-scope', '/api/vcs.files', '/api/vcs.fetch', '/api/vcs.sync', '/api/vcs.switch',
     '/api/vcs.branch', '/api/vcs.tag', '/api/vcs.commit-op', '/api/vcs.worktree', '/api/vcs.stage', '/api/vcs.stage-history',

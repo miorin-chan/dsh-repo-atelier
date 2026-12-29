@@ -73,6 +73,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   命名操作使用 `capabilities.naming` 和 `/api/vcs.name`。
   三条路由的 `GET` 影响检查和 `POST` 写入均由引擎根据 `scopes.get` 返回的 `kind` 校验会话身份，
   并按 `cwd` 核对会话所在的仓库。
+  操作历史的 `/api/vcs.operations` 与 `/api/vcs.operation` 接受两种作用域的读取。
+  `/api/vcs.recovery` 的两次 `POST` 分别预演和确认，使用同一会话身份检查。
   插件不另设工作区单选限制。会话视图另传轮末导航、页签标题发布函数和 `presentation`，
   平铺需要全屏时通过 `sidebarRight.commandTarget` 定位窗格并调用 `toggleFullscreen`。
   全局视图传 `headerLeading={false}`，仓库栏以仓库计数为标题。

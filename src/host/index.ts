@@ -11,6 +11,8 @@
  * In a session, `/api/vcs.change`, `/api/vcs.revision`, and `/api/vcs.name`
  * expose Jujutsu change, revision, and bookmark or tag actions respectively.
  * Each route previews the impact on GET and applies the confirmed action on POST.
+ * `GET /api/vcs.operations` and `GET /api/vcs.operation` read Git and jj logs.
+ * A session uses `POST /api/vcs.recovery` for both preview and confirmation.
  * `POST /api/vcs.remote-tags` is a cancellable read of one selected remote.
  * `POST /api/vcs.sync` brings a Git branch
  * level with its upstream by fetching and then either fast-forwarding or

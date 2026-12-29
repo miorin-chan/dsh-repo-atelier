@@ -111,6 +111,13 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   The visible panel follows local Git changes and updates status and history independently.
   Jujutsu shows change IDs and bookmarks.
   Use Refresh to snapshot checked workspaces after external file edits.
+- **Operation history.** Click the clock by the repository name or select a commit
+  and choose **Show related operations** from the History menu.
+  Both the sidebar and the workbench can compare operations and preview past graphs.
+  In the sidebar, select only the session checkout and right-click an entry to preview recovery.
+  Git can create a branch or move an unoccupied local branch.
+  Jujutsu offers undo, redo, revert and restore.
+  Click **+** beside a revision in a past Jujutsu graph to create a bookmark.
 - **Jujutsu changes.** In the session sidebar, select only the Jujutsu workspace containing the session directory.
   Use the History header to start a child of the current `@`.
   From a history row or its details, start a child of that version, edit its multiline description,
