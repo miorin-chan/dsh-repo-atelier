@@ -8,6 +8,8 @@
  * overview of every discovered repository's pointers. Repository
  * management reads and writes discovery rules and Git/Jujutsu backend choices
  * owned by the session directory. `GET /api/vcs.refs` reads local refs.
+ * For sessions, `GET /api/vcs.change` checks the current Jujutsu working
+ * copy and `POST /api/vcs.change` creates a child of that version.
  * `POST /api/vcs.remote-tags` is a cancellable read of one selected remote.
  * `POST /api/vcs.sync` brings a Git branch
  * level with its upstream by fetching and then either fast-forwarding or

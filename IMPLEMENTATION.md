@@ -21,7 +21,7 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 | --- | --- |
 | `fs` | `ctx.fs` 的逐方法转发；会话作用域写入策略的 `scope` 作为 `sessionId` 交给 `writeText`，`ws:*` 工作区作用域省略 `sessionId` 并保留 `workspace-write` 与 `workspaceRoot` |
 | `subprocess` | `ctx.subprocess` 原样传入 |
-| `scopes` | 普通 ID 读 `ctx.sessions.get(id)` 的 `header.cwd`；`ws:<workspaceId>` 经可选 `ctx.get('workspaceRegistry')` 解析为 `workspace.path`；仍在使用的目录取每个会话的 `cwd` 与 `workingDirectory` 服务给出的当前目录 |
+| `scopes` | 会话 ID 读 `ctx.sessions.get(id)` 的 `header.cwd`，返回 `kind: 'session'`。`ws:<workspaceId>` 经可选 `workspaceRegistry` 读取默认环境的 `mainDirectory`，返回 `kind: 'workspace'`。仍在使用的目录取每个会话的 `cwd` 与 `workingDirectory` 服务给出的当前目录 |
 | `activity` | `session/event` 中的 `tool/call`（只取写文件工具 `write`、`edit`、`apply_patch`、`str_replace_editor`，路径从参数的 `path` 解析）、`tool/result`、`workspace/changes` 与 `turn/end`，以及 `session/disposed` |
 | `turns` | `head` 来自插件的[回合追踪器](src/lib/turns.ts)，`summary` 来自 `workspaceChanges` 服务（经 `ctx.get` 读取）；`ws:*` 工作区作用域直接返回空 |
 | `logger` | `ctx.logger`，消息加 `dsh-repo-atelier: ` 前缀 |
@@ -67,6 +67,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   使用 `@miorin/dsh-plugin-knobs-ui` 和宿主 `Switch` 修改 `atelier.preference`，原语缺失时回退到 `role="switch"` 按钮。
 - **共用正文**。[Panel](src/client/panel-chunk.tsx) 把 `scopeId`、语言、焦点请求、
   刷新信号、刷新按键、活动时间与 `viewJump` 交给同一个 `RepoAtelier`。
+  `sessionScope` 取自 `body.kind === 'session'`，独立于两端共享的仓库缓存。
+  `/api/vcs.change` 的影响检查与新建请求均由引擎根据 `scopes.get` 返回的 `kind` 校验会话身份。
   会话视图另传轮末导航、页签标题发布函数和 `presentation`，
   平铺需要全屏时通过 `sidebarRight.commandTarget` 定位窗格并调用 `toggleFullscreen`。
   全局视图传 `headerLeading={false}`，仓库栏以仓库计数为标题。

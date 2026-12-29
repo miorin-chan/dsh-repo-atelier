@@ -59,6 +59,7 @@ export function Panel({ body, t, sidebar, cache, tabTitles, consumedNavigations 
     <ViewErrorBoundary key={JSON.stringify([scopeId, workspaceKey])} t={t}>
       <RepoAtelier
         scopeId={scopeId}
+        sessionScope={body.kind === 'session'}
         locale={locale}
         visible={visible}
         focusRequest={focusRequest}

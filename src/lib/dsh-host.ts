@@ -157,12 +157,12 @@ export function createDshHost(ctx: Context): AtelierHost {
           } catch {
             return undefined
           }
-          return { cwd: typeof path === 'string' && path !== '' ? path : undefined }
+          return { kind: 'workspace', cwd: typeof path === 'string' && path !== '' ? path : undefined }
         }
         const session = ctx.sessions.get(id as SessionId)
         if (session === undefined) return undefined
         const cwd: unknown = session?.header?.cwd
-        return { cwd: typeof cwd === 'string' ? cwd : undefined }
+        return { kind: 'session', cwd: typeof cwd === 'string' ? cwd : undefined }
       },
       directories() {
         const host = ctx as Context & OptionalHostServices

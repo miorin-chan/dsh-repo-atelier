@@ -242,6 +242,7 @@ const REPOSITORY_CONFIG_ROUTE = '/api/vcs.repository-config'
 const BATCH_SCOPE_ROUTE = '/api/vcs.batch-scope'
 const REPOSITORY_PREVIEW_ROUTE = '/api/vcs.repository-preview'
 const WATCH_ROUTE = '/api/vcs.watch'
+const CHANGE_ROUTE = '/api/vcs.change'
 
 /** Consume frames from the registered watch route while retaining a pending read across assertions. */
 async function watchStream(t, handler, params) {
@@ -389,6 +390,45 @@ test('watch observes external Jujutsu operation heads and snapshots a hidden cha
 
 const recordedJjHead = cwd => jj(cwd, ['--ignore-working-copy', 'log', '-r', '@', '--no-graph', '-T', 'commit_id'])
 
+test('Jujutsu change requests distinguish a session from the workbench at the same path', { skip: !HAS_JJ }, async t => {
+  const { root, params, routes } = watchFixture(t, 'jj', {
+    get(name) {
+      if (name !== 'workspaceRegistry') return undefined
+      return {
+        get: id => id === 'w1' ? { defaultEnvironmentId: 'env1' } : undefined,
+        environments: { mainDirectory: id => id === 'env1' ? root : undefined },
+      }
+    },
+  })
+  const scopeId = workspaceScopeId('w1')
+  const listed = await call(routes.get('/api/vcs.repositories'), route('/api/vcs.repositories', { scopeId }))
+  assert.equal(listed.body.cwd, root)
+
+  const change = routes.get(CHANGE_ROUTE)
+  const operation = () => jj(root, ['--ignore-working-copy', 'op', 'log', '--no-graph', '-n', '1', '-T', 'id'])
+  const before = operation()
+  const head = recordedJjHead(root)
+  const query = { ...params, selected: root, head }
+  const impact = await call(change, route(CHANGE_ROUTE, query))
+  assert.equal(impact.status, 200)
+  assert.equal(impact.body.head, head)
+  const body = { ...params, head, selected: [root], workspace: impact.body.workspace, action: 'new' }
+  for (const denied of [
+    await call(change, route(CHANGE_ROUTE, { ...query, scopeId })),
+    await postJson(change, CHANGE_ROUTE, { ...body, scopeId }),
+  ]) {
+    assert.equal(denied.status, 403)
+    assert.equal(denied.body.error.code, 'forbidden')
+  }
+  assert.equal(operation(), before)
+  assert.equal(recordedJjHead(root), head)
+
+  const created = await postJson(change, CHANGE_ROUTE, body)
+  assert.equal(created.status, 200)
+  assert.notEqual(created.body.head, head)
+  assert.equal(recordedJjHead(root), created.body.head)
+})
+
 test('apply registers every GET and POST route inside the fence and honors enabled: false', async () => {
   const routes = []
   const ctx = {
@@ -444,6 +484,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.branch',
     '/api/vcs.tag',
     '/api/vcs.commit-op',
+    CHANGE_ROUTE,
     '/api/vcs.worktree',
     '/api/vcs.stage',
     '/api/vcs.stage-history',
@@ -459,7 +500,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.branch', '/api/vcs.tag', '/api/vcs.commit-op', '/api/vcs.worktree', '/api/vcs.stage', '/api/vcs.stage-history',
   ])
   for (const registered of routes) {
-    if (registered.path === '/api/vcs.stash' || registered.path === '/api/vcs.edit') {
+    if (registered.path === '/api/vcs.stash' || registered.path === '/api/vcs.edit' || registered.path === CHANGE_ROUTE) {
       assert.deepEqual(registered.methods, ['GET', 'POST'])
     } else if (registered.path !== REPOSITORY_CONFIG_ROUTE && registered.path !== REPOSITORY_PREVIEW_ROUTE) {
       assert.deepEqual(registered.methods, postPaths.has(registered.path) ? ['POST'] : ['GET'])
