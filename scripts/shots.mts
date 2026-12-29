@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { byLabel, bySel, byText, startDemoConversation, type Page, type Pilot, type SceneContext, type ShotLocale } from '@miorin/dsh-plugin-shots'
+import { byLabel, bySel, byText, clickDisplayed, pointerAway, setWindowViewport, startDemoConversation, WINDOW_VIEWPORT, windowTarget, workspaceName, type Page, type Pilot, type SceneContext, type ShotLocale, type ShotSize } from '@miorin/dsh-plugin-shots'
 
 const git = promisify(execFile)
 const messages = (locale: ShotLocale) => locale === 'zh' ? {
@@ -89,8 +89,47 @@ async function openGuide(page: Page, context: SceneContext) {
   })()`)
 }
 
+async function prepareWorkbench(page: Page, context: SceneContext, size: ShotSize) {
+  await setWindowViewport(page, size)
+  const { baseMsg, topicMsg, mainMsg, mergeMsg } = messages(context.locale)
+  if (!(await page.eval(`(${guide})?.innerText.includes(${JSON.stringify(context.pick('提交历史', 'commit history'))})`))) {
+    await startDemoConversation(page, context.locale)
+    await openGuide(page, context)
+  }
+  assert.equal(typeof await page.click(guide), 'object', 'Could not select Version Control')
+  const fullscreen = byLabel(context.pick('全屏', 'Fullscreen'))
+  await page.waitFor(`Boolean(${panel})`)
+  if (await page.eval(`Boolean(${fullscreen})`)) await page.click(fullscreen)
+  const row = byText(mergeMsg, '.vcs-timeline-row')
+  await page.waitFor(`Boolean(${row})`)
+  assert.equal(typeof await page.click(row), 'object', 'Could not select the merge commit')
+  // File heads carry their path in the row key (`<group>|<path>`); their tooltip is the host's, not `title`.
+  const fileRow = bySel(`.vcs-tree-file-head[data-row-key$="|${themeFile}"]`)
+  await page.waitFor(`Boolean(${fileRow})`)
+  if (!(await page.eval(`Boolean(document.querySelector('.vcs-tree-file[data-open="true"] .vcs-tree-file-head[data-row-key$="|${themeFile}"]'))`))) {
+    assert.equal(typeof await page.click(fileRow), 'object', 'Could not open src/theme.ts')
+  }
+  return page.waitFor(`(() => {
+    const root = ${panel}
+    const selected = root?.querySelector('.vcs-timeline-row[aria-current="true"] .vcs-timeline-title')?.innerText
+    const history = [...root.querySelectorAll('.vcs-timeline-row .vcs-timeline-title')].map(el => el.innerText)
+    const pathOf = el => el?.dataset.rowKey?.replace(/^[^|]*\\|/, '')
+    const files = [...root.querySelectorAll('.vcs-tree-file-head')].map(pathOf)
+    const openFile = pathOf(root.querySelector('.vcs-tree-file[data-open="true"] .vcs-tree-file-head'))
+    const lines = [...root.querySelectorAll('.vcs-diff-add .vcs-diff-text, .vcs-diff-del .vcs-diff-text')].map(el => el.textContent.trim())
+    if (selected !== ${JSON.stringify(mergeMsg)}
+      || !history.includes(${JSON.stringify(topicMsg)})
+      || !history.includes(${JSON.stringify(mainMsg)})
+      || !history.includes(${JSON.stringify(baseMsg)})
+      || files.length !== 3 || openFile !== ${JSON.stringify(themeFile)}
+      || !lines.includes('export const darkSurface: SurfaceTokens = {')) return false
+    return { history, selected, files, openFile, changedLines: lines }
+  })()`)
+}
+
 const pilot: Pilot = {
   locales: ['zh', 'en'],
+  model: { modelName: 'DeepSeek' },
   async seed({ workspace }, context) {
     const locale = context.locale
     const { baseMsg, topicMsg, mainMsg, mergeMsg } = messages(locale)
@@ -151,22 +190,36 @@ const pilot: Pilot = {
       id: 'main',
       async capture(page, context) {
         // Keep the establishing shot at the same 0.8 display scale as the other README figures.
-        await page.session.send('Emulation.setDeviceMetricsOverride', {
-          width: 1000, height: 900, deviceScaleFactor: 1, mobile: false,
-        })
-        const { baseMsg, topicMsg, mainMsg, mergeMsg } = messages(context.locale)
-        if (!(await page.eval(`(${guide})?.innerText.includes(${JSON.stringify(context.pick('提交历史', 'commit history'))})`))) {
-          await startDemoConversation(page, context.locale)
-          await openGuide(page, context)
+        const witness = await prepareWorkbench(page, context, { width: 1000, height: 900 })
+        const lastTimeline = `[...document.querySelectorAll('.vcs-timeline-row')].at(-1) ?? null`
+        const lastTreeFile = `[...document.querySelectorAll('.vcs-tree-file')].at(-1) ?? null`
+        return {
+          finder: panel,
+          frame: [bySel('.vcs-sidebar > .vcs-column-head'), lastTimeline, lastTreeFile],
+          padding: 6,
+          witness,
         }
-        assert.equal(typeof await page.click(guide), 'object', 'Could not select Version Control')
-        const fullscreen = byLabel(context.pick('全屏', 'Fullscreen'))
-        await page.waitFor(`Boolean(${panel})`)
-        if (await page.eval(`Boolean(${fullscreen})`)) await page.click(fullscreen)
+      },
+    },
+    {
+      id: 'window',
+      explicit: true,
+      async capture(page, context) {
+        await setWindowViewport(page, WINDOW_VIEWPORT)
+        const { baseMsg, topicMsg, mainMsg, mergeMsg } = messages(context.locale)
+        if (!(await page.eval(`Boolean(${panel})`))) {
+          const navBtn = byText(context.pick('版本工作台', 'VCS workbench'), 'nav button')
+          await clickDisplayed(page, navBtn, 'VCS workbench sidebar button')
+          const wsName = workspaceName(context.locale)
+          await page.waitFor(`Boolean(${panel}) || Boolean(${byText(wsName, 'main button, [role="button"], [role="option"]')})`, 20_000)
+          if (!(await page.eval(`Boolean(${panel})`))) {
+            await clickDisplayed(page, byText(wsName, 'main button, [role="button"], [role="option"]'), 'workspace entry')
+          }
+          await page.waitFor(`Boolean(${panel})`, 20_000)
+        }
         const row = byText(mergeMsg, '.vcs-timeline-row')
         await page.waitFor(`Boolean(${row})`)
         assert.equal(typeof await page.click(row), 'object', 'Could not select the merge commit')
-        // File heads carry their path in the row key (`<group>|<path>`); their tooltip is the host's, not `title`.
         const fileRow = bySel(`.vcs-tree-file-head[data-row-key$="|${themeFile}"]`)
         await page.waitFor(`Boolean(${fileRow})`)
         if (!(await page.eval(`Boolean(document.querySelector('.vcs-tree-file[data-open="true"] .vcs-tree-file-head[data-row-key$="|${themeFile}"]'))`))) {
@@ -174,7 +227,10 @@ const pilot: Pilot = {
         }
         const witness = await page.waitFor(`(() => {
           const root = ${panel}
-          const selected = root?.querySelector('.vcs-timeline-row[aria-current="true"] .vcs-timeline-title')?.innerText
+          const nav = document.querySelector('nav')
+          const navRect = nav?.getBoundingClientRect()
+          if (!root || !navRect || navRect.width <= 0) return false
+          const selected = root.querySelector('.vcs-timeline-row[aria-current="true"] .vcs-timeline-title')?.innerText
           const history = [...root.querySelectorAll('.vcs-timeline-row .vcs-timeline-title')].map(el => el.innerText)
           const pathOf = el => el?.dataset.rowKey?.replace(/^[^|]*\\|/, '')
           const files = [...root.querySelectorAll('.vcs-tree-file-head')].map(pathOf)
@@ -186,16 +242,11 @@ const pilot: Pilot = {
             || !history.includes(${JSON.stringify(baseMsg)})
             || files.length !== 3 || openFile !== ${JSON.stringify(themeFile)}
             || !lines.includes('export const darkSurface: SurfaceTokens = {')) return false
-          return { history, selected, files, openFile, changedLines: lines }
+          return { history, selected, files, openFile, changedLines: lines, sidebarVisible: true }
         })()`)
-        const lastTimeline = `[...document.querySelectorAll('.vcs-timeline-row')].at(-1) ?? null`
-        const lastTreeFile = `[...document.querySelectorAll('.vcs-tree-file')].at(-1) ?? null`
-        return {
-          finder: panel,
-          frame: [bySel('.vcs-sidebar > .vcs-column-head'), lastTimeline, lastTreeFile],
-          padding: 6,
-          witness,
-        }
+        await pointerAway(page)
+        await page.eval('document.activeElement?.blur?.()')
+        return windowTarget(witness)
       },
     },
   ],
