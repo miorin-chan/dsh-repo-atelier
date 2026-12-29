@@ -12,6 +12,8 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 注册顺序与原先一致：插件生命周期 `AbortController`、回合追踪器订阅、刷新中心订阅，
 最后逐条注册 `createAtelierRoutes` 返回的路由。 每条路由以 `requestBody: 'buffered'` 注册
 在 `ctx.connection.fetch` 的认证栅栏内，读写请求与生命周期的关系由 Repo Atelier 的路由处理。
+同一组路由原样转发[临时 Git 只读请求](../../packages/repo-atelier/IMPLEMENTATION.md#临时-git-只读请求)的
+`view=git-readonly` 等查询参数和 `vcs.watch` 事件流。
 
 ### 宿主端口的提供方式
 
@@ -85,6 +87,9 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   `workspaceKey` 在全局页取工作区 `path`，在右侧栏只取会话的实际 `cwd`，缺失时交给面板按作用域解析。
   作用域或目录变化时重新挂载正文。
   刷新快捷键和回合事件沿用 [Repo Atelier 的快照规则](../../packages/repo-atelier/DESIGN.md#jujutsu-的读取快照)。
+  右侧栏与全局工作台各自保留临时 Git 页。
+  `handoffReadingState` 和 `createWorkspaceCache` 不传递临时授权或快照确认，
+  `ws:*` 作用域也不借用同目录会话的 `sessionScope`。
   自动重验只读，分级策略由 Repo Atelier 决定。
   窗口失焦、页面隐藏或连接重置时标记缓存待查，重置另通知回合摘要表。
   工作区移除时释放对应目录与成员会话的缓存、待处理命令、阅读状态和标题。

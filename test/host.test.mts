@@ -406,6 +406,24 @@ function sharedJjFixture(t, vcs) {
   return { ...fixture, scopeId: workspaceScopeId('w1') }
 }
 
+test('the adapter binds temporary Git readers to their DSH session or workspace', { skip: !HAS_JJ }, async t => {
+  const { root, params, routes, scopeId } = sharedJjFixture(t, 'colocated')
+  writeFileSync(join(root, 'story'), 'base\n')
+  jj(root, ['describe', '-m', 'base'])
+  jj(root, ['new'])
+  const head = recordedJjHead(root)
+  const path = '/api/vcs.status'
+  const status = query => call(routes.get(path), route(path, { ...params, view: 'git-readonly', ...query }))
+  const session = await status({})
+  const workbench = await status({ scopeId })
+  assert.equal(session.body.gitUpdate, 'ready', JSON.stringify(session.body))
+  assert.equal(session.body.updateHead, head)
+  assert.equal(workbench.body.gitUpdate, 'unavailable')
+  assert.notEqual(workbench.body.viewKey, session.body.viewKey)
+  const crossed = await status({ scopeId, viewKey: session.body.viewKey })
+  assert.equal(crossed.body.error.code, 'not-a-repo')
+})
+
 test('a colocated turn reaches the workbench but only the session can record it', { skip: !HAS_JJ || NO_WATCH, timeout: 12_000 }, async t => {
   const { root, params, routes, scopeId, event, handler } = sharedJjFixture(t, 'colocated')
   const file = join(root, 'story')
