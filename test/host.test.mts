@@ -421,6 +421,8 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.watch',
     '/api/vcs.status',
     '/api/vcs.branches',
+    '/api/vcs.refs',
+    '/api/vcs.remote-tags',
     '/api/vcs.remotes',
     '/api/vcs.untracked',
     '/api/vcs.diff',
@@ -451,7 +453,8 @@ test('apply registers every GET and POST route inside the fence and honors enabl
       .flatMap(r => r.methods.map(method => `${method} ${r.path}`)).sort(),
     [`GET ${REPOSITORY_CONFIG_ROUTE}`, `GET ${REPOSITORY_PREVIEW_ROUTE}`, `POST ${REPOSITORY_CONFIG_ROUTE}`],
   )
-  const writePaths = new Set([
+  const postPaths = new Set([
+    '/api/vcs.remote-tags',
     '/api/vcs.batch-scope', '/api/vcs.files', '/api/vcs.fetch', '/api/vcs.sync', '/api/vcs.switch',
     '/api/vcs.branch', '/api/vcs.tag', '/api/vcs.commit-op', '/api/vcs.worktree', '/api/vcs.stage', '/api/vcs.stage-history',
   ])
@@ -459,7 +462,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     if (registered.path === '/api/vcs.stash' || registered.path === '/api/vcs.edit') {
       assert.deepEqual(registered.methods, ['GET', 'POST'])
     } else if (registered.path !== REPOSITORY_CONFIG_ROUTE && registered.path !== REPOSITORY_PREVIEW_ROUTE) {
-      assert.deepEqual(registered.methods, writePaths.has(registered.path) ? ['POST'] : ['GET'])
+      assert.deepEqual(registered.methods, postPaths.has(registered.path) ? ['POST'] : ['GET'])
     }
     assert.equal(registered.requestBody, 'buffered')
   }
@@ -471,6 +474,13 @@ test('apply registers every GET and POST route inside the fence and honors enabl
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('cache-control'), 'no-store')
 
+  const refsRoute = routes.find(r => r.path === '/api/vcs.refs')
+  const local = await refsRoute.fetch(new Request(`http://127.0.0.1${route('/api/vcs.refs', {
+    scopeId: 's-main', repo: mainPath, kind: 'branch', name: 'main',
+  })}`))
+  assert.equal(local.status, 200)
+  assert.equal((await local.json()).entries[0].ref, 'refs/heads/main')
+
   // A read stops with the browser; the write keeps going once it has started.
   const left = new AbortController()
   left.abort()
@@ -481,6 +491,11 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     )),
     error => error.name === 'AbortError',
   )
+  const remoteTags = routes.find(r => r.path === '/api/vcs.remote-tags')
+  await assert.rejects(remoteTags.fetch(new Request('http://127.0.0.1/api/vcs.remote-tags', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, signal: left.signal,
+    body: JSON.stringify({ scopeId: 's-main', repo: mainPath, remote: 'origin' }),
+  })), { name: 'AbortError' })
   const fetchRoute = routes.find(r => r.path === '/api/vcs.fetch')
   const fetchRequest = mode => new Request('http://127.0.0.1/api/vcs.fetch', {
     method: 'POST',

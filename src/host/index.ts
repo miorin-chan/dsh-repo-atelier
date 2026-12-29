@@ -7,13 +7,12 @@
  * head and change totals, its local branches, and its remotes, plus an
  * overview of every discovered repository's pointers. Repository
  * management reads and writes discovery rules and Git/Jujutsu backend choices
- * owned by the session directory.
- * Version control write routes settle what the panel shows: `POST /api/vcs.sync` brings a Git branch
+ * owned by the session directory. `GET /api/vcs.refs` reads local refs.
+ * `POST /api/vcs.remote-tags` is a cancellable read of one selected remote.
+ * `POST /api/vcs.sync` brings a Git branch
  * level with its upstream by fetching and then either fast-forwarding or
- * pushing, `POST /api/vcs.switch` checks out an existing local branch,
- * `POST /api/vcs.branch` runs one local or remote-branch action (rename,
- * delete, merge, rebase, push, checkout-remote, delete-remote, merge-remote,
- * pull-remote), `POST /api/vcs.tag` deletes or pushes a tag, and
+ * pushing. `POST /api/vcs.switch` checks out an existing local branch.
+ * `POST /api/vcs.branch` and `POST /api/vcs.tag` update individual refs, and
  * `POST /api/vcs.commit-op` tags, branches, checks out, cherry-picks, reverts,
  * drops, merges, rebases, or resets at one commit. `POST /api/vcs.stash`
  * saves, applies, retrieves on a new branch, or drops a stash. `POST /api/vcs.stage`
