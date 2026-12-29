@@ -243,6 +243,7 @@ const BATCH_SCOPE_ROUTE = '/api/vcs.batch-scope'
 const REPOSITORY_PREVIEW_ROUTE = '/api/vcs.repository-preview'
 const WATCH_ROUTE = '/api/vcs.watch'
 const CHANGE_ROUTE = '/api/vcs.change'
+const SNAPSHOT_ROUTE = '/api/vcs.snapshot'
 const NAME_ROUTE = '/api/vcs.name'
 const REVISION_ROUTE = '/api/vcs.revision'
 
@@ -321,8 +322,8 @@ function watchFixture(t, vcs = 'git', overrides) {
     writeFileSync(join(root, 'folder', 'file.txt'), 'original\n')
     git(root, ['add', '-A'])
     git(root, ['commit', '-qm', 'initial'])
-  } else if (vcs === 'jj') {
-    jj(root, ['git', 'init'])
+  } else if (vcs === 'jj' || vcs === 'colocated') {
+    jj(root, ['git', 'init', vcs === 'colocated' ? '--colocate' : '--no-colocate'])
   }
   const sessionId = 'watch-session'
   const host = watchingHost({ id: sessionId, header: { cwd: root } }, overrides)
@@ -346,7 +347,7 @@ test('watch invalidates aggregate history once when a changed Agent turn ends', 
   assert.equal(await stream.next(250), null, 'duplicate or unchanged ends do not announce another refresh')
 })
 
-test('watch observes external Jujutsu operation heads and snapshots a hidden changed turn once across streams', { skip: !HAS_JJ || NO_WATCH, timeout: 12_000 }, async t => {
+test('watch observes non-colocated Jujutsu operation heads and snapshots a hidden changed turn once across streams', { skip: !HAS_JJ || NO_WATCH, timeout: 12_000 }, async t => {
   let snapshots = 0
   const summaries = new Map()
   const { handler, params, event, root, routes } = watchFixture(t, 'jj', {
@@ -390,19 +391,57 @@ test('watch observes external Jujutsu operation heads and snapshots a hidden cha
   assert.equal(snapshots, 1)
 })
 
-const recordedJjHead = cwd => jj(cwd, ['--ignore-working-copy', 'log', '-r', '@', '--no-graph', '-T', 'commit_id'])
+const recordedJjHead = cwd => jj(cwd, ['--ignore-working-copy', '--at-op=@', 'log', '-r', '@', '--no-graph', '-T', 'commit_id'])
 
-test('Jujutsu change requests distinguish a session from the workbench at the same path', { skip: !HAS_JJ }, async t => {
-  const { root, params, routes } = watchFixture(t, 'jj', {
+function sharedJjFixture(t, vcs) {
+  const fixture = watchFixture(t, vcs, {
     get(name) {
       if (name !== 'workspaceRegistry') return undefined
       return {
         get: id => id === 'w1' ? { defaultEnvironmentId: 'env1' } : undefined,
-        environments: { mainDirectory: id => id === 'env1' ? root : undefined },
+        environments: { mainDirectory: id => id === 'env1' ? fixture.root : undefined },
       }
     },
   })
-  const scopeId = workspaceScopeId('w1')
+  return { ...fixture, scopeId: workspaceScopeId('w1') }
+}
+
+test('a colocated turn reaches the workbench but only the session can record it', { skip: !HAS_JJ || NO_WATCH, timeout: 12_000 }, async t => {
+  const { root, params, routes, scopeId, event, handler } = sharedJjFixture(t, 'colocated')
+  const file = join(root, 'story')
+  writeFileSync(file, 'before\n')
+  jj(root, ['describe', '-m', 'base'])
+  jj(root, ['new'])
+  const head = recordedJjHead(root)
+  const stream = await watchStream(t, handler, { ...params, scopeId })
+  event('turn/start', { turn: 1 }, 1)
+  writeFileSync(file, 'after\n')
+  event('workspace/changes', { turn: 1 }, 2)
+  event('turn/end', { turn: 1 }, 3)
+  await stream.domain('activity')
+  assert.equal(recordedJjHead(root), head)
+
+  const snapshot = routes.get(SNAPSHOT_ROUTE)
+  const query = { ...params, selected: root, head }
+  const preview = await call(snapshot, route(SNAPSHOT_ROUTE, query))
+  assert.equal(preview.status, 200, JSON.stringify(preview.body))
+  const { workspace, fingerprint } = preview.body
+  const body = { ...params, head, selected: [root], workspace, fingerprint }
+  for (const denied of [
+    await call(snapshot, route(SNAPSHOT_ROUTE, { ...query, scopeId })),
+    await postJson(snapshot, SNAPSHOT_ROUTE, { ...body, scopeId }),
+  ]) {
+    assert.equal(denied.status, 403)
+    assert.equal(denied.body.error.code, 'forbidden')
+  }
+  assert.equal(recordedJjHead(root), head)
+  const result = await postJson(snapshot, SNAPSHOT_ROUTE, body)
+  assert.equal(result.status, 200, JSON.stringify(result.body))
+  assert.equal(jj(root, ['--ignore-working-copy', '--at-op=@', 'file', 'show', '-r', '@', 'story']), 'after')
+})
+
+test('Jujutsu change requests distinguish a session from the workbench at the same path', { skip: !HAS_JJ }, async t => {
+  const { root, params, routes, scopeId } = sharedJjFixture(t, 'jj')
   const listed = await call(routes.get('/api/vcs.repositories'), route('/api/vcs.repositories', { scopeId }))
   assert.equal(listed.body.cwd, root)
 
@@ -490,6 +529,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.tag',
     '/api/vcs.commit-op',
     CHANGE_ROUTE,
+    SNAPSHOT_ROUTE,
     NAME_ROUTE,
     REVISION_ROUTE,
     '/api/vcs.worktree',
@@ -507,7 +547,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.batch-scope', '/api/vcs.files', '/api/vcs.fetch', '/api/vcs.sync', '/api/vcs.switch',
     '/api/vcs.branch', '/api/vcs.tag', '/api/vcs.commit-op', '/api/vcs.worktree', '/api/vcs.stage', '/api/vcs.stage-history',
   ])
-  const getAndPostPaths = new Set(['/api/vcs.stash', '/api/vcs.edit', CHANGE_ROUTE, NAME_ROUTE, REVISION_ROUTE])
+  const getAndPostPaths = new Set(['/api/vcs.stash', '/api/vcs.edit', CHANGE_ROUTE, SNAPSHOT_ROUTE, NAME_ROUTE, REVISION_ROUTE])
   for (const registered of routes) {
     if (getAndPostPaths.has(registered.path)) {
       assert.deepEqual(registered.methods, ['GET', 'POST'])

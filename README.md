@@ -110,7 +110,10 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   new additions `A`) and ahead/behind in Git.
   The visible panel follows local Git changes and updates status and history independently.
   Jujutsu shows change IDs and bookmarks.
-  Use Refresh to snapshot checked workspaces after external file edits.
+  In a workspace colocated with Git, **Refresh** and the end of an Agent turn leave the recorded `@` unchanged.
+  To include edits on disk, select only the session's workspace in the right sidebar,
+  click **Record disk changes in @** below the History header, and review the confirmation.
+  Other Jujutsu workspaces still snapshot on manual refresh or after a turn with changes.
 - **Operation history.** Click the clock by the repository name or select a commit
   and choose **Show related operations** from the History menu.
   Both the sidebar and the workbench can compare operations and preview past graphs.
@@ -247,8 +250,8 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   In Git, the panel aborts a conflicting merge, pull, pick, revert, drop,
   or rebase and skips a stash that would conflict.
   Pushes and remote deletions never force anything.
-  Jujutsu snapshots the working copy on manual refresh, after an Agent turn with changes,
-  or before creating a child or merge change, editing an original change, or updating a description.
+  Jujutsu may also snapshot the working copy when creating a child or merge change,
+  editing an original change, or updating a description.
   If the snapshot changes `@`, review it before trying again.
   Follows DSH themes and all 8 UI languages, and loads large histories and diffs on demand.
 

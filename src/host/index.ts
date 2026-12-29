@@ -8,8 +8,9 @@
  * overview of every discovered repository's pointers. Repository
  * management reads and writes discovery rules and Git/Jujutsu backend choices
  * owned by the session directory. `GET /api/vcs.refs` reads local refs.
- * In a session, `/api/vcs.change`, `/api/vcs.revision`, and `/api/vcs.name`
- * expose Jujutsu change, revision, and bookmark or tag actions respectively.
+ * In a session, `/api/vcs.change`, `/api/vcs.snapshot`, `/api/vcs.revision`,
+ * and `/api/vcs.name` expose Jujutsu change, colocated snapshot, revision,
+ * and bookmark or tag actions respectively.
  * Each route previews the impact on GET and applies the confirmed action on POST.
  * `GET /api/vcs.operations` and `GET /api/vcs.operation` read Git and jj logs.
  * A session uses `POST /api/vcs.recovery` for both preview and confirmation.

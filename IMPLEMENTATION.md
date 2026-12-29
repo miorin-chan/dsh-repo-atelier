@@ -69,9 +69,10 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   刷新信号、刷新按键、活动时间与 `viewJump` 交给同一个 `RepoAtelier`。
   `sessionScope` 取自 `body.kind === 'session'`，独立于两端共享的仓库缓存。
   从指定版本新建子变更、编辑原变更、修改描述和创建合并变更共用 `capabilities.changeTargets` 和 `/api/vcs.change`。
+  会话右侧栏通过 `/api/vcs.snapshot` 检查并确认记录共置工作区的磁盘改动。
   历史行和详情菜单中的版本操作使用 `capabilities.revisionOps` 和 `/api/vcs.revision`。
   命名操作使用 `capabilities.naming` 和 `/api/vcs.name`。
-  三条路由的 `GET` 影响检查和 `POST` 写入均由引擎根据 `scopes.get` 返回的 `kind` 校验会话身份，
+  这些路由的 `GET` 影响检查和 `POST` 写入均由引擎根据 `scopes.get` 返回的 `kind` 校验会话身份，
   并按 `cwd` 核对会话所在的仓库。
   操作历史的 `/api/vcs.operations` 与 `/api/vcs.operation` 接受两种作用域的读取。
   `/api/vcs.recovery` 的两次 `POST` 分别预演和确认，使用同一会话身份检查。
@@ -82,7 +83,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   进入工作区时 `preserveTiled` 为真，返回会话时为假。
 - **仓库快照**。每次 `apply` 用 `createWorkspaceCache({ createStore: createWorkspaceStore })` 建立插件自己的缓存。
   `workspaceKey` 在全局页取工作区 `path`，在右侧栏只取会话的实际 `cwd`，缺失时交给面板按作用域解析。
-  作用域或目录变化时重新挂载正文。手动刷新沿用面板的刷新操作，单仓库下可能触发 Jujutsu 快照。
+  作用域或目录变化时重新挂载正文。
+  刷新快捷键和回合事件沿用 [Repo Atelier 的快照规则](../../packages/repo-atelier/DESIGN.md#jujutsu-的读取快照)。
   自动重验只读，分级策略由 Repo Atelier 决定。
   窗口失焦、页面隐藏或连接重置时标记缓存待查，重置另通知回合摘要表。
   工作区移除时释放对应目录与成员会话的缓存、待处理命令、阅读状态和标题。
