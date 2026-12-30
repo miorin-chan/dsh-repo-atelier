@@ -15,7 +15,7 @@ import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 
 import type { AtelierActivityEvent, AtelierFileSystem, AtelierHost, AtelierTurns } from './repo-atelier.js'
 import type { TurnTracker } from './turns.js'
-import { isTurnNumber, MUTATION_TOOLS, workspaceChangesService } from './turns.js'
+import { isPtcMutation, isTurnNumber, MUTATION_TOOLS, workspaceChangesService } from './turns.js'
 
 /** Prefix of every diagnostic line this plugin writes to the Host log. */
 const LOG_PREFIX = 'dsh-repo-atelier: '
@@ -74,16 +74,19 @@ function workspaceRegistryService(ctx: Context): OptionalHostServices['workspace
     : host.workspaceRegistry
 }
 
-/** The absolute path one tool call named, from its raw arguments. */
+/** Native arguments arrive as JSON text and PTC arguments as decoded values. */
 function callPath(raw: unknown, cwd: string): string | null {
-  if (typeof raw !== 'string' || raw.length > 131_072) return null
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    const path = typeof parsed === 'object' && parsed !== null && 'path' in parsed ? parsed.path : undefined
-    return typeof path === 'string' && path !== '' && !path.includes('\0') ? resolve(cwd, path) : null
-  } catch {
-    return null
+  if (typeof raw === 'string') {
+    if (raw.length > 131_072) return null
+    try {
+      raw = JSON.parse(raw)
+    } catch {
+      return null
+    }
   }
+  if (typeof raw !== 'object' || raw === null) return null
+  const path = 'file_path' in raw ? raw.file_path : 'path' in raw ? raw.path : undefined
+  return typeof path === 'string' && path !== '' && !path.includes('\0') ? resolve(cwd, path) : null
 }
 
 /** The agent activity one session event reports, if any. */
@@ -178,11 +181,28 @@ export function createDshHost(ctx: Context): AtelierHost {
       ? {
           activity: {
             subscribe(listener: (event: AtelierActivityEvent) => void) {
+              const activeTurns = new WeakMap<Session, number>()
               const offEvent = ctx.on('session/event', (session: Session, event: SessionEvent) => {
+                if (event.type === 'turn/start' && isTurnNumber(event.data.turn)) {
+                  activeTurns.set(session, event.data.turn)
+                  return
+                }
+                if (event.type === 'turn/end') activeTurns.delete(session)
+                if (event.type === 'tool/ptc-dispatch') {
+                  const turn = activeTurns.get(session)
+                  const cwd = session.header.cwd
+                  if (turn === undefined || typeof cwd !== 'string' || !isPtcMutation(event.data)) return
+                  // Feed the existing watch hub a complete pair for this subcall, independent of run_code's result.
+                  const call = event.data.subCallId
+                  listener({ kind: 'mutation-call', scope: session.id, turn, call, path: callPath(event.data.arguments, cwd) })
+                  listener({ kind: 'mutation-result', scope: session.id, turn, call, failed: false })
+                  return
+                }
                 const activity = activityOf(session, event)
                 if (activity !== undefined) listener(activity)
               })
               const offSession = ctx.on('session/disposed', (session: Session) => {
+                activeTurns.delete(session)
                 listener({ kind: 'scope-disposed', scope: session.id })
               })
               return () => {

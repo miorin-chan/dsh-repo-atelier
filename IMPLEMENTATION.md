@@ -24,12 +24,17 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 | `fs` | `ctx.fs` 的逐方法转发；会话作用域写入策略的 `scope` 作为 `sessionId` 交给 `writeText`，`ws:*` 工作区作用域省略 `sessionId` 并保留 `workspace-write` 与 `workspaceRoot` |
 | `subprocess` | `ctx.subprocess` 原样传入 |
 | `scopes` | 会话 ID 读 `ctx.sessions.get(id)` 的 `header.cwd`，返回 `kind: 'session'`。`ws:<workspaceId>` 经可选 `workspaceRegistry` 读取默认环境的 `mainDirectory`，返回 `kind: 'workspace'`。仍在使用的目录取每个会话的 `cwd` 与 `workingDirectory` 服务给出的当前目录 |
-| `activity` | `session/event` 中的 `tool/call`（只取写文件工具 `write`、`edit`、`apply_patch`、`str_replace_editor`，路径从参数的 `path` 解析）、`tool/result`、`workspace/changes` 与 `turn/end`，以及 `session/disposed` |
+| `activity` | `session/event` 中的原生工具调用和结果、PTC 子调用结果、`workspace/changes` 与 `turn/end`，以及 `session/disposed` |
 | `turns` | `head` 来自插件的[回合追踪器](src/lib/turns.ts)，`summary` 来自 `workspaceChanges` 服务（经 `ctx.get` 读取）；`ws:*` 工作区作用域直接返回空 |
 | `logger` | `ctx.logger`，消息加 `dsh-repo-atelier: ` 前缀 |
 
+原生工具通过 `tool/call` 与 `tool/result` 配对。`run_code` 内各次读写的参数与结果都在 `tool/ptc-dispatch` 中，
+刷新订阅按会话记住 `turn/start` 到 `turn/end` 之间的轮次，用成功写入的 `subCallId` 向引擎提供配对的调用和结果。
+`write`、`edit` 从 `file_path` 取路径，`str_replace_editor` 使用 `path`，多文件的 `apply_patch` 交给引擎按未知路径刷新。
+
 回合追踪器订阅 `session/event`、`session/disposed`、`agent/turn-stopping` 与 `tools/pre-execute`，
-在每轮开始与结束时用 Repo Atelier 的后端读取所在仓库的头指针，供轮末横幅与 `vcs.turn` 使用。
+在轮末用 Repo Atelier 的后端读取所在仓库的头指针，供轮末横幅与 `vcs.turn` 使用。
+即使外层程序随后失败，子代理成功写入的那一轮也会记录头指针。
 Host 侧代码经 [repo-atelier.ts](src/lib/repo-atelier.ts) 导入 Repo Atelier 的 `core` 与 `node`，
 构建时这个模块连同包一起打成 `lib/repo-atelier.js`，其余 Host 模块共享同一份引擎实例。
 
@@ -52,6 +57,8 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 - **Turn 改动判定与每轮摘要缓存**：`createTurnChangesDefinition` 注册 `vcs-changes` 事件定义，
   聚合每轮最新的 `workspace/changes` 事件序号（`seq`）与成功的文件写入工具结果；
   Conversation 引擎要求 Location 数据键与定义 `kind` 完全同名，因此键固定为 `vcs-changes`。
+  PTC 子调用事件没有轮次字段，`vcs-ptc-changes` 根据引擎解析的 `match.location` 归属轮次。
+  每轮第一条成功写入发布标记。若同轮有 `vcs-changes`，横幅优先读取其摘要序号。
   `conversation.chat.turnTail` 条目（`order: -10`）仅在该标志为真时经 Repo Atelier 的回合摘要表按
   `(sessionId, turn, seq)` 读取一次 `/api/vcs.turn`，切回 Chat 直接同步渲染；缺失的轮次回退展示“打开版本工作台”；
   净改动文件数为 0 的轮次隐藏横幅；连接重置（`connection/reset`）时仅重拉未就绪条目。

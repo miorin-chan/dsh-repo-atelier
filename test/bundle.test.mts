@@ -270,6 +270,42 @@ function turnProps(turn, sessionId = 's1') {
   }
 }
 
+test('PTC writes provide a single fallback banner per resolved turn', async t => {
+  const summaries = { 3: { turn: 3, head: { kind: 'branch', name: 'feature' }, changed: null } }
+  const { definitions, mount } = setup(t, { summaries })
+  const event = {
+    type: 'tool/ptc-dispatch', seq: 10,
+    data: {
+      rootCallId: 'code', parentCallId: 'code', subCallId: 'code:ptc:1', isError: false,
+      name: 'edit', arguments: { file_path: 'src/app.ts', old_string: 'a', new_string: 'b' }, content: [],
+    },
+  }
+  const def = definitions.find(def => def.match(event))
+  assert.ok(def, 'successful PTC edits must reach a turn definition')
+  for (const overrides of [
+    { isError: true }, { name: 'read' }, { name: 'apply_patch', arguments: [] },
+    { name: 'str_replace_editor', arguments: { command: 'view', path: 'a.ts' } },
+  ]) assert.equal(def.match({ ...event, data: { ...event.data, ...overrides } }), null)
+  const row = (location, previous, seq) => {
+    const next = { ...event, seq, data: { ...event.data, rootCallId: `code-${seq}` } }
+    const match = { ...def.match(next), event: next, location }
+    return { state: def.start({}, match, { previous: () => previous }) }
+  }
+  const location = { kind: 'step', turn: { turn: 3 } }
+  const first = row(location, undefined, 10)
+  const value = def.buildLocationData(first, 'turn', null)
+  assert.equal(value.turn, 3)
+  assert.equal(def.buildLocationData(first, 'turn', value), value)
+  assert.equal(def.buildLocationData(row(location, first, 11), 'turn', null), null)
+  assert.equal(def.buildLocationData(row({ kind: 'unresolved' }, undefined, 12), 'turn', null), null)
+  const following = row({ kind: 'turn', turn: { turn: 4 } }, first, 13)
+  assert.equal(def.buildLocationData(following, 'turn', null).turn, 4)
+  const view = await mount('conversation.chat.turnTail', {
+    sessionId: 's1', turn: { turn: 3, data: new Map([[value.key, value.value]]) },
+  })
+  assert.match(view.container.textContent, /feature.*打开版本工作台/u)
+})
+
 test('turn banners use the recorded head and route only the foreground turn to the sidebar graph', async t => {
   const graph = { path: '/ws/beta', name: 'beta', files: 2 }
   const summaries = {

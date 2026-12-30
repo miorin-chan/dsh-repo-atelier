@@ -54,6 +54,13 @@ export const MAX_TURNS_PER_SESSION = 2_000
 /** First-party file tools that can mutate a Session's working tree. */
 export const MUTATION_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor'])
 
+/** Each settled PTC dispatch contains both the parsed arguments and the subcall's own outcome. */
+export function isPtcMutation({ name, arguments: args, isError }: SessionEvent<'tool/ptc-dispatch'>['data']): boolean {
+  if (isError !== false || !MUTATION_TOOLS.has(name) || typeof args !== 'object' || args === null || Array.isArray(args)) return false
+  return name !== 'str_replace_editor' || ('command' in args
+    && (args.command === 'create' || args.command === 'str_replace' || args.command === 'insert'))
+}
+
 /** Turn records this tracker reads; other Session events keep their typed shape. */
 const TRACKED_EVENT_TYPES = new Set<string>(['workspace/changes', 'tool/call', 'tool/result'])
 
@@ -285,6 +292,14 @@ export function createTurnTracker(
         state = freshTurn(turn)
       },
       observeEvent(event) {
+        // PTC dispatches are logged inside the open turn and carry no turn number.
+        if (event.type === 'tool/ptc-dispatch') {
+          if (isPtcMutation(event.data)) {
+            state.shouldRecord = true
+            state.lastSignalSeq = Math.max(state.lastSignalSeq, event.seq)
+          }
+          return
+        }
         if (!TRACKED_EVENT_TYPES.has(event.type)) return
         // The Host appends `workspace/changes` beside the typed session events;
         // the tracked shape above states the fields this observer reads.

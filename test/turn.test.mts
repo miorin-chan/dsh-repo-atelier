@@ -153,7 +153,10 @@ test('location data publishes changed Turns with their latest sequence and keeps
 })
 
 test('turnChanges and turnChangedFiles read published Turn coordinates defensively', () => {
-  const withSeq = new Map([[TURN_CHANGES_KIND, { changed: true, seq: 9 }]])
+  const withSeq = new Map([
+    ['vcs-ptc-changes', { changed: true }],
+    [TURN_CHANGES_KIND, { changed: true, seq: 9 }],
+  ])
   assert.deepEqual(turnChanges({ turn: 3, data: withSeq }), { turn: 3, seq: 9 })
   assert.equal(turnChangedFiles({ turn: 3, data: withSeq }), true)
 

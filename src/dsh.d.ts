@@ -12,6 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-subprocess'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 
 /** Client services: each browser half declares its service from the package's `./client` entry. */
 import type {} from '@deepseek-ai/dsh-client-connection/client'

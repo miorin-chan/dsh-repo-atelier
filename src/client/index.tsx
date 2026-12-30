@@ -29,7 +29,7 @@ import type {
 import { withKnobsLabels } from '@miorin/dsh-plugin-knobs-ui'
 import { EARLY_PANEL_DICTIONARIES } from './early-panel-locales.js'
 import { ENTRY_DICTIONARIES } from './entry-locales.js'
-import { createTurnChangesDefinition, turnChangedFiles, turnChanges } from './turn.js'
+import { createPtcChangesDefinition, createTurnChangesDefinition, turnChangedFiles, turnChanges } from './turn.js'
 import type { TrackedTurn } from './turn.js'
 import { GitBranchIcon, TurnTailChanges } from './TurnTail.jsx'
 import { nativeChangesEntry, TURN_TAIL_SLOT } from './outside.js'
@@ -194,6 +194,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => addStyles('dsh-repo-atelier', entryStyles), 'dsh-repo-atelier: styles')
 
   ctx.effect(() => ctx.uiConversation.events.register(createTurnChangesDefinition()), 'dsh-repo-atelier: turn changes')
+  ctx.effect(() => ctx.uiConversation.events.register(createPtcChangesDefinition()), 'dsh-repo-atelier: PTC turn changes')
 
   const turnSummaries = createTurnSummaryStore()
   const workspaceCache = createWorkspaceCache({ createStore: createWorkspaceStore })

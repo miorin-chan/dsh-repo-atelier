@@ -20,7 +20,7 @@ import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/pro
 import { dirname, join, basename } from 'node:path'
 import { tmpdir } from 'node:os'
 
-import { apply, normalizeConfig, parseWorkspaceScopeId, workspaceScopeId } from '../index.js'
+import { apply, createDshHost, normalizeConfig, parseWorkspaceScopeId, workspaceScopeId } from '../index.js'
 import { createHandlers, createTurnTracker } from './.helpers/dsh-host.mts'
 import {
   applyGitTestEnv,
@@ -333,6 +333,73 @@ function watchFixture(t, vcs = 'git', overrides) {
   })
   return { ...host, scratch, root, params: { scopeId: sessionId, repo: root }, handler: host.routes.get(WATCH_ROUTE) }
 }
+
+function ptcDispatch(overrides = {}) {
+  return {
+    type: 'tool/ptc-dispatch', seq: 5,
+    data: {
+      rootCallId: 'code', parentCallId: 'code', subCallId: 'code:ptc:1',
+      name: 'write', arguments: { file_path: 'folder/a.ts', content: 'hello' },
+      isError: false, content: [], ...overrides,
+    },
+  }
+}
+
+test('PTC activity uses the parent turn of each session and targets the edited repository', t => {
+  const listeners = new Map()
+  const host = createDshHost(createHost({ on(name, listener) {
+    listeners.set(name, listener)
+    return () => listeners.delete(name)
+  } }))
+  const activity = []
+  t.after(host.activity.subscribe(event => activity.push(event)))
+  const emit = listeners.get('session/event')
+  const main = { id: 'main', header: { cwd: fixture.main } }
+  const child = { id: 'child', header: { cwd: fixture.nested, origin: 'subagent' } }
+  emit(main, { type: 'turn/start', data: { turn: 3 } })
+  emit(child, { type: 'turn/start', data: { turn: 1 } })
+  emit(main, ptcDispatch({ isError: true }))
+  emit(main, ptcDispatch({ name: 'read' }))
+  emit(main, ptcDispatch({ name: 'apply_patch', arguments: [] }))
+  emit(main, ptcDispatch({ name: 'str_replace_editor', arguments: { command: 'view', path: 'a.ts' } }))
+  assert.deepEqual(activity, [])
+  emit(main, ptcDispatch())
+  emit(child, ptcDispatch({ name: 'apply_patch', arguments: { input: '*** Begin Patch' } }))
+  assert.deepEqual(activity, [
+    { kind: 'mutation-call', scope: 'main', turn: 3, call: 'code:ptc:1', path: join(fixture.main, 'folder/a.ts') },
+    { kind: 'mutation-result', scope: 'main', turn: 3, call: 'code:ptc:1', failed: false },
+    { kind: 'mutation-call', scope: 'child', turn: 1, call: 'code:ptc:1', path: null },
+    { kind: 'mutation-result', scope: 'child', turn: 1, call: 'code:ptc:1', failed: false },
+  ])
+  emit(main, { type: 'turn/end', data: { turn: 3 } })
+  listeners.get('session/disposed')(child)
+  activity.length = 0
+  emit(main, ptcDispatch())
+  emit(child, ptcDispatch())
+  assert.deepEqual(activity, [])
+})
+
+test('PTC writes record the subagent head even when run_code fails and no summary exists', async t => {
+  const listeners = new Map()
+  const tracker = createTurnTracker(createHost({ on(name, listener) {
+    listeners.set(name, listener)
+    return () => listeners.delete(name)
+  } }))
+  t.after(tracker.attach())
+  const session = { id: 'child', header: { origin: 'subagent', cwd: fixture.main } }
+  const emit = event => listeners.get('session/event')(session, event)
+  emit({ type: 'turn/start', data: { turn: 1 } })
+  emit(ptcDispatch({ isError: true }))
+  emit(ptcDispatch({ name: 'read' }))
+  emit(ptcDispatch({ name: 'str_replace_editor', arguments: { command: 'view', path: 'a.ts' } }))
+  emit({ type: 'turn/end', data: { turn: 1 } })
+  assert.equal(await tracker.read('child', 1), undefined)
+  emit({ type: 'turn/start', data: { turn: 2 } })
+  emit(ptcDispatch())
+  emit({ type: 'tool/result', data: { turn: 2, message: { source: { callId: 'code' }, isError: true } } })
+  await listeners.get('agent/turn-stopping')({ agent: { session }, turn: 2 })
+  assert.equal((await tracker.read('child', 2))?.root, mainPath)
+})
 
 test('watch invalidates aggregate history once when a changed Agent turn ends', { skip: NO_WATCH }, async t => {
   const { handler, params, event } = watchFixture(t)

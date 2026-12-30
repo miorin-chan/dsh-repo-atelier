@@ -20,6 +20,7 @@ import { isRecord } from '@miorin/repo-atelier/react'
  * this one constant serves both purposes.
  */
 export const TURN_CHANGES_KIND = 'vcs-changes'
+const PTC_CHANGES_KIND = 'vcs-ptc-changes'
 
 /**
  * The event fields this definition reads.
@@ -86,8 +87,9 @@ function isTurnRecord(value: unknown): boolean {
   return typeof turn === 'number' && Number.isSafeInteger(turn) && turn >= 1
 }
 
-/** Parse a tool call's raw argument JSON into an object. */
+/** PTC events already carry the object that native calls encode as JSON. */
 function argumentObject(raw: unknown): Record<string, unknown> | null {
+  if (isRecord(raw) && !Array.isArray(raw)) return raw
   if (typeof raw !== 'string') return null
   let value: unknown
   try {
@@ -223,10 +225,33 @@ export function createTurnChangesDefinition(): ConversationNodeDefinition<TurnCh
   }
 }
 
+/** PTC events have no turn field. Only the first successful write at the resolved Location owns its key. */
+export function createPtcChangesDefinition(): ConversationNodeDefinition<{ turn: number | null, first: boolean }> {
+  return {
+    kind: PTC_CHANGES_KIND,
+    match(event) {
+      if (event.type !== 'tool/ptc-dispatch') return null
+      const { name, arguments: args, isError } = event.data
+      if (isError !== false || !isRecord(args) || Array.isArray(args) || !isMutationCall(name, args)) return null
+      return { id: String(event.seq), role: 'start' }
+    },
+    start(_context, { location }, reader) {
+      const turn = location.kind === 'step' || location.kind === 'turn' ? location.turn.turn : null
+      return { turn, first: reader.previous<{ turn: number | null }>(PTC_CHANGES_KIND)?.state.turn !== turn }
+    },
+    update: context => context.state,
+    buildLocationData({ state }, scope, previous) {
+      if (scope !== 'turn' || !state?.first || state.turn === null) return null
+      if (previous?.turn === state.turn) return previous
+      return { kind: 'turn', turn: state.turn, key: PTC_CHANGES_KIND, value: { changed: true } }
+    },
+  }
+}
+
 /** Read the published change coordinates of a Turn Location. */
 export function turnChanges(turn: TrackedTurn | null | undefined): TurnChanges | null {
   if (turn === null || turn === undefined || typeof turn.data?.get !== 'function') return null
-  const value = turn.data.get(TURN_CHANGES_KIND)
+  const value = turn.data.get(TURN_CHANGES_KIND) ?? turn.data.get(PTC_CHANGES_KIND)
   if (!isRecord(value)) return null
   if (value.changed !== true) return null
   const turnNumber = typeof turn.turn === 'number' && Number.isSafeInteger(turn.turn) && turn.turn >= 1 ? turn.turn : null
