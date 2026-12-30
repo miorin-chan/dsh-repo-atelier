@@ -89,7 +89,7 @@ const PANEL_DICTIONARIES = Object.freeze({
   pt: { ...DICTIONARIES.pt, ...WORKBENCH_DICTIONARIES.pt },
 })
 
-export function registerPanelLocale(ctx: Context) {
+export function registerPanelLocale(ctx: Pick<Context, 'locale'>) {
   return ctx.locale.register('vcs.panel', PANEL_DICTIONARIES)
 }
 

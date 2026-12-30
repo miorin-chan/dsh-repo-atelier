@@ -51,7 +51,9 @@ export { createTurnTracker } from '../lib/turns.js'
  * Services required: authenticated routes, session working directories,
  * backend execution, and filesystem containment.
  */
-export const inject = ['connection', 'sessions', 'subprocess', 'fs']
+export const inject = ['connection', 'sessions', 'subprocess', 'fs'] satisfies (keyof Context)[]
+
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect' | 'get' | 'logger' | 'on'>
 
 /** The normalized row config. */
 export interface VcsPanelConfig {
@@ -71,7 +73,7 @@ export function normalizeConfig(raw: unknown): VcsPanelConfig {
  * Register the routes and per-turn head observer inside Connection's
  * authentication fence.
  */
-export function apply(ctx: Context, config: unknown): void {
+export function apply(ctx: PluginContext, config: unknown): void {
   if (!normalizeConfig(config).enabled) return
 
   const lifetime = new AbortController()

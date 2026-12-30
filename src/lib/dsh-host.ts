@@ -67,11 +67,10 @@ interface OptionalHostServices {
 }
 
 /** Read the optional Workspace registry service, when mounted in this profile. */
-function workspaceRegistryService(ctx: Context): OptionalHostServices['workspaceRegistry'] {
-  const host = ctx as Context & OptionalHostServices
+function workspaceRegistryService(ctx: Pick<Context, 'get'> & OptionalHostServices): OptionalHostServices['workspaceRegistry'] {
   return typeof ctx.get === 'function'
     ? ctx.get('workspaceRegistry') as OptionalHostServices['workspaceRegistry']
-    : host.workspaceRegistry
+    : ctx.workspaceRegistry
 }
 
 /** Native arguments arrive as JSON text and PTC arguments as decoded values. */
@@ -138,7 +137,9 @@ function dshFileSystem(fs: Context['fs']): AtelierFileSystem {
 }
 
 /** The Repo Atelier host one DSH plugin context provides, before turns are attached. */
-export function createDshHost(ctx: Context): AtelierHost {
+export function createDshHost(
+  ctx: Pick<Context, 'fs' | 'get' | 'logger' | 'on' | 'sessions' | 'subprocess'> & OptionalHostServices,
+): AtelierHost {
   return {
     fs: dshFileSystem(ctx.fs),
     subprocess: ctx.subprocess,
@@ -169,10 +170,9 @@ export function createDshHost(ctx: Context): AtelierHost {
         return { kind: 'session', cwd: typeof cwd === 'string' ? cwd : undefined }
       },
       directories() {
-        const host = ctx as Context & OptionalHostServices
         const workingDirectory = typeof ctx.get === 'function'
           ? ctx.get('workingDirectory') as OptionalHostServices['workingDirectory']
-          : host.workingDirectory
+          : ctx.workingDirectory
         return [...new Set(ctx.sessions.list().flatMap(session => [session.header.cwd, workingDirectory?.get(session)]))]
           .filter(path => path !== undefined)
       },
@@ -218,7 +218,7 @@ export function createDshHost(ctx: Context): AtelierHost {
 }
 
 /** Recorded turns: heads from the plugin's tracker, change summaries from DSH's recorder. */
-export function dshTurns(ctx: Context, tracker?: TurnTracker): AtelierTurns {
+export function dshTurns(ctx: Pick<Context, 'get'>, tracker?: TurnTracker): AtelierTurns {
   return {
     ...(tracker === undefined
       ? {}

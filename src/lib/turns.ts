@@ -139,7 +139,7 @@ function isWorkspaceChangesService(value: unknown): value is WorkspaceChangesSer
   return typeof value === 'object' && value !== null && 'summary' in value && typeof value.summary === 'function'
 }
 
-export function workspaceChangesService(ctx: Context): WorkspaceChangesService | null {
+export function workspaceChangesService(ctx: Pick<Context, 'get'>): WorkspaceChangesService | null {
   const service: unknown = typeof ctx.get === 'function'
     ? ctx.get('workspaceChanges')
     : ('workspaceChanges' in ctx ? ctx['workspaceChanges'] : undefined)
@@ -194,7 +194,7 @@ function waitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal | null): Pr
  * this tracker reads.
  */
 function onAgentEvent<K extends keyof AgentLifecycleEvents>(
-  ctx: Context,
+  ctx: Pick<Context, 'on'>,
   name: K,
   listener: AgentLifecycleEvents[K],
 ): () => boolean {
@@ -207,7 +207,7 @@ function onAgentEvent<K extends keyof AgentLifecycleEvents>(
 
 /** Create the Host tracker that records each turn's active repository head. */
 export function createTurnTracker(
-  ctx: Context,
+  ctx: Pick<Context, 'logger' | 'on'>,
   host: AtelierHost,
   { backends = createBackends(host), signal }: TurnTrackerOptions = {},
 ): TurnTracker {

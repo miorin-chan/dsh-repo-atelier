@@ -99,7 +99,9 @@ const SHORTCUT_DEFAULTS: Readonly<Partial<Record<ShortcutProfile, ShortcutBindin
 })
 
 /** Required client services: slots, locale, the Conversation registries, and the right Sidebar. */
-export const inject = ['slots', 'locale', 'uiConversation', 'sidebarRight', 'sidebarRightTabs']
+export const inject = ['slots', 'locale', 'uiConversation', 'sidebarRight', 'sidebarRightTabs'] satisfies (keyof Context)[]
+
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect'>
 
 /** The plugin contributes the turn banner and its settings alongside Atelier's own slots. */
 interface SlotRegistryFace {
@@ -177,9 +179,10 @@ function addStyles(part: string, css: string): () => void {
   return () => { style.remove() }
 }
 
-export function apply(ctx: Context): void {
+export function apply(owner: Context): void {
+  const ctx: PluginContext = owner
   // The chat and plugin settings packages declare these two extension slots.
-  const slots = (ctx as unknown as { readonly slots: SlotRegistryFace }).slots
+  const slots = ctx.slots as SlotRegistryFace
   const primitives = dshPrimitives()
   const hostSwitch = hostComponent<HostSwitchProps>(primitives, 'Switch')
   ctx.effect(() => {
@@ -259,7 +262,7 @@ export function apply(ctx: Context): void {
     )
   }
 
-  const atelier = registerAtelier(ctx, {
+  const atelier = registerAtelier(owner, {
     panelId: 'dsh-repo-atelier-workbench',
     order: 21,
     storagePrefix: 'dsh-repo-atelier.workbench',
