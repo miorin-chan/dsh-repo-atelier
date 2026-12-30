@@ -10,6 +10,7 @@
 import { resolve } from 'node:path'
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { FsWriteIntent } from '@deepseek-ai/dsh-fs'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 
 import type { AtelierActivityEvent, AtelierFileSystem, AtelierHost, AtelierTurns } from './repo-atelier.js'
@@ -125,7 +126,7 @@ function dshFileSystem(fs: Context['fs']): AtelierFileSystem {
       return fs.writeText(
         target as Parameters<typeof fs.writeText>[0],
         content,
-        expected as Parameters<typeof fs.writeText>[2],
+        { createMode: 0o644, ...(expected ? { expected: expected as FsWriteIntent } : {}) },
         signal,
         { mode, workspaceRoot, sessionId },
       )

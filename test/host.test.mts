@@ -886,10 +886,12 @@ test('workspace scope ids resolve through workspaceRegistry, omit sessionId on c
       ['env-empty', ''],
     ])
     const writePolicies = []
+    const writeOptions = []
     const baseFs = createFakeFs()
     const trackingFs = {
       ...baseFs,
-      async writeText(target, content, _expected, _signal, policy) {
+      async writeText(target, content, options, _signal, policy) {
+        writeOptions.push(options)
         writePolicies.push(policy)
         await mkdir(dirname(target.targetKey), { recursive: true })
         await writeFile(target.targetKey, content, 'utf8')
@@ -949,6 +951,7 @@ test('workspace scope ids resolve through workspaceRegistry, omit sessionId on c
     })
     assert.equal(saved.status, 200)
     assert.equal(writePolicies.length, 1)
+    assert.deepEqual(writeOptions[0], { createMode: 0o644, expected: { kind: 'createIfAbsent' } })
     assert.equal(writePolicies[0].mode, 'workspace-write')
     assert.equal(writePolicies[0].workspaceRoot, realpathSync(wsRoot))
     assert.equal(writePolicies[0].sessionId, undefined)
@@ -969,6 +972,12 @@ test('workspace scope ids resolve through workspaceRegistry, omit sessionId on c
     const listedAfter = await call(wsHandlers.repositories, route('/api/vcs.repositories', { scopeId: workspaceScopeId('ws-1') }))
     assert.equal(listedAfter.status, 200)
     assert.equal(listedAfter.body.batchScope, 'clean')
+
+    const updated = await postJson(wsHandlers.saveBatchScope, BATCH_SCOPE_ROUTE, {
+      scopeId: workspaceScopeId('ws-1'), revision: savedScope.body.revision, batchScope: 'all',
+    })
+    assert.equal(updated.status, 200)
+    assert.deepEqual(writeOptions[2], { createMode: 0o644, expected: { kind: 'replaceIfVersion', version: 'fixture' } })
 
     // Turn lookup ignores workspace scopes cleanly without consulting session turn summaries.
     const turnAnswer = await call(wsHandlers.turn, route('/api/vcs.turn', { scopeId: workspaceScopeId('ws-1'), turn: 1, seq: 1 }))
