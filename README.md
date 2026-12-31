@@ -99,8 +99,8 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   In unified view, a line with only a few words changed is drawn once, with the old text struck through beside the new;
   larger rewrites stay on two lines, and you can choose always one line or always two.
   The display preferences (whole file, split view, line wrap, rewritten lines, keep cursor in view,
-  merged staging) live in one **Rendering** menu at every width; only collapse/expand all stays beside it,
-  at the end of the open row.
+  merged staging) apply to every commit, so they live in one **Rendering** menu above the timeline,
+  in the same place as when a file is open.
 - **Open any file.** The change tree lists only what the step changed.
   Double-click a diff line, press `f`, or click **Open** on a file's header to open the whole file at that line.
   **Files** at the end of the open row, or `/`, finds any other file of that version by its tree or its name.
