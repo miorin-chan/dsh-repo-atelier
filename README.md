@@ -48,8 +48,9 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   Each view keeps its own layout and Repositories width.
 - **Timeline & lane graph.** Browse working changes and topological commit history together,
   with branches, bookmarks, and tags.
-  Click a row to open its changes below it, with the lanes running on beside them;
-  click it again, or press `←` or `Esc`, to close them.
+  Each commit takes one line, with its author's initials where the author changes.
+  Click a row to open its changes below it, with the lanes running on beside them; the open row adds its ID,
+  author, and exact time; click it again, or press `←` or `Esc`, to close them.
   The timeline shows one repository at a time, named in the History header.
 - **Repositories and switching.** The Repositories column lists every repository's branches, detached checkouts,
   and stashes, each counted against its own trunk and colored by what needs attention: unsaved changes,
