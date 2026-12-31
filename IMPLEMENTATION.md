@@ -111,13 +111,14 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   - `changesDiff`、`loadChangesDiff` 与 `openChangesReview` 把行号换回记录列表中的下标，预览与审阅页因此打开正确的文件。
   - Turn 数据只给出改动记录、不给交付文件，`present` 卡片仍由宿主条目渲染。
   - `showCodeDiff` 恒为真，与不受开发者工具开关影响的横幅一致。
-  - 标题与多文件审阅按钮的无障碍名称标明所属分组，其余文案沿用宿主词条。
+  - 标题与多文件审阅按钮的无障碍名称标明所属分组。
+    单文件的「被版本控制忽略的编辑」按钮也在宿主操作提示前读出组名。
   - 找不到条目、成员形状不符或组件抛错时，`ChangeGroupsBoundary` 退回以整轮合计显示的横幅。
     错误不会传到 slot，否则 DSH 会停用整个条目。
   - DSH 重启后不再提供旧轮次的改动摘要，这份列表随之消失，与宿主卡片相同。
   - DSH 升级后需复查：条目的 `component`、`inject`、`locale` 与 `module` 字段，`inject()` 的成员名，
     `deliverables` Turn 数据的 `changes.seq`，`changes.diff` 地址中的 `index` 参数，词条键 `changes.title`、
-    `changes.singleTitle` 与 `changes.openReview`，以及行按钮的首个 `span` 是路径。
+    `changes.singleTitle`、`changes.openReview` 与 `changes.viewDiff`，以及行按钮的首个 `span` 是路径。
 - **原语、主题与词条**：`apply` 先把宿主模块表里的 `@deepseek-ai/dsh-client-ui-primitives`
   （`try/catch` 可选读取）交给 `provideAtelierPrimitives`（涵盖 `Button`、`Input`、
   `SegmentedControl`、`Checkbox`、`StateDot`、`Tooltip`、搜索图标与代码高亮）。

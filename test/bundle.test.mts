@@ -390,7 +390,8 @@ test('turn cards keep ignored and outside reviews separate and count only the re
         ? props.t('changes.singleTitle', { name: files[0].path })
         : props.t('changes.title', { count: total })
       const coordinates = { sessionId: props.sessionId, seq, turn: props.turn.turn }
-      return React.createElement('div', { 'aria-label': props.t('changes.openReview') }, title, ...files.map((file, index) => React.createElement('button', {
+      const label = total === 1 ? props.t('changes.viewDiff', { name: files[0].path }) : props.t('changes.openReview')
+      return React.createElement('div', { 'aria-label': label }, title, ...files.map((file, index) => React.createElement('button', {
         key: file.path, onClick: () => props.openChangesReview(coordinates, index),
       }, file.path)))
     },
@@ -415,6 +416,8 @@ test('turn cards keep ignored and outside reviews separate and count only the re
   const onlyIgnored = await mount(slot, turnProps(7))
   assert.ok(!onlyIgnored.container.querySelector('.vcs-turn-banner'))
   assert.match(onlyIgnored.container.textContent, /被版本控制忽略的编辑 · g\.local/u)
+  assert.match(onlyIgnored.container.querySelector('[data-group="ignored"] [aria-label]').getAttribute('aria-label'),
+    /被版本控制忽略的编辑 · changes[.]viewDiff/u)
 })
 
 test('client.js registers the expected module id and exports apply/inject', () => {
