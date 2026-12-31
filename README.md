@@ -55,8 +55,10 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   Click a repository to read its timeline, even while its pointers are still loading, or click a pointer to jump to it.
   The gear in the Repositories header opens **Manage repositories**, where you preview
   and add a folder of repositories or register a specific nested repository.
-  Repositories with both `.git` and `.jj` use Jujutsu by default.
-  You can choose Git or Jujutsu here for both browsing and actions.
+  Repositories with both `.git` and `.jj` use Jujutsu.
+  **View Git** opens a read-only view.
+  If you previously chose Git, review the listed paths and confirm migration in **Manage repositories**.
+  Automatic recording stays paused for affected workspaces until you save.
   **Load limit** there caps how many repositories the panel reads (50 by default, up to 500 or no limit).
   The panel stores shared discovery rules as relative paths in `.dsh/repositories.json` under the session directory
   or the active workspace root, and stores Repo Atelier's batch scope and concurrency in `.dsh/repo-atelier.json`,
@@ -111,13 +113,14 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
 - **Git & Jujutsu native.** Shows staged and unstaged groups (untracked items marked `U`,
   new additions `A`) and ahead/behind in Git.
   The visible panel follows local Git changes and updates status and history independently.
-  Jujutsu shows change IDs and bookmarks. When only the session's own colocated Jujutsu workspace is selected,
-  the sidebar panel checks it each time you open it and records disk changes in `@` when safe.
+  Jujutsu shows change IDs and bookmarks.
+  When only the session's own colocated workspace is selected and no Git migration is pending for it,
+  opening the sidebar checks it and records disk changes in `@` when safe.
   If the check fails or the panel receives a working tree change notification,
   choose **View recorded @** to keep reading.
-  To update it manually, choose **Record disk changes in @** in the prompt or the History menu and confirm.
-  **View Git** lets you inspect staged changes without switching backends.
-  **Back to Jujutsu** leaves `@` unchanged.
+  In either view, select only the workspace at the repository entry path to update `@` manually.
+  Choose **Record disk changes in @** in the prompt or History menu and confirm.
+  **View Git** lets you inspect staged changes. **Back to Jujutsu** leaves `@` unchanged.
   **Refresh** and the end of an Agent turn leave the recorded `@` unchanged in a colocated workspace.
   Other Jujutsu workspaces still snapshot on manual refresh or after a turn with changes.
 - **Operation history.** Click the clock by the repository name or select a commit
@@ -127,7 +130,8 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   Git can create a branch or move an unoccupied local branch.
   Jujutsu offers undo, redo, revert and restore.
   Click **+** beside a revision in a past Jujutsu graph to create a bookmark.
-- **Jujutsu changes.** In the session sidebar, select only the Jujutsu workspace containing the session directory.
+- **Jujutsu changes.** In the sidebar or global workbench, open a repository and select only its entry workspace.
+  This works even when the session is in a parent folder or the workbench has no session.
   Use the History header to start a child of the current `@`.
   From a history row or its details, start a child of that version, edit its multiline description,
   resume editing the original change, or create a merge change.
@@ -135,9 +139,10 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   Subsequent file edits become part of it at the next snapshot.
   You can also start a merge from a local bookmark or tag menu.
   The new `@` has the previous `@` and the selected version as parents and retains any conflicts.
-  These actions are unavailable in the global workbench.
-- **Jujutsu revision actions.** In the session sidebar, select only the session's Jujutsu workspace.
-  Open the menu on a history row or in its details and review the impact before confirming.
+- **Jujutsu revision actions.** Right-click a revision, press `Shift+F10` on its row, or use its row or detail menu.
+  You can still copy IDs while the workspace updates.
+  If the revision was replaced, locate it again.
+  To run these actions, select only the entry workspace and review the impact before confirming.
   - **Duplicate change** creates a copy with the same parents.
     **Revert change** creates a child of `@` that reverses the selected change.
     Both leave `@` in place.
@@ -148,13 +153,12 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   - **Split change** keeps edits to the checked files in the original change and puts the rest in a new child.
   - **Abandon change** deletes its local bookmarks by default.
     You can move them to the parents instead.
-- **Jujutsu bookmarks and tags.** In the session sidebar, open the repository containing the session directory.
-  From the global workbench, choose `↘` in the layout menu to return to a session.
+- **Jujutsu bookmarks and tags.** Open the repository in either view.
   Open a history row's menu or its details to create a local bookmark or tag at that version,
   or advance a local bookmark to it.
   You can keep several Jujutsu workspaces selected or view only another workspace
   if the action leaves every working copy in place and preserves what other workspaces can rewrite.
-  With only the session workspace selected, eligible local bookmarks also offer **Advance bookmark to @…**
+  With only the entry workspace selected, eligible local bookmarks also offer **Advance bookmark to @…**
   in **Bookmarks and tags**.
 - **Git staging.** Point at or focus a row to show its command in the staging column at the left edge:
   `+` stages a row under **Unstaged**, and `−` unstages a row under **Staged**.

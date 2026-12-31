@@ -276,12 +276,14 @@ async function watchStream(t, handler, params) {
     next,
     abort: () => controller.abort(),
     cancel: () => reader.cancel(),
-    async domain(domain) {
+    async domain(...domains) {
+      const remaining = new Set(domains)
       let frame
       do {
         frame = await next()
-        assert.equal(frame?.event, 'invalidate', `expected an invalidation for ${domain}`)
-      } while (!frame.data.domains.includes(domain))
+        assert.equal(frame?.event, 'invalidate', `expected an invalidation for ${[...remaining].join(', ')}`)
+        for (const domain of frame.data.domains) remaining.delete(domain)
+      } while (remaining.size)
       return frame.data
     },
   }
@@ -448,7 +450,8 @@ test('watch observes non-colocated Jujutsu operation heads and snapshots a hidde
   assert.equal(recordedJjHead(root), before, 'a hidden stream defers the changed turn')
 
   const [first, second] = await Promise.all([watchStream(t, handler, params), watchStream(t, handler, params)])
-  await Promise.all([first.domain('history'), second.domain('history')])
+  // The initial turn can announce activity in a separate frame after the snapshot.
+  await Promise.all([first.domain('history', 'activity'), second.domain('history')])
   const status = await call(routes.get('/api/vcs.status'), route('/api/vcs.status', { ...params, readOnly: 1 }))
   assert.notEqual(status.body.workingCopy.commitId, before)
   event('workspace/changes', { turn: 2 }, 12)
@@ -485,13 +488,14 @@ test('the adapter binds temporary Git readers to their DSH session or workspace'
   const workbench = await status({ scopeId })
   assert.equal(session.body.gitUpdate, 'ready', JSON.stringify(session.body))
   assert.equal(session.body.updateHead, head)
-  assert.equal(workbench.body.gitUpdate, 'unavailable')
+  assert.equal(workbench.body.gitUpdate, 'ready')
+  assert.equal(workbench.body.updateHead, head)
   assert.notEqual(workbench.body.viewKey, session.body.viewKey)
   const crossed = await status({ scopeId, viewKey: session.body.viewKey })
   assert.equal(crossed.body.error.code, 'not-a-repo')
 })
 
-test('a colocated turn reaches the workbench but only the session can record it', { skip: !HAS_JJ || NO_WATCH, timeout: 12_000 }, async t => {
+test('a colocated turn reaches the workbench and recording requires its own review', { skip: !HAS_JJ || NO_WATCH, timeout: 12_000 }, async t => {
   const { root, params, routes, scopeId, event, handler } = sharedJjFixture(t, 'colocated')
   const file = join(root, 'story')
   writeFileSync(file, 'before\n')
@@ -512,20 +516,18 @@ test('a colocated turn reaches the workbench but only the session can record it'
   assert.equal(preview.status, 200, JSON.stringify(preview.body))
   const { workspace, fingerprint } = preview.body
   const body = { ...params, head, selected: [root], workspace, fingerprint }
-  for (const denied of [
-    await call(snapshot, route(SNAPSHOT_ROUTE, { ...query, scopeId })),
-    await postJson(snapshot, SNAPSHOT_ROUTE, { ...body, scopeId }),
-  ]) {
-    assert.equal(denied.status, 403)
-    assert.equal(denied.body.error.code, 'forbidden')
-  }
+  const reviewed = await call(snapshot, route(SNAPSHOT_ROUTE, { ...query, scopeId }))
+  assert.equal(reviewed.status, 200, JSON.stringify(reviewed.body))
+  assert.notEqual(reviewed.body.fingerprint, fingerprint)
+  const crossed = await postJson(snapshot, SNAPSHOT_ROUTE, { ...body, scopeId })
+  assert.deepEqual([crossed.status, crossed.body.error?.code], [409, 'worktree-stale'])
   assert.equal(recordedJjHead(root), head)
-  const result = await postJson(snapshot, SNAPSHOT_ROUTE, body)
+  const result = await postJson(snapshot, SNAPSHOT_ROUTE, { ...body, scopeId, fingerprint: reviewed.body.fingerprint })
   assert.equal(result.status, 200, JSON.stringify(result.body))
   assert.equal(jj(root, ['--ignore-working-copy', '--at-op=@', 'file', 'show', '-r', '@', 'story']), 'after')
 })
 
-test('Jujutsu change requests distinguish a session from the workbench at the same path', { skip: !HAS_JJ }, async t => {
+test('the registered workbench and session can operate on the same Jujutsu checkout', { skip: !HAS_JJ }, async t => {
   const { root, params, routes, scopeId } = sharedJjFixture(t, 'jj')
   const listed = await call(routes.get('/api/vcs.repositories'), route('/api/vcs.repositories', { scopeId }))
   assert.equal(listed.body.cwd, root)
@@ -539,19 +541,19 @@ test('Jujutsu change requests distinguish a session from the workbench at the sa
   assert.equal(impact.status, 200)
   assert.equal(impact.body.head, head)
   const body = { ...params, head, selected: [root], workspace: impact.body.workspace, action: 'new' }
-  for (const denied of [
-    await call(change, route(CHANGE_ROUTE, { ...query, scopeId })),
-    await postJson(change, CHANGE_ROUTE, { ...body, scopeId }),
-  ]) {
-    assert.equal(denied.status, 403)
-    assert.equal(denied.body.error.code, 'forbidden')
-  }
+  const workbench = await call(change, route(CHANGE_ROUTE, { ...query, scopeId }))
+  assert.equal(workbench.status, 200)
+  assert.equal(workbench.body.head, impact.body.head)
+  assert.equal(workbench.body.workspace, impact.body.workspace)
   assert.equal(operation(), before)
   assert.equal(recordedJjHead(root), head)
 
-  const created = await postJson(change, CHANGE_ROUTE, body)
+  const created = await postJson(change, CHANGE_ROUTE, { ...body, scopeId })
   assert.equal(created.status, 200)
   assert.notEqual(created.body.head, head)
+  assert.equal(recordedJjHead(root), created.body.head)
+  const stale = await postJson(change, CHANGE_ROUTE, body)
+  assert.deepEqual([stale.status, stale.body.error?.code], [409, 'worktree-stale'])
   assert.equal(recordedJjHead(root), created.body.head)
 })
 
@@ -1014,7 +1016,6 @@ test('workspace scope ids resolve through workspaceRegistry, omit sessionId on c
       scanDirectories: [],
       repositories: [],
       repositoryLimit: 100,
-      backends: [],
     })
     assert.equal(saved.status, 200)
     assert.equal(writePolicies.length, 1)
