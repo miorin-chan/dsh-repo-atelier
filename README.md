@@ -192,9 +192,9 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   A new staging action after undo clears redo history.
   Restarting DSH clears the history.
 - **Turn banner & shortcut.** The banner shows the branch (or `@`), file count and `+` / `−` line totals.
-  Recorded edits to Git-ignored files and files outside the workspace appear on separate cards for direct review.
+  Edits ignored by version control and edits outside the workspace appear on separate cards for direct review.
   The banner excludes both groups and disappears when no other edits remain.
-  Shell-only edits to ignored files may go unrecorded.
+  The recorder may miss ignored edits made only through shell commands.
   Click the banner to open the graph for the repository changed that turn,
   or choose among matching repositories in the Repositories column.
   Open the Sidebar tab from anywhere with `⌘⇧G` / `Ctrl+Shift+G`, and press it again to slide back to the conversation.
