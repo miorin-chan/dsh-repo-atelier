@@ -53,8 +53,10 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   and stashes, each counted against its own trunk and colored by what needs attention: unsaved changes,
   commits only this machine has, divergence, falling behind, merged, stashed, or an operation in progress.
   Click a repository to read its timeline, even while its pointers are still loading, or click a pointer to jump to it.
-  The gear in the Repositories header opens **Manage repositories**, where you preview and add a folder of repositories
-  or register a specific nested repository, and pick Git or Jujutsu for a repository that carries both markers.
+  The gear in the Repositories header opens **Manage repositories**, where you preview
+  and add a folder of repositories or register a specific nested repository.
+  Repositories with both `.git` and `.jj` use Jujutsu by default.
+  You can choose Git or Jujutsu here for both browsing and actions.
   **Load limit** there caps how many repositories the panel reads (50 by default, up to 500 or no limit).
   The panel stores shared discovery rules as relative paths in `.dsh/repositories.json` under the session directory
   or the active workspace root, and stores Repo Atelier's batch scope and concurrency in `.dsh/repo-atelier.json`,
@@ -109,10 +111,14 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
 - **Git & Jujutsu native.** Shows staged and unstaged groups (untracked items marked `U`,
   new additions `A`) and ahead/behind in Git.
   The visible panel follows local Git changes and updates status and history independently.
-  Jujutsu shows change IDs and bookmarks.
-  In a workspace colocated with Git, **Refresh** and the end of an Agent turn leave the recorded `@` unchanged.
-  To include edits on disk, select only the session's workspace in the right sidebar,
-  click **Record disk changes in @** below the History header, and review the confirmation.
+  Jujutsu shows change IDs and bookmarks. When only the session's own colocated Jujutsu workspace is selected,
+  the sidebar panel checks it each time you open it and records disk changes in `@` when safe.
+  If the check fails or the panel receives a working tree change notification,
+  choose **View recorded @** to keep reading.
+  To update it manually, choose **Record disk changes in @** in the prompt or the History menu and confirm.
+  **View Git** lets you inspect staged changes without switching backends.
+  **Back to Jujutsu** leaves `@` unchanged.
+  **Refresh** and the end of an Agent turn leave the recorded `@` unchanged in a colocated workspace.
   Other Jujutsu workspaces still snapshot on manual refresh or after a turn with changes.
 - **Operation history.** Click the clock by the repository name or select a commit
   and choose **Show related operations** from the History menu.
