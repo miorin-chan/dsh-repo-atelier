@@ -8,10 +8,10 @@
    card shares its turn-tail registration with the `present` delivery cards and
    the recorder's summary must keep at least one file. Hide only the card, by
    its shipped marker, and leave the recorder and delivery cards untouched; the
-   copy this entry renders for changes outside the workspace stays visible.
+   grouped cards this entry renders stay visible.
    Exit condition: remove this rule once DSH offers a supported hide or compact
    mode for that card; if the marker changes, the card simply returns. */
-[data-turn-tail] [data-changed-files]:not(.vcs-turn-outside [data-changed-files]) {
+[data-turn-tail] [data-changed-files]:not(.vcs-turn-group [data-changed-files]) {
   display: none !important;
 }
 
@@ -27,8 +27,7 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* One frame around the banner and DSH's changed-files card. It takes the card's
-   border, radius and fill, and both halves give up their own. */
+/* The banner and all native cards share one border, radius and fill. */
 .vcs-turn-frame {
   display: flex;
   flex-direction: column;
@@ -41,7 +40,7 @@
 
 /* DSH's card draws nothing until its summary arrives, or once the Host forgot it. */
 .vcs-turn-frame:not(:has(.vcs-turn-banner, [data-changed-files])),
-.vcs-turn-outside:empty {
+.vcs-turn-group:empty {
   display: none;
 }
 
@@ -59,25 +58,24 @@
   background: var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1));
 }
 
-.vcs-turn-frame > * + .vcs-turn-outside {
+.vcs-turn-frame > * + .vcs-turn-group {
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
-.vcs-turn-outside [data-changed-files] {
+.vcs-turn-group [data-changed-files] {
   margin-top: 0;
   border: 0;
   border-radius: 0;
 }
 
-/* Paths outside the workspace are absolute, and their end tells the rows apart:
-   a long one loses its start. The marks keep its punctuation left to right. */
-.vcs-turn-outside li button > span:first-child {
+/* Keep the end of long paths visible. The marks keep punctuation left to right. */
+.vcs-turn-group li button > span:first-child {
   direction: rtl;
   text-align: left;
 }
 
-.vcs-turn-outside li button > span:first-child::before,
-.vcs-turn-outside li button > span:first-child::after {
+.vcs-turn-group li button > span:first-child::before,
+.vcs-turn-group li button > span:first-child::after {
   content: '\200E';
 }
 

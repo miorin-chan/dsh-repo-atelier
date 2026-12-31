@@ -191,9 +191,10 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   If the affected index entries or `HEAD` have changed, the panel keeps the current changes and reports the conflict.
   A new staging action after undo clears redo history.
   Restarting DSH clears the history.
-- **Turn banner & shortcut.** File-changing turns end with a compact VCS banner showing that turn's branch (or `@`),
-  its changed-file count in the workspace, and `+` / `−` line totals in place of Chat's changed-files card.
-  Files changed outside the workspace are listed below it in the same frame.
+- **Turn banner & shortcut.** The banner shows the branch (or `@`), file count and `+` / `−` line totals.
+  Recorded edits to Git-ignored files and files outside the workspace appear on separate cards for direct review.
+  The banner excludes both groups and disappears when no other edits remain.
+  Shell-only edits to ignored files may go unrecorded.
   Click the banner to open the graph for the repository changed that turn,
   or choose among matching repositories in the Repositories column.
   Open the Sidebar tab from anywhere with `⌘⇧G` / `Ctrl+Shift+G`, and press it again to slide back to the conversation.

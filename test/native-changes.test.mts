@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  NATIVE_CHANGES_ID, nativeChangesEntry, nativeChangesFace, outsideChangesFace, outsideTurn, TURN_TAIL_SLOT,
-} from '../lib/client/outside.js'
+  NATIVE_CHANGES_ID, nativeChangesEntry, nativeChangesFace, groupChangesFace, changesTurn, TURN_TAIL_SLOT,
+} from '../lib/client/native-changes.js'
 
 /** A mutable source shaped like the stores DSH injects. */
 function source(value) {
@@ -73,7 +73,7 @@ test('an absent or differently shaped native card is refused', () => {
 
 test('the card sees only the outside files, with their own totals and a stable identity', () => {
   const { face } = nativeEntry()
-  const view = outsideChangesFace(face, outside)
+  const view = groupChangesFace(face, outside)
   const url = summaryUrl('s 1', 7)
   const read = () => view.hooks.changesSummary.getSnapshot()[url]
   assert.equal(read(), undefined)
@@ -94,7 +94,7 @@ test('the card sees only the outside files, with their own totals and a stable i
 
 test('previews and the review tab address the recorded position of a row', () => {
   const { calls, face } = nativeEntry()
-  const view = outsideChangesFace(face, outside)
+  const view = groupChangesFace(face, outside)
   const diff = { rows: [] }
   face.hooks.changesDiff.value = { [diffUrl('s 1', 7, 1)]: 'loading', [diffUrl('s 1', 7, 3)]: diff }
   const diffs = view.hooks.changesDiff.getSnapshot()
@@ -112,7 +112,7 @@ test('previews and the review tab address the recorded position of a row', () =>
 
 test('the card reads the change announcement and no deliveries', () => {
   const turn = { turn: 3, data: { get: () => ({ presented: [{ path: 'report.md' }], changes: { seq: 1 } }) } }
-  const view = outsideTurn(turn, 7)
+  const view = changesTurn(turn, 7)
   assert.equal(view.turn, 3)
   assert.deepEqual(view.data.get('deliverables'), { produced: [], changes: { seq: 7 } })
   assert.equal(view.data.get('vcs-changes'), undefined)

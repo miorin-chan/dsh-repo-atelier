@@ -1,14 +1,14 @@
 /**
- * The lower half of the turn-tail frame: DSH's own changed-files card, listing
- * the turn's changes outside the workspace. `outside.ts` narrows its data.
+ * One native card per group of changes the panel cannot show.
  */
 
 import { Component, useMemo, useSyncExternalStore } from 'react'
 import type { ComponentType, ReactNode } from 'react'
+import type { TurnChangeGroup } from '@miorin/repo-atelier/core'
 import type { Translate } from '@miorin/repo-atelier/react'
 
-import { nativeChangesFace, outsideChangesFace, outsideTurn } from './outside.js'
-import type { NativeChangesEntry, NativeChangesFace, OutsideChanges, Source } from './outside.js'
+import { nativeChangesFace, groupChangesFace, changesTurn } from './native-changes.js'
+import type { NativeChangesEntry, NativeChangesFace, Source } from './native-changes.js'
 import type { TrackedTurn } from './turn.js'
 
 /** A selector hook over one source, as DSH binds a registration's `hooks`. */
@@ -26,9 +26,10 @@ function boundHooks(hooks: NativeChangesFace['hooks']): Record<string, SourceHoo
 }
 
 /** What the card needs besides its own injected data. */
-export interface OutsideChangesCardProps {
+export interface ChangeGroupCardProps {
   readonly entry: NativeChangesEntry
-  readonly outside: OutsideChanges
+  readonly kind: 'ignored' | 'outside'
+  readonly group: TurnChangeGroup
   /** Sequence of the turn's `workspace/changes` announcement. */
   readonly seq: number
   /** The props DSH gave this plugin's entry in the same slot, passed on to the card. */
@@ -39,31 +40,33 @@ export interface OutsideChangesCardProps {
   readonly nativeT: Translate
 }
 
-/** Render DSH's changed-files card for the outside files, or throw when its face is not the known one. */
-export function OutsideChangesCard({ entry, outside, seq, slotProps, t, nativeT }: OutsideChangesCardProps) {
+/** Render DSH's changed-files card for one file group, or throw when its face is not the known one. */
+export function ChangeGroupCard({ entry, kind, group, seq, slotProps, t, nativeT }: ChangeGroupCardProps) {
   const { sessionId, turn } = slotProps
   const injected = useMemo(() => {
     const face = nativeChangesFace(entry, sessionId)
     if (face === null) throw new Error('dsh-repo-atelier: the DSH changed-files card has an unknown shape')
-    const { hooks, ...actions } = outsideChangesFace(face, outside)
+    const { hooks, ...actions } = groupChangesFace(face, group)
     return { ...actions, ...boundHooks(hooks) }
-  }, [entry, outside, sessionId])
-  const cardTurn = useMemo(() => outsideTurn(turn, seq), [seq, turn])
+  }, [entry, group, sessionId])
+  const cardTurn = useMemo(() => changesTurn(turn, seq), [seq, turn])
   const cardT = useMemo<Translate>(() => (key, params) => {
-    if (key === 'changes.title') return t('turn.outsideFiles', params)
-    if (key === 'changes.singleTitle') return t('turn.outsideFile', params)
+    const title = kind === 'ignored' ? 'turn.ignoredFiles' : 'turn.outsideFiles'
+    if (key === 'changes.title') return t(title, params)
+    if (key === 'changes.openReview') return `${t(title, { count: String(group.files.length) })} · ${nativeT(key, params)}`
+    if (key === 'changes.singleTitle') return t(kind === 'ignored' ? 'turn.ignoredFile' : 'turn.outsideFile', params)
     return nativeT(key, params)
-  }, [nativeT, t])
+  }, [group.files.length, kind, nativeT, t])
   const Card = entry.component as ComponentType<Record<string, unknown>>
   return (
-    <div className="vcs-turn-outside" data-plugin={entry.module}>
+    <div className="vcs-turn-group" data-group={kind} data-plugin={entry.module}>
       <Card {...slotProps} {...injected} turn={cardTurn} t={cardT} renderSlot={() => null} />
     </div>
   )
 }
 
 /** The complete banner to fall back to, and the split frame to try. */
-export interface OutsideChangesBoundaryProps {
+export interface ChangeGroupsBoundaryProps {
   readonly fallback: ReactNode
   readonly children: ReactNode
 }
@@ -72,7 +75,7 @@ export interface OutsideChangesBoundaryProps {
  * Show the whole turn in the banner when DSH's card fails. An error that left
  * this entry would make DSH retire it, and the banner with it.
  */
-export class OutsideChangesBoundary extends Component<OutsideChangesBoundaryProps, { failed: boolean }> {
+export class ChangeGroupsBoundary extends Component<ChangeGroupsBoundaryProps, { failed: boolean }> {
   state = { failed: false }
 
   static getDerivedStateFromError(): { failed: boolean } {
@@ -80,7 +83,7 @@ export class OutsideChangesBoundary extends Component<OutsideChangesBoundaryProp
   }
 
   componentDidCatch(error: unknown): void {
-    console.warn('dsh-repo-atelier: changes outside the workspace stay in the banner', error)
+    console.warn('dsh-repo-atelier: grouped changes stay in the banner', error)
   }
 
   render(): ReactNode {

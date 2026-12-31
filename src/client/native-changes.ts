@@ -1,11 +1,10 @@
 /**
- * Drive DSH's own changed-files card with the part of a turn that lies outside
- * the workspace.
+ * Drive DSH's own changed-files card with a single group of recorded changes.
  *
  * DSH exports neither the card nor a way to select its rows. Its turn-tail
  * registration can be read from the slot registry, though, and that component
  * receives everything it shows through injected sources. This module hands it a
- * narrowed view of those sources: the summary lists only the outside files, and
+ * narrowed view of those sources: the summary lists only the selected files, and
  * every row position is translated back to the recorded listing, so previews and
  * the review tab still open the right file.
  *
@@ -16,7 +15,7 @@
  */
 
 import { isRecord } from '@miorin/repo-atelier/react'
-import type { TurnSummary } from '@miorin/repo-atelier/react'
+import type { TurnChangeGroup } from '@miorin/repo-atelier/core'
 
 /** The slot DSH's changed-files card and this plugin's banner both contribute to. */
 export const TURN_TAIL_SLOT = 'conversation.chat.turnTail'
@@ -26,9 +25,6 @@ export const NATIVE_CHANGES_ID = '@deepseek-ai/dsh-client-ui-deliverables'
 
 /** Turn Location key, and locale namespace, those cards read. */
 const NATIVE_CHANGES_KEY = 'deliverables'
-
-/** The recorded files outside the workspace, with their line totals. */
-export type OutsideChanges = NonNullable<TurnSummary['outside']>
 
 /** An observable value, as DSH hands it to a registration's `hooks`. */
 export interface Source<T = unknown> {
@@ -125,9 +121,9 @@ function withIndex(url: string, translate: (index: number) => number): string {
   return `${path}?${params}`
 }
 
-/** Narrow the card's sources and actions to the outside files of one turn. */
-export function outsideChangesFace(face: NativeChangesFace, outside: OutsideChanges): NativeChangesFace {
-  const recorded = (index: number) => outside.files[index] ?? index
+/** Narrow the card's sources and actions to one group of recorded files. */
+export function groupChangesFace(face: NativeChangesFace, group: TurnChangeGroup): NativeChangesFace {
+  const recorded = (index: number) => group.files[index] ?? index
   // The card compares summaries by identity, so one recorded summary keeps one narrowed value.
   const narrowed = new WeakMap<object, unknown>()
   const narrow = (summary: unknown): unknown => {
@@ -138,10 +134,10 @@ export function outsideChangesFace(face: NativeChangesFace, outside: OutsideChan
     const { files } = summary
     const next = {
       ...summary,
-      files: outside.files.map(index => files[index]),
-      total: outside.files.length,
-      added: outside.added,
-      deleted: outside.deleted,
+      files: group.files.map(index => files[index]),
+      total: group.files.length,
+      added: group.added,
+      deleted: group.deleted,
     }
     narrowed.set(summary, next)
     return next
@@ -164,7 +160,7 @@ export function outsideChangesFace(face: NativeChangesFace, outside: OutsideChan
  * The Turn Location the card reads, with this turn's change announcement and no
  * deliveries: DSH's own registration keeps rendering the `present` cards.
  */
-export function outsideTurn<T extends object>(turn: T, seq: number): T {
+export function changesTurn<T extends object>(turn: T, seq: number): T {
   const value = { produced: [], changes: { seq } }
   return { ...turn, data: { get: (key: string) => key === NATIVE_CHANGES_KEY ? value : undefined } }
 }

@@ -12,7 +12,7 @@ import { WORKBENCH_DICTIONARIES } from '../lib/client/workbench-locales.js'
 
 const LOCALES = ['zh', 'en', 'ja', 'es', 'fr', 'de', 'ru', 'pt']
 /** Modules that every page loads; the others load with the panel. */
-const STARTUP = ['index.tsx', 'turn.ts', 'TurnTail.tsx', 'OutsideChanges.tsx', 'WorkbenchEntry.tsx']
+const STARTUP = ['index.tsx', 'turn.ts', 'TurnTail.tsx', 'ChangeGroupCard.tsx', 'WorkbenchEntry.tsx']
 
 function read(names) {
   return names.map(name => readFileSync(fileURLToPath(new URL(`../src/client/${name}`, import.meta.url)), 'utf8')).join('\n')

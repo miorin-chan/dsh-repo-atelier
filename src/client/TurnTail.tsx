@@ -5,13 +5,13 @@
  * target is the version control panel in the right Sidebar: the branch glyph,
  * the branch or `@` on which that turn ran, and that turn's changed-file count
  * on the left; that turn's `+added` / `−deleted` pair and a popout icon on the
- * right. Files the panel cannot show, because they lie outside the workspace,
- * leave the banner's counts and continue below it in the same frame. The
+ * right. Files shown on native cards below the banner leave its counts. The
  * definition in `turn.js` decides whether the entry appears, and
  * `turn-summary.js` reads the recorded per-turn summary once.
  */
 
 import type { ReactNode } from 'react'
+import type { TurnChangeGroup } from '@miorin/repo-atelier/core'
 import type { Translate, TurnHead, TurnSummary } from '@miorin/repo-atelier/react'
 
 import { ARCHIVE_SAFE } from '@miorin/dsh-session-list/archive'
@@ -73,12 +73,17 @@ function countsOf(summary: TurnSummary | null): TurnCounts | null {
   return { changed: summary.changed, added: summary.added, deleted: summary.deleted }
 }
 
-/** The part of a turn's totals that lies inside the workspace. */
-function insideCounts(counts: TurnCounts, outside: NonNullable<TurnSummary['outside']>): TurnCounts {
+/** Keep the group and its card together so the fallback banner counts the whole turn. */
+interface GroupCard {
+  readonly group: TurnChangeGroup
+  readonly card: ReactNode
+}
+
+function subtractGroup(counts: TurnCounts, { group }: GroupCard): TurnCounts {
   return {
-    changed: counts.changed - outside.files.length,
-    added: counts.added - outside.added,
-    deleted: counts.deleted - outside.deleted,
+    changed: counts.changed - group.files.length,
+    added: counts.added - group.added,
+    deleted: counts.deleted - group.deleted,
   }
 }
 
@@ -128,18 +133,17 @@ export interface TurnTailChangesProps {
   t: Translate
   /** Opens the version control panel in the Sidebar. */
   onOpen: () => void
-  /** The list of `summary.outside`; without one the banner counts the whole turn. */
-  outsideList?: ReactNode
+  groups?: readonly GroupCard[]
 }
 
-/** Render the VCS banner at the end of a Turn, and the changes outside the workspace below it. */
-export function TurnTailChanges({ turn, summary = null, locale, t, onOpen, outsideList = null }: TurnTailChangesProps) {
+/** Render the turn banner and any groups that go directly to native review. */
+export function TurnTailChanges({ turn, summary = null, locale, t, onOpen, groups = [] }: TurnTailChangesProps) {
   if (!turnChangedFiles(turn)) return null
   const total = countsOf(summary)
-  const outside = outsideList === null ? undefined : summary?.outside
-  const counts = total === null || outside === undefined ? total : insideCounts(total, outside)
+  const counts = total === null ? null : groups.reduce(subtractGroup, total)
+  const cards = groups.map(({ card }) => card)
   if (counts !== null && counts.changed <= 0) {
-    return outside === undefined ? null : <div className="vcs-turn-tail"><div className="vcs-turn-frame">{outsideList}</div></div>
+    return cards.length === 0 ? null : <div className="vcs-turn-tail"><div className="vcs-turn-frame">{cards}</div></div>
   }
 
   const graphs = summary?.graphs ?? []
@@ -189,7 +193,7 @@ export function TurnTailChanges({ turn, summary = null, locale, t, onOpen, outsi
   const banner = partial ? <>{button}<small className="vcs-turn-coverage">{coverage}</small></> : button
   return (
     <div className="vcs-turn-tail">
-      {outside === undefined ? banner : <div className="vcs-turn-frame">{banner}{outsideList}</div>}
+      {cards.length === 0 ? banner : <div className="vcs-turn-frame">{banner}{cards}</div>}
     </div>
   )
 }

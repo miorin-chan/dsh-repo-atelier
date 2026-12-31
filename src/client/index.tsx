@@ -32,8 +32,8 @@ import { ENTRY_DICTIONARIES } from './entry-locales.js'
 import { createPtcChangesDefinition, createTurnChangesDefinition, turnChangedFiles, turnChanges } from './turn.js'
 import type { TrackedTurn } from './turn.js'
 import { GitBranchIcon, TurnTailChanges } from './TurnTail.jsx'
-import { nativeChangesEntry, TURN_TAIL_SLOT } from './outside.js'
-import { OutsideChangesBoundary, OutsideChangesCard } from './OutsideChanges.jsx'
+import { nativeChangesEntry, TURN_TAIL_SLOT } from './native-changes.js'
+import { ChangeGroupCard, ChangeGroupsBoundary } from './ChangeGroupCard.jsx'
 import { scriptRuns } from '@miorin/dsh-client-micro-ui/script-runs'
 import { PACKAGE_NAME, WorkbenchDetailSettings } from './WorkbenchEntry.jsx'
 import type { HostSwitchProps } from './WorkbenchEntry.jsx'
@@ -332,8 +332,8 @@ export function apply(owner: Context): void {
     /**
      * Banner for a Turn that changed files, reading that Turn's recorded
      * repository head and line-diff totals. Clicking it opens the VCS page in
-     * the right Sidebar. Changes outside the workspace continue in DSH's own
-     * card inside the same frame.
+     * the right Sidebar. Git-ignored and outside files use separate
+     * native cards inside the same frame.
      */
     function ActiveTurnTailEntry(props: TurnTailEntryProps) {
       const locale = useActiveLocale()
@@ -367,16 +367,22 @@ export function apply(owner: Context): void {
           })
         },
       }
-      const outside = summary?.outside
-      const nativeCard = outside === undefined || seq === null ? null : nativeChangesEntry(slots)
-      if (outside === undefined || seq === null || nativeCard === null) return <TurnTailChanges {...entry} />
+      if (seq === null || (!summary?.ignored && !summary?.outside)) return <TurnTailChanges {...entry} />
+      const nativeCard = nativeChangesEntry(slots)
+      if (nativeCard === null) return <TurnTailChanges {...entry} />
+      const groups = (['ignored', 'outside'] as const).flatMap(kind => {
+        const group = summary[kind]
+        if (group === undefined) return []
+        const card = (
+          <ChangeGroupCard key={kind} entry={nativeCard} kind={kind} group={group} seq={seq} slotProps={props}
+            t={props.t} nativeT={bindNative(nativeCard.locale)} />
+        )
+        return [{ group, card }]
+      })
       return (
-        <OutsideChangesBoundary fallback={<TurnTailChanges {...entry} />}>
-          <TurnTailChanges {...entry} outsideList={(
-            <OutsideChangesCard entry={nativeCard} outside={outside} seq={seq} slotProps={props} t={props.t}
-              nativeT={bindNative(nativeCard.locale)} />
-          )} />
-        </OutsideChangesBoundary>
+        <ChangeGroupsBoundary fallback={<TurnTailChanges {...entry} />}>
+          <TurnTailChanges {...entry} groups={groups} />
+        </ChangeGroupsBoundary>
       )
     }
 

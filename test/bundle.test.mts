@@ -357,36 +357,64 @@ test('turn banners use the recorded head and route only the foreground turn to t
   assert.equal(JSON.parse(sessionStorage.getItem('vcs:s1')).repo, '/ws/beta')
 })
 
-test('the native changes card shows only outside files and takes over for an outside-only turn', async t => {
+test('turn cards keep ignored and outside reviews separate and count only the remaining graph files', async t => {
   const summaries = {
-    5: { turn: 5, head: null, changed: 5, added: 30, deleted: 9, outside: { files: [1, 4], added: 20, deleted: 4 } },
+    5: {
+      turn: 5, head: null, changed: 5, added: 30, deleted: 9,
+      graphs: [{ path: '/ws/alpha', name: 'alpha', files: 1 }],
+      ignored: { files: [2, 3], added: 7, deleted: 3 },
+      outside: { files: [1, 4], added: 20, deleted: 4 },
+    },
     6: { turn: 6, head: null, changed: 1, added: 8, deleted: 0, outside: { files: [0], added: 8, deleted: 0 } },
+    7: { turn: 7, head: null, changed: 1, added: 0, deleted: 3, ignored: { files: [0], added: 0, deleted: 3 } },
   }
-  const { ctx, mount } = setup(t, { summaries })
+  const { ctx, mount, click } = setup(t, { summaries })
   const slot = 'conversation.chat.turnTail'
   const whole = await mount(slot, turnProps(5))
-  assert.match(whole.container.textContent, /\+30−9/u)
+  assert.match(whole.container.textContent, /\+30−9/u, 'no native card keeps the entire turn in the banner')
   const source = value => ({ getSnapshot: () => value, subscribe: () => () => {} })
-  const files = ['a', '/out/b', 'c', 'd', '/out/e'].map(path => ({ path }))
+  const summary = (...paths) => ({ files: paths.map(path => ({ path })) })
+  const records = { 60: summary('a', '/out/b', 'c.local', 'd.local', '/out/e'), 72: summary('/out/f'), 84: summary('g.local') }
+  const reviews = []
   const nativeCard = {
     options: { id: '@deepseek-ai/dsh-client-ui-deliverables' },
     inject: () => ({
-      hooks: { changesSummary: source({ summary: { files } }), changesDiff: source({}) },
-      loadChangesDiff() {}, openChangesReview() {},
+      hooks: { changesSummary: source(records), changesDiff: source({}) },
+      loadChangesDiff() {},
+      openChangesReview(coordinates, index) { reviews.push([coordinates, index]) },
     }),
     component(props) {
-      const summary = props.useChangesSummary(state => state.summary)
-      return `${props.t('changes.title', { count: summary.files.length })} ${summary.files.map(file => file.path).join(' ')}`
+      const { seq } = props.turn.data.get('deliverables').changes
+      const { total, files } = props.useChangesSummary(state => state[seq])
+      const title = total === 1
+        ? props.t('changes.singleTitle', { name: files[0].path })
+        : props.t('changes.title', { count: total })
+      const coordinates = { sessionId: props.sessionId, seq, turn: props.turn.turn }
+      return React.createElement('div', { 'aria-label': props.t('changes.openReview') }, title, ...files.map((file, index) => React.createElement('button', {
+        key: file.path, onClick: () => props.openChangesReview(coordinates, index),
+      }, file.path)))
     },
   }
   const entries = ctx.slots.entriesOfSlot
   ctx.slots.entriesOfSlot = name => name === slot ? [nativeCard] : entries(name)
   const split = await mount(slot, turnProps(5))
-  assert.match(split.container.querySelector('.vcs-turn-banner').textContent, /\+10−5/u)
-  assert.equal(split.container.querySelector('.vcs-turn-outside').textContent, '工作区外已编辑 2 个文件 /out/b /out/e')
+  const banner = split.container.querySelector('.vcs-turn-banner')
+  assert.match(banner.textContent, /alpha.*1.*\+3−2/u)
+  assert.ok(!split.container.querySelector('.vcs-turn-coverage'))
+  const cards = [...split.container.querySelectorAll('.vcs-turn-group')]
+  assert.deepEqual(cards.map(card => card.textContent), ['Git 已忽略的 2 个文件c.locald.local', '工作区外已编辑 2 个文件/out/b/out/e'])
+  assert.match(cards[0].firstChild.getAttribute('aria-label'), /Git 已忽略的 2 个文件/u)
+  assert.match(cards[1].firstChild.getAttribute('aria-label'), /工作区外已编辑 2 个文件/u)
+  await click(split, '[data-group="ignored"] button:last-child')
+  await click(split, '[data-group="outside"] button:last-child')
+  const coordinates = { sessionId: 's1', seq: 60, turn: 5 }
+  assert.deepEqual(reviews, [[coordinates, 3], [coordinates, 4]])
   const onlyOutside = await mount(slot, turnProps(6))
   assert.ok(!onlyOutside.container.querySelector('.vcs-turn-banner'))
-  assert.ok(onlyOutside.container.querySelector('.vcs-turn-outside'))
+  assert.match(onlyOutside.container.textContent, /工作区外已编辑 \/out\/f/u)
+  const onlyIgnored = await mount(slot, turnProps(7))
+  assert.ok(!onlyIgnored.container.querySelector('.vcs-turn-banner'))
+  assert.match(onlyIgnored.container.textContent, /Git 已忽略的 g\.local/u)
 })
 
 test('client.js registers the expected module id and exports apply/inject', () => {
@@ -410,8 +438,8 @@ test('the changed-files card stays hidden by style, never by unregistering the r
   const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
   assert.doesNotMatch(patch, /workspace-changes/u)
   const css = readFileSync(new URL('../src/client/styles.css', import.meta.url), 'utf8')
-  assert.match(css, /\[data-turn-tail\] \[data-changed-files\]:not\(\.vcs-turn-outside \[data-changed-files\]\) \{\s*display: none !important;/u)
-  assert.match(css, /\.vcs-turn-outside li button > span:first-child \{\s*direction: rtl;/u, 'long outside paths keep their file name')
+  assert.match(css, /\[data-turn-tail\] \[data-changed-files\]:not\(\.vcs-turn-group \[data-changed-files\]\) \{\s*display: none !important;/u)
+  assert.match(css, /\.vcs-turn-group li button > span:first-child \{\s*direction: rtl;/u, 'long outside paths keep their file name')
   assert.match(css, /\.vcs-turn-banner:focus-visible \{[^}]*var\(--dsw-focus-ring-color, var\(--dsw-alias-state-business-primary\)\)/u)
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.vcs-turn-banner,\s*\.vcs-turn-popout \{\s*transition: none;/u)
   assert.doesNotMatch(css, /--atelier-/u)
