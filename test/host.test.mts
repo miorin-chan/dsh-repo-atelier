@@ -606,6 +606,7 @@ test('apply registers every GET and POST route inside the fence and honors enabl
     '/api/vcs.operation',
     '/api/vcs.recovery',
     '/api/vcs.commit',
+    '/api/vcs.avatar',
     '/api/vcs.stash',
     '/api/vcs.stash-check',
     '/api/vcs.turn',

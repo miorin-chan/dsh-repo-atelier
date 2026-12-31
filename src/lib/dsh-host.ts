@@ -7,13 +7,13 @@
  * unchanged.
  */
 
-import { resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { FsWriteIntent } from '@deepseek-ai/dsh-fs'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 
-import type { AtelierActivityEvent, AtelierFileSystem, AtelierHost, AtelierTurns } from './repo-atelier.js'
+import type { AtelierActivityEvent, AtelierFileSystem, AtelierHost, AtelierTurns, AtelierWeb } from './repo-atelier.js'
 import type { TurnTracker } from './turns.js'
 import { isPtcMutation, isTurnNumber, MUTATION_TOOLS, workspaceChangesService } from './turns.js'
 
@@ -136,6 +136,15 @@ function dshFileSystem(fs: Context['fs']): AtelierFileSystem {
   }
 }
 
+/** Author pictures come from the web and are kept in DSH's home, beside the data of other plugins. */
+function dshWeb(): AtelierWeb {
+  const home = process.env.DSH_HOME
+  return {
+    fetch: (url, init) => globalThis.fetch(url, init),
+    ...(home !== undefined && isAbsolute(home) ? { cacheDirectory: join(home, 'repo-atelier', 'author-pictures') } : {}),
+  }
+}
+
 /** The Repo Atelier host one DSH plugin context provides, before turns are attached. */
 export function createDshHost(
   ctx: Pick<Context, 'fs' | 'get' | 'logger' | 'on' | 'sessions' | 'subprocess'> & OptionalHostServices,
@@ -213,6 +222,7 @@ export function createDshHost(
           },
         }
       : {}),
+    web: dshWeb(),
     logger: { warn: message => ctx.logger?.warn?.(`${LOG_PREFIX}${message}`) },
   }
 }

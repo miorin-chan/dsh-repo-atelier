@@ -26,6 +26,7 @@ Host 端为无运行时依赖的 Node ESM 插件，注入 `['connection', 'sessi
 | `scopes` | 会话 ID 读 `ctx.sessions.get(id)` 的 `header.cwd`，返回 `kind: 'session'`。`ws:<workspaceId>` 经可选 `workspaceRegistry` 读取默认环境的 `mainDirectory`，返回 `kind: 'workspace'`。仍在使用的目录取每个会话的 `cwd` 与 `workingDirectory` 服务给出的当前目录 |
 | `activity` | `session/event` 中的原生工具调用和结果、PTC 子调用结果、`workspace/changes` 与 `turn/end`，以及 `session/disposed` |
 | `turns` | `head` 来自插件的[回合追踪器](src/lib/turns.ts)，`summary` 来自 `workspaceChanges` 服务（经 `ctx.get` 读取）；`ws:*` 工作区作用域直接返回空 |
+| `web` | 进程的全局 `fetch`；头像存在 `$DSH_HOME/repo-atelier/author-pictures`，`DSH_HOME` 未设置或不是绝对路径时只存内存 |
 | `logger` | `ctx.logger`，消息加 `dsh-repo-atelier: ` 前缀 |
 
 原生工具通过 `tool/call` 与 `tool/result` 配对。`run_code` 内各次读写的参数与结果都在 `tool/ptc-dispatch` 中，

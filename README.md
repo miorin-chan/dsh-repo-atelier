@@ -49,6 +49,8 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
 - **Timeline & lane graph.** Browse working changes and topological commit history together,
   with branches, bookmarks, and tags.
   Each commit takes one line, with its author's initials where the author changes.
+  Turn on **Author pictures from the web** in the **Rendering** menu to see their pictures instead.
+  It is off by default because it sends author emails or commit IDs to GitHub, GitLab, or Gravatar.
   Click a row to open its changes below it, with the lanes running on beside them; the open row adds its ID,
   author, and exact time; click it again, or press `←` or `Esc`, to close them.
   The timeline shows one repository at a time, named in the History header.
