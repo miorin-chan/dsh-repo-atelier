@@ -209,8 +209,8 @@ test('VCS keeps its page, guide, shortcuts, local preference and lazy panel reso
 
 test('both layout menus transfer the selected repository, leaving geometry in the receiving scope', async t => {
   const { dom, click, mount, sidebar, opened, layout, loaded, requests } = setup(t)
-  sessionStorage.setItem('vcs:s1', JSON.stringify({ repo: '/ws/alpha', sidebarWidth: 350, treeDirs: ['src/'] }))
-  sessionStorage.setItem('vcs:ws:w1', JSON.stringify({ repo: '/ws/beta', sidebarWidth: 420 }))
+  sessionStorage.setItem('vcs:s1', JSON.stringify({ repo: '/ws/alpha', overviewWidth: 350, treeDirs: ['src/'] }))
+  sessionStorage.setItem('vcs:ws:w1', JSON.stringify({ repo: '/ws/beta', overviewWidth: 420 }))
   const session = await sidebar()
   await click(session, '.vcs-layout-button')
   await click(session, '.vcs-view-jump[data-direction="up-left"]')
@@ -219,18 +219,18 @@ test('both layout menus transfer the selected repository, leaving geometry in th
   const received = JSON.parse(sessionStorage.getItem('vcs:ws:w1'))
   assert.equal(received.repo, '/ws/alpha')
   assert.deepEqual(received.treeDirs, ['src/'])
-  assert.equal(received.sidebarWidth, 420)
+  assert.equal(received.overviewWidth, 420)
   await session.unmountAsync()
   const global = await mount('main')
   assert.deepEqual(loaded.loadedChunks, ['client.panel.js'])
   assert.deepEqual(requests.filter(call => call.pathname === '/api/vcs.repositories').map(call => call.scope), ['s1'])
-  sessionStorage.setItem('vcs:s1', JSON.stringify({ repo: '/ws/beta', sidebarWidth: 350 }))
+  sessionStorage.setItem('vcs:s1', JSON.stringify({ repo: '/ws/beta', overviewWidth: 350 }))
   await click(global, '.vcs-layout-button')
   await click(global, '.vcs-view-jump[data-direction="down-right"]')
   assert.equal(opened.at(-1)?.kind, 'vcs')
   const returned = JSON.parse(sessionStorage.getItem('vcs:s1'))
   assert.equal(returned.repo, '/ws/alpha')
-  assert.equal(returned.sidebarWidth, 350)
+  assert.equal(returned.overviewWidth, 350)
 })
 
 test('manual tab refresh reaches Repo Atelier, while a different session cwd cannot reuse this workspace listing', async t => {

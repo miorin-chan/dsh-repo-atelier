@@ -65,9 +65,6 @@ const themeTopic = [
 const notesBase = (locale: ShotLocale) => locale === 'zh'
   ? '# 发布说明\n\n- 汇总本次改动与验证记录\n'
   : '# Release notes\n\n- Summarize this change and verification record\n'
-const notesTopic = (locale: ShotLocale) => locale === 'zh'
-  ? '# 发布说明\n\n- 汇总本次改动与验证记录\n- 补充深色模式对比度与键盘走查项\n'
-  : '# Release notes\n\n- Summarize this change and verification record\n- Add dark-mode contrast and keyboard walkthrough items\n'
 const screenshotsMain = (locale: ShotLocale) => locale === 'zh'
   ? '# 截图归档\n\n- 浅色与深色截图同尺寸配对存放\n'
   : '# Screenshot archive\n\n- Light and dark screenshots are stored paired at the same size\n'
@@ -89,6 +86,17 @@ async function openGuide(page: Page, context: SceneContext) {
   })()`)
 }
 
+/**
+ * Open the merge commit below its row. The step already open above it moves the
+ * rows while it loads, so wait for its files; a click on an open row would close it.
+ */
+async function openMergeCommit(page: Page, mergeMsg: string) {
+  const row = byText(mergeMsg, '.vcs-timeline-row')
+  await page.waitFor(`Boolean(${row}) && Boolean(${bySel('.vcs-timeline-step .vcs-tree-file-head')})`)
+  if (await page.eval(`(${row}).closest('.vcs-timeline-entry').hasAttribute('data-open')`)) return
+  assert.equal(typeof await page.click(row), 'object', 'Could not open the merge commit')
+}
+
 async function prepareWorkbench(page: Page, context: SceneContext, size: ShotSize) {
   await setWindowViewport(page, size)
   const { baseMsg, topicMsg, mainMsg, mergeMsg } = messages(context.locale)
@@ -100,9 +108,7 @@ async function prepareWorkbench(page: Page, context: SceneContext, size: ShotSiz
   const fullscreen = byLabel(context.pick('全屏', 'Fullscreen'))
   await page.waitFor(`Boolean(${panel})`)
   if (await page.eval(`Boolean(${fullscreen})`)) await page.click(fullscreen)
-  const row = byText(mergeMsg, '.vcs-timeline-row')
-  await page.waitFor(`Boolean(${row})`)
-  assert.equal(typeof await page.click(row), 'object', 'Could not select the merge commit')
+  await openMergeCommit(page, mergeMsg)
   // File heads carry their path in the row key (`<group>|<path>`); their tooltip is the host's, not `title`.
   const fileRow = bySel(`.vcs-tree-file-head[data-row-key$="|${themeFile}"]`)
   await page.waitFor(`Boolean(${fileRow})`)
@@ -121,7 +127,7 @@ async function prepareWorkbench(page: Page, context: SceneContext, size: ShotSiz
       || !history.includes(${JSON.stringify(topicMsg)})
       || !history.includes(${JSON.stringify(mainMsg)})
       || !history.includes(${JSON.stringify(baseMsg)})
-      || files.length !== 3 || openFile !== ${JSON.stringify(themeFile)}
+      || files.length !== 2 || openFile !== ${JSON.stringify(themeFile)}
       || !lines.includes('export const darkSurface: SurfaceTokens = {')) return false
     return { history, selected, files, openFile, changedLines: lines }
   })()`)
@@ -159,7 +165,6 @@ const pilot: Pilot = {
     await run(['checkout', '-b', 'feat/dark'])
     await writeFile(join(workspace, checklistFile), checklistTopic(locale))
     await writeFile(join(workspace, themeFile), themeTopic)
-    await writeFile(join(workspace, notesFile), notesTopic(locale))
     await run(['add', '.'])
     await run(['-c', 'commit.gpgsign=false', 'commit', '-m', topicMsg], '2025-09-18T10:15:00Z')
 
@@ -190,12 +195,13 @@ const pilot: Pilot = {
       id: 'main',
       async capture(page, context) {
         // Keep the establishing shot at the same 0.8 display scale as the other README figures.
+        // The merge touches two files, so its open step and every commit below it fit the 900 px a figure may take.
         const witness = await prepareWorkbench(page, context, { width: 1000, height: 900 })
         const lastTimeline = `[...document.querySelectorAll('.vcs-timeline-row')].at(-1) ?? null`
         const lastTreeFile = `[...document.querySelectorAll('.vcs-tree-file')].at(-1) ?? null`
         return {
           finder: panel,
-          frame: [bySel('.vcs-sidebar > .vcs-column-head'), lastTimeline, lastTreeFile],
+          frame: [bySel('.vcs-sidebar .vcs-column-head'), lastTimeline, lastTreeFile],
           padding: 6,
           witness,
         }
@@ -217,9 +223,7 @@ const pilot: Pilot = {
           }
           await page.waitFor(`Boolean(${panel})`, 20_000)
         }
-        const row = byText(mergeMsg, '.vcs-timeline-row')
-        await page.waitFor(`Boolean(${row})`)
-        assert.equal(typeof await page.click(row), 'object', 'Could not select the merge commit')
+        await openMergeCommit(page, mergeMsg)
         const fileRow = bySel(`.vcs-tree-file-head[data-row-key$="|${themeFile}"]`)
         await page.waitFor(`Boolean(${fileRow})`)
         if (!(await page.eval(`Boolean(document.querySelector('.vcs-tree-file[data-open="true"] .vcs-tree-file-head[data-row-key$="|${themeFile}"]'))`))) {
@@ -240,7 +244,7 @@ const pilot: Pilot = {
             || !history.includes(${JSON.stringify(topicMsg)})
             || !history.includes(${JSON.stringify(mainMsg)})
             || !history.includes(${JSON.stringify(baseMsg)})
-            || files.length !== 3 || openFile !== ${JSON.stringify(themeFile)}
+            || files.length !== 2 || openFile !== ${JSON.stringify(themeFile)}
             || !lines.includes('export const darkSurface: SurfaceTokens = {')) return false
           return { history, selected, files, openFile, changedLines: lines, sidebarVisible: true }
         })()`)
