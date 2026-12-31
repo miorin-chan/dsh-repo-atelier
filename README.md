@@ -75,8 +75,8 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   into one read-only history of every repository, grouped by day.
   The same commit message landing in several repositories within half an hour folds into one row,
   and a repository's commits less than 45 minutes apart fold into one burst of work; expand either in place.
-  Select a row to read its changes below it, and press `o`, double-click it, or use the repository button above them
-  to open the same commit or stash in its own repository, where the menus act on it.
+  Select a row to read its changes below it, and press `o`, double-click it, or use the repository button
+  at the row's end to open the same commit or stash in its own repository, where the menus act on it.
 - **Worktrees on one graph.** One combined branch and worktree menu in the History header manages Git worktrees
   (or Jujutsu workspaces), local branches, and the **Commits** range (**All** by default,
   or **HEAD** / **Selected**); narrowing the range shows one compact filter indicator inside the button.
@@ -98,12 +98,12 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   **Whole file** in the **Rendering** menu shows open files in full with changes marked in place.
   In unified view, a line with only a few words changed is drawn once, with the old text struck through beside the new;
   larger rewrites stay on two lines, and you can choose always one line or always two.
-  The display preferences (whole file, split view, line wrap, rewritten lines,
-  keep cursor in view, merged staging) live in one **Rendering** menu at every width;
-  only collapse/expand all stays in the bar above the tree.
+  The display preferences (whole file, split view, line wrap, rewritten lines, keep cursor in view,
+  merged staging) live in one **Rendering** menu at every width; only collapse/expand all stays beside it,
+  at the end of the open row.
 - **Open any file.** The change tree lists only what the step changed.
   Double-click a diff line, press `f`, or click **Open** on a file's header to open the whole file at that line.
-  **Files** in the toolbar, or `/`, finds any other file of that version by its tree or its name.
+  **Files** at the end of the open row, or `/`, finds any other file of that version by its tree or its name.
   Changed lines are marked beside their numbers, and clicking a mark returns to that change.
   The file takes the place of the whole History column; `Esc` returns to the changes with their folds,
   scroll position, and cursor as you left them.
@@ -182,8 +182,8 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   empty for unstaged, a check for staged, and a dash for partially staged.
   In the merged view, clicking a dash stages the remaining changes,
   and the file’s **…** menu can unstage all staged changes.
-- **Undo and redo staging.** Use the curved arrows in the bar above the working tree's changes
-  to undo or redo whole-file and selected-line staging actions made in the panel.
+- **Undo and redo staging.** Use the curved arrows at the end of the open working-tree row to undo
+  or redo whole-file and selected-line staging actions made in the panel.
   Hover or focus an arrow to see the file and scope.
   If the affected index entries or `HEAD` have changed, the panel keeps the current changes and reports the conflict.
   A new staging action after undo clears redo history.
@@ -217,15 +217,15 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   remote branches are checked out explicitly from their history badges.
   Git refuses when local changes would be overwritten, so nothing is stashed, discarded, or forced.
 - **Branch actions.** Right-click the current branch, any branch in the list, a branch badge in the history timeline,
-  or click/activate a branch badge in the bar above the commit's changes (or press `Shift+F10` on the branch control)
-  for checkout, rename, delete, merge into the current branch, rebase the current branch onto it, and push.
+  or click/activate a branch badge in the open row (or press `Shift+F10` on the branch control) for checkout,
+  rename, delete, merge into the current branch, rebase the current branch onto it, and push.
   The checked-out branch offers rename and push only (with `Push` disabled and explained
   when no upstream is configured).
   Rename, delete, merge, and rebase state what will happen before they run; an unmerged delete needs a second,
   explicit confirmation; a conflicting merge or rebase is aborted and leaves the branch unchanged.
   Push sends exactly the named branch to its configured upstream and never forces.
 - **Remote branch actions.** Right-click a remote branch badge in history or click/activate it
-  in the bar above the commit's changes (such as `origin/topic`) for Checkout Branch,
+  in the open row (such as `origin/topic`, or the `origin` part of `main│origin`) for Checkout Branch,
   Delete Remote Branch, Merge into current branch, and Pull into current branch.
   Checkout asks for the local name, creates a branch that tracks the remote, and checks it out;
   when a local branch with that name already exists (and is not checked out in another worktree),
@@ -235,7 +235,7 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   pull fetches the named remote branch first, then merges it.
   Merge and pull are omitted on a detached HEAD.
 - **Git tag actions.** Right-click a tag badge in the history timeline or click/activate it
-  in the bar above the commit's changes for `Delete Tag…` and `Push Tag…`.
+  in the open row for `Delete Tag…` and `Push Tag…`.
   Delete removes only the local tag and states that a remote copy stays;
   push sends exactly that tag to a chosen configured remote and never forces,
   so a tag already on the remote with a different object is refused rather than moved.
@@ -249,15 +249,14 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   Actions known from loaded history to be inapplicable on or off the current branch are pruned automatically,
   and Drop is further checked on the Host; Reset chooses Soft, Mixed, or Hard,
   and only Hard discards staged and unstaged changes.
-  Timeline rows summarize more than three refs with `+N`,
-  while the bar above the commit's changes keeps every ref clickable.
-- **Stashes.** **Stash Changes…** in the bar above the working tree's changes stashes every change,
+  Timeline rows summarize more than three refs with `+N`, while the open row makes its refs clickable
+  and lists the rest below.
+- **Stashes.** **Stash Changes…** at the end of the open working-tree row stashes every change,
   untracked files included by default.
   Each stash appears in the timeline just above the commit it was made on;
   select it to read its changes against that base.
-  Right-click a stash row (or press `Shift+F10`), its badge above its changes,
-  or its pointer in the Repositories column to Apply (optionally restoring the staged state
-  and dropping the stash afterwards), Create Branch from Stash, or Drop.
+  Right-click a stash row (or press `Shift+F10`), its badge in the open row, or its pointer in the Repositories column
+  to Apply (optionally restoring the staged state and dropping the stash afterwards), Create Branch from Stash, or Drop.
   Before applying, the Host checks that the stash applies cleanly; a conflict,
   unstaged changes it would overwrite, or untracked files already in place leave everything untouched,
   and a conflicting stash can be recovered on a new branch at its base instead.
@@ -289,7 +288,7 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
 | `Tab`, `↑` `↓`, `Space` | Tab to a diff staging checkbox, use `↑` / `↓` to move between diff checkboxes, and press `Space` to stage or unstage. |
 | `Home` `End` | Jump to the ends of the timeline or change tree |
 | `←` `→` or `h` `l` | Open the selected row and enter its change tree, expand a tree row, or step into an open file's diff; `←` / `h` steps back out: the open file, the tree, the timeline row, then Repositories |
-| `Enter`, `Space`, `Esc` | Fold/expand the focused row, expand a whole gap, or activate a ref badge above the changes; `Esc` returns to the timeline row, then closes it |
+| `Enter`, `Space`, `Esc` | Fold/expand the focused row, expand a whole gap, or activate a ref badge in the open row; `Esc` returns to the timeline row, then closes it |
 | `↑` `↓`, `Home` `End` | Move inside an open worktree, branch, or actions menu; `Esc` closes it |
 | Right-click / `Shift+F10` | Right-click or activate a branch, remote-branch, tag, or stash badge for its actions; press `Shift+F10` on the branch control for branch actions, on a commit row for commit actions, or on a stash row for stash actions |
 | `Enter`, `Esc` | Confirm or cancel a branch, remote-branch, tag, commit, or stash action dialog |
