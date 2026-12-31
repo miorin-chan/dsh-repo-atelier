@@ -54,9 +54,10 @@ export function ChangeGroupCard({ entry, kind, group, seq, slotProps, t, nativeT
     const title = kind === 'ignored' ? 'turn.ignoredFiles' : 'turn.outsideFiles'
     if (key === 'changes.title') return t(title, params)
     if (key === 'changes.openReview') return `${t(title, { count: String(group.files.length) })} · ${nativeT(key, params)}`
-    if (key === 'changes.singleTitle') return t(kind === 'ignored' ? 'turn.ignoredFile' : 'turn.outsideFile', params)
-    if (key === 'changes.viewDiff' && kind === 'ignored' && group.files.length === 1) {
-      return t('turn.ignoredFile', { name: nativeT(key, params) })
+    const single = kind === 'ignored' ? 'turn.ignoredFile' : 'turn.outsideFile'
+    if (key === 'changes.singleTitle') return t(single, params)
+    if (key === 'changes.viewDiff' && group.files.length === 1) {
+      return t(single, { name: nativeT(key, params) })
     }
     return nativeT(key, params)
   }, [group.files.length, kind, nativeT, t])

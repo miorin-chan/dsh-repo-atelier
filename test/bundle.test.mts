@@ -403,21 +403,23 @@ test('turn cards keep ignored and outside reviews separate and count only the re
   assert.match(banner.textContent, /alpha.*1.*\+3−2/u)
   assert.ok(!split.container.querySelector('.vcs-turn-coverage'))
   const cards = [...split.container.querySelectorAll('.vcs-turn-group')]
-  assert.deepEqual(cards.map(card => card.textContent), ['被版本控制忽略的编辑（2 个文件）c.locald.local', '工作区外已编辑 2 个文件/out/b/out/e'])
-  assert.match(cards[0].firstChild.getAttribute('aria-label'), /被版本控制忽略的编辑（2 个文件）/u)
-  assert.match(cards[1].firstChild.getAttribute('aria-label'), /工作区外已编辑 2 个文件/u)
+  assert.deepEqual(cards.map(card => card.textContent), ['版本控制之外的编辑（2 个文件）c.locald.local', '工作区之外的编辑（2 个文件）/out/b/out/e'])
+  assert.match(cards[0].firstChild.getAttribute('aria-label'), /版本控制之外的编辑（2 个文件）/u)
+  assert.match(cards[1].firstChild.getAttribute('aria-label'), /工作区之外的编辑（2 个文件）/u)
   await click(split, '[data-group="ignored"] button:last-child')
   await click(split, '[data-group="outside"] button:last-child')
   const coordinates = { sessionId: 's1', seq: 60, turn: 5 }
   assert.deepEqual(reviews, [[coordinates, 3], [coordinates, 4]])
   const onlyOutside = await mount(slot, turnProps(6))
   assert.ok(!onlyOutside.container.querySelector('.vcs-turn-banner'))
-  assert.match(onlyOutside.container.textContent, /工作区外已编辑 \/out\/f/u)
+  assert.match(onlyOutside.container.textContent, /工作区之外的编辑 · \/out\/f/u)
+  assert.match(onlyOutside.container.querySelector('[data-group="outside"] [aria-label]').getAttribute('aria-label'),
+    /工作区之外的编辑 · changes[.]viewDiff/u)
   const onlyIgnored = await mount(slot, turnProps(7))
   assert.ok(!onlyIgnored.container.querySelector('.vcs-turn-banner'))
-  assert.match(onlyIgnored.container.textContent, /被版本控制忽略的编辑 · g\.local/u)
+  assert.match(onlyIgnored.container.textContent, /版本控制之外的编辑 · g\.local/u)
   assert.match(onlyIgnored.container.querySelector('[data-group="ignored"] [aria-label]').getAttribute('aria-label'),
-    /被版本控制忽略的编辑 · changes[.]viewDiff/u)
+    /版本控制之外的编辑 · changes[.]viewDiff/u)
 })
 
 test('client.js registers the expected module id and exports apply/inject', () => {
