@@ -54,11 +54,51 @@ export const MAX_TURNS_PER_SESSION = 2_000
 /** First-party file tools that can mutate a Session's working tree. */
 export const MUTATION_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor'])
 
+/** Decode tool arguments from JSON text or a pre-parsed object. */
+export function parseToolArguments(raw: unknown): Record<string, unknown> | null {
+  let value = raw
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return null
+    }
+  }
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+}
+
+/**
+ * Whether a tool call can mutate files in the working tree.
+ * Mirrors `str_replace_editor` preconditions from `src/client/turn.ts` so
+ * read-only `view` and malformed calls never count as mutations.
+ */
+export function isMutationToolCall(name: string | undefined, raw: unknown): boolean {
+  if (typeof name !== 'string' || !MUTATION_TOOLS.has(name)) return false
+  if (name !== 'str_replace_editor') return true
+  const args = parseToolArguments(raw)
+  if (args === null || typeof args.path !== 'string' || args.path === '' || args.path.includes('\0')) return false
+  switch (args.command) {
+    case 'create':
+      return typeof args.file_text === 'string'
+    case 'str_replace':
+      return typeof args.old_str === 'string' && args.old_str !== ''
+        && (args.new_str === undefined || typeof args.new_str === 'string')
+    case 'insert':
+      return typeof args.new_str === 'string'
+        && typeof args.insert_line === 'number'
+        && Number.isInteger(args.insert_line)
+        && args.insert_line >= 0
+    default:
+      return false
+  }
+}
+
 /** Each settled PTC dispatch contains both the parsed arguments and the subcall's own outcome. */
 export function isPtcMutation({ name, arguments: args, isError }: SessionEvent<'tool/ptc-dispatch'>['data']): boolean {
-  if (isError !== false || !MUTATION_TOOLS.has(name) || typeof args !== 'object' || args === null || Array.isArray(args)) return false
-  return name !== 'str_replace_editor' || ('command' in args
-    && (args.command === 'create' || args.command === 'str_replace' || args.command === 'insert'))
+  if (isError !== false || typeof args !== 'object' || args === null || Array.isArray(args)) return false
+  return isMutationToolCall(name, args)
 }
 
 /** Turn records this tracker reads; other Session events keep their typed shape. */
@@ -312,7 +352,7 @@ export function createTurnTracker(
           return
         }
         if (observed.type === 'tool/call') {
-          if (subagent && MUTATION_TOOLS.has(observed.data.name) && observed.data.callId !== undefined) {
+          if (subagent && isMutationToolCall(observed.data.name, observed.data.arguments) && observed.data.callId !== undefined) {
             state.mutationCalls.add(String(observed.data.callId))
           }
           return

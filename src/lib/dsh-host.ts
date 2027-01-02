@@ -15,7 +15,7 @@ import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 
 import type { AtelierActivityEvent, AtelierFileSystem, AtelierHost, AtelierTurns, AtelierWeb } from './repo-atelier.js'
 import type { TurnTracker } from './turns.js'
-import { isPtcMutation, isTurnNumber, MUTATION_TOOLS, workspaceChangesService } from './turns.js'
+import { isMutationToolCall, isPtcMutation, isTurnNumber, parseToolArguments, workspaceChangesService } from './turns.js'
 
 /** Prefix of every diagnostic line this plugin writes to the Host log. */
 const LOG_PREFIX = 'dsh-repo-atelier: '
@@ -75,16 +75,10 @@ function workspaceRegistryService(ctx: Pick<Context, 'get'> & OptionalHostServic
 
 /** Native arguments arrive as JSON text and PTC arguments as decoded values. */
 function callPath(raw: unknown, cwd: string): string | null {
-  if (typeof raw === 'string') {
-    if (raw.length > 131_072) return null
-    try {
-      raw = JSON.parse(raw)
-    } catch {
-      return null
-    }
-  }
-  if (typeof raw !== 'object' || raw === null) return null
-  const path = 'file_path' in raw ? raw.file_path : 'path' in raw ? raw.path : undefined
+  if (typeof raw === 'string' && raw.length > 131_072) return null
+  const args = parseToolArguments(raw)
+  if (args === null) return null
+  const path = 'file_path' in args ? args.file_path : 'path' in args ? args.path : undefined
   return typeof path === 'string' && path !== '' && !path.includes('\0') ? resolve(cwd, path) : null
 }
 
@@ -96,7 +90,7 @@ export function activityOf(session: Session, event: SessionEvent): AtelierActivi
     || !isTurnNumber(turn)) return undefined
   const scope = session.id
   if (type === 'tool/call') {
-    if (!MUTATION_TOOLS.has(data?.name ?? '') || data?.callId === undefined) return undefined
+    if (!isMutationToolCall(data?.name, data?.arguments) || data?.callId === undefined) return undefined
     return { kind: 'mutation-call', scope, turn, call: String(data.callId), path: callPath(data.arguments, session.header.cwd) }
   }
   if (type === 'tool/result') {

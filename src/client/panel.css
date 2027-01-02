@@ -8,9 +8,26 @@
 .vcs-root {
   --vcs-header-height: 38px;
   --vcs-divider-top: 6px;
+  --dsw-code-font-delta: var(--dsh-code-font-delta, 0px);
+  --dsw-font-family-code: var(--ds-font-family-code, var(--dsh-font-family-code, var(--dsw-font-markdown-code-font-family, ui-monospace, monospace)));
+  --dsw-code-foreground: var(--shiki-foreground, var(--dsw-alias-label-primary));
 }
 
 .vcs-ws-panel .vcs-root {
   --vcs-header-height: 44px;
   --vcs-divider-top: 0;
+}
+
+/* Bridge host-prefixed Repo Atelier tokens back to DSH's shell variables. */
+.vcs-button.vcs-button-danger {
+  --dsh-button-outline-color: var(--dsw-button-outline-color);
+}
+
+.vcs-ref-ops,
+.vcs-dialog,
+.vcs-file-stage-popup,
+.vcs-diff-body,
+.vcs-diff-column {
+  --dsh-scrollbar-thumb: var(--dsw-scrollbar-thumb);
+  --dsh-scrollbar-thumb-hover: var(--dsw-scrollbar-thumb-hover);
 }

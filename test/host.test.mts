@@ -403,6 +403,117 @@ test('PTC writes record the subagent head even when run_code fails and no summar
   assert.equal((await tracker.read('child', 2))?.root, mainPath)
 })
 
+test('str_replace_editor checks command preconditions in activity, PTC dispatch, and subagent turn tracking', async t => {
+  const validCalls = [
+    { command: 'create', path: 'a.ts', file_text: 'export const x = 1\n' },
+    { command: 'str_replace', path: 'a.ts', old_str: '1', new_str: '2' },
+    { command: 'str_replace', path: 'a.ts', old_str: '2' },
+    { command: 'insert', path: 'a.ts', insert_line: 0, new_str: '// top\n' },
+  ]
+  const rejectedCalls = [
+    { command: 'view', path: 'a.ts' },
+    { command: 'create', path: 'a.ts' },
+    { command: 'create', path: '', file_text: 'x' },
+    { command: 'create', path: 'a\0b.ts', file_text: 'x' },
+    { command: 'str_replace', path: 'a.ts', old_str: '', new_str: 'b' },
+    { command: 'str_replace', path: 'a.ts', old_str: 'a', new_str: 42 },
+    { command: 'insert', path: 'a.ts', insert_line: -1, new_str: 'b' },
+    { command: 'insert', path: 'a.ts', insert_line: 1.5, new_str: 'b' },
+    { command: 'insert', path: 'a.ts', insert_line: 0 },
+    'not json',
+    '[]',
+    undefined,
+  ]
+
+  const listeners = new Map()
+  const on = (name, listener) => {
+    const list = listeners.get(name) ?? []
+    list.push(listener)
+    listeners.set(name, list)
+    return () => {
+      const next = (listeners.get(name) ?? []).filter(entry => entry !== listener)
+      listeners.set(name, next)
+    }
+  }
+  const emit = (session, event) => {
+    for (const listener of listeners.get('session/event') ?? []) listener(session, event)
+  }
+  const stopTurn = async payload => {
+    for (const listener of listeners.get('agent/turn-stopping') ?? []) await listener(payload)
+  }
+  const host = createDshHost(createHost({ on }))
+  const tracker = createTurnTracker(createHost({ on }))
+  const activity = []
+  t.after(host.activity.subscribe(event => activity.push(event)))
+  t.after(tracker.attach())
+
+  const child = { id: 'child', header: { origin: 'subagent', cwd: fixture.main } }
+  const callEvent = (turn, callId, args) => ({
+    type: 'tool/call',
+    data: {
+      turn, callId, name: 'str_replace_editor',
+      arguments: typeof args === 'string' || args === undefined ? args : JSON.stringify(args),
+    },
+  })
+  const resultEvent = (turn, callId) => ({
+    type: 'tool/result',
+    data: { turn, message: { source: { callId }, isError: false } },
+  })
+
+  // Rejected tool calls emit no mutation-call activity and never mark a subagent turn.
+  emit(child, { type: 'turn/start', data: { turn: 1 } })
+  for (const [index, args] of rejectedCalls.entries()) {
+    const callId = `bad-${index}`
+    emit(child, callEvent(1, callId, args))
+    emit(child, resultEvent(1, callId))
+    if (typeof args === 'object' && args !== null) {
+      emit(child, ptcDispatch({ name: 'str_replace_editor', arguments: args }))
+    }
+  }
+  assert.deepEqual(activity.filter(event => event.kind === 'mutation-call'), [])
+  await stopTurn({ agent: { session: child }, turn: 1 })
+  emit(child, { type: 'turn/end', data: { turn: 1 } })
+  assert.equal(await tracker.read('child', 1), undefined)
+
+  // Each valid mutating command emits mutation-call activity and records the subagent turn head.
+  for (const [index, args] of validCalls.entries()) {
+    const turn = index + 2
+    const callId = `ok-${index}`
+    activity.length = 0
+    emit(child, { type: 'turn/start', data: { turn } })
+    emit(child, callEvent(turn, callId, args))
+    assert.deepEqual(activity, [
+      { kind: 'mutation-call', scope: 'child', turn, call: callId, path: join(fixture.main, 'a.ts') },
+    ])
+    emit(child, resultEvent(turn, callId))
+    await stopTurn({ agent: { session: child }, turn })
+    assert.equal((await tracker.read('child', turn))?.root, mainPath)
+
+    const ptcTurn = turn + 10
+    activity.length = 0
+    emit(child, { type: 'turn/start', data: { turn: ptcTurn } })
+    emit(child, ptcDispatch({ name: 'str_replace_editor', arguments: args }))
+    assert.deepEqual(activity, [
+      { kind: 'mutation-call', scope: 'child', turn: ptcTurn, call: 'code:ptc:1', path: join(fixture.main, 'a.ts') },
+      { kind: 'mutation-result', scope: 'child', turn: ptcTurn, call: 'code:ptc:1', failed: false },
+    ])
+    await stopTurn({ agent: { session: child }, turn: ptcTurn })
+    assert.equal((await tracker.read('child', ptcTurn))?.root, mainPath)
+  }
+
+  // Oversized create payloads still emit mutation-call (with path: null) and mark the turn.
+  const hugeArgs = JSON.stringify({ command: 'create', path: 'big.ts', file_text: 'x'.repeat(140_000) })
+  activity.length = 0
+  emit(child, { type: 'turn/start', data: { turn: 20 } })
+  emit(child, callEvent(20, 'huge', hugeArgs))
+  assert.deepEqual(activity, [
+    { kind: 'mutation-call', scope: 'child', turn: 20, call: 'huge', path: null },
+  ])
+  emit(child, resultEvent(20, 'huge'))
+  await stopTurn({ agent: { session: child }, turn: 20 })
+  assert.equal((await tracker.read('child', 20))?.root, mainPath)
+})
+
 test('watch invalidates aggregate history once when a changed Agent turn ends', { skip: NO_WATCH }, async t => {
   const { handler, params, event } = watchFixture(t)
   const stream = await watchStream(t, handler, params)
