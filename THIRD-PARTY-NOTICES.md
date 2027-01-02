@@ -7,19 +7,19 @@ The published artifacts bundle third-party code from these packages:
 
 | Package | Version | License | Bundled in | Source |
 | --- | --- | --- | --- | --- |
-| `@codemirror/commands` | `6.11.2` | MIT | `client.js`, `client.panel.js` | <https://code.haverbeke.berlin/codemirror/commands> |
-| `@codemirror/language` | `6.13.1` | MIT | `client.js`, `client.panel.js` | <https://code.haverbeke.berlin/codemirror/language> |
-| `@codemirror/merge` | `6.13.0` | MIT | `client.js`, `client.panel.js` | <https://code.haverbeke.berlin/codemirror/merge> |
-| `@codemirror/search` | `6.7.3` | MIT | `client.js`, `client.panel.js` | <https://code.haverbeke.berlin/codemirror/search> |
-| `@codemirror/state` | `6.7.6` | MIT | `client.js`, `client.panel.js` | <https://code.haverbeke.berlin/codemirror/state> |
-| `@codemirror/streamparser` | `6.0.0` | MIT | `client.js`, `client.panel.js` | <https://code.haverbeke.berlin/codemirror/streamparser> |
-| `@codemirror/view` | `6.44.5` | MIT | `client.js`, `client.panel.js` | <https://code.haverbeke.berlin/codemirror/view> |
-| `@lezer/common` | `1.5.7` | MIT | `client.js`, `client.panel.js` | <https://code.haverbeke.berlin/lezer/common> |
-| `@lezer/highlight` | `1.2.5` | MIT | `client.js`, `client.panel.js` | <https://code.haverbeke.berlin/lezer/highlight> |
-| `@marijn/find-cluster-break` | `1.0.4` | MIT | `client.js`, `client.panel.js` | <https://code.haverbeke.berlin/marijn/find-cluster-break> |
-| `crelt` | `1.0.7` | MIT | `client.js`, `client.panel.js` | <https://code.haverbeke.berlin/marijn/crelt> |
-| `style-mod` | `4.1.5` | MIT | `client.js`, `client.panel.js` | <https://code.haverbeke.berlin/marijn/style-mod> |
-| `w3c-keyname` | `2.2.8` | MIT | `client.js`, `client.panel.js` | <https://github.com/marijnh/w3c-keyname> |
+| `@codemirror/commands` | `6.11.2` | MIT | `client.editor.js` | <https://code.haverbeke.berlin/codemirror/commands> |
+| `@codemirror/language` | `6.13.1` | MIT | `client.editor.js` | <https://code.haverbeke.berlin/codemirror/language> |
+| `@codemirror/merge` | `6.13.0` | MIT | `client.editor.js` | <https://code.haverbeke.berlin/codemirror/merge> |
+| `@codemirror/search` | `6.7.3` | MIT | `client.editor.js` | <https://code.haverbeke.berlin/codemirror/search> |
+| `@codemirror/state` | `6.7.6` | MIT | `client.editor.js` | <https://code.haverbeke.berlin/codemirror/state> |
+| `@codemirror/streamparser` | `6.0.0` | MIT | `client.editor.js` | <https://code.haverbeke.berlin/codemirror/streamparser> |
+| `@codemirror/view` | `6.44.5` | MIT | `client.editor.js` | <https://code.haverbeke.berlin/codemirror/view> |
+| `@lezer/common` | `1.5.7` | MIT | `client.editor.js` | <https://code.haverbeke.berlin/lezer/common> |
+| `@lezer/highlight` | `1.2.5` | MIT | `client.editor.js` | <https://code.haverbeke.berlin/lezer/highlight> |
+| `@marijn/find-cluster-break` | `1.0.4` | MIT | `client.editor.js` | <https://code.haverbeke.berlin/marijn/find-cluster-break> |
+| `crelt` | `1.0.7` | MIT | `client.editor.js` | <https://code.haverbeke.berlin/marijn/crelt> |
+| `style-mod` | `4.1.5` | MIT | `client.editor.js` | <https://code.haverbeke.berlin/marijn/style-mod> |
+| `w3c-keyname` | `2.2.8` | MIT | `client.editor.js` | <https://github.com/marijnh/w3c-keyname> |
 
 ### Included via Workspace Packages
 
@@ -28,13 +28,17 @@ The published artifacts bundle third-party code from these packages:
 The workspace tabs, picker, navigation and shortcut handling originated in `@miorin/dsh-repo-atelier`.
 The MIT license (see `@miorin/dsh-atelier (LICENSE)` below) retains the original contributors' copyright notice.
 
-#### `@miorin/repo-atelier` (`0.1.11`) in `client.js`, `client.panel.js`, `lib/repo-atelier.js`
+#### `@miorin/repo-atelier` (`0.1.12`) in `client.editor.js`, `client.js`, `client.locale-de.js`, `client.locale-es.js`, `client.locale-fr.js`, `client.locale-ja.js`, `client.locale-pt.js`, `client.locale-ru.js`, `client.panel.js`, `lib/repo-atelier.js`
 
-1. **FileDiff component and diff toolbar icons**
-   - Files: `src/react/diff/FileDiff.ts`, `src/react/diff/FileDiff.css`, `src/react/ui.tsx`
-   - Source: DeepSeek Harness, `@deepseek-ai/dsh-client-ui-deliverables` (`src/client/FileDiff.tsx`
-     and `FileDiff.module.css`) and `@deepseek-ai/dsh-client-ui-primitives` (`compare-split-outline`,
-     `wrap-fill`, `nowrap-fill`, `settings-outline`, `plus-outline`, and `ellipsis-outline` icon glyphs)
+1. **FileDiff staging wrapper and diff toolbar icons**
+   - Files: `src/react/diff/FileDiff.ts`, `src/react/diff/useDiffLineSelection.ts`, `src/react/diff/staging.css`,
+     `src/react/ui.tsx`
+   - Source: Core `FileDiff` viewer and stylesheet are now imported from `@miorin/workbench-ui/diff` (adapted
+     from DeepSeek Harness `@deepseek-ai/dsh-client-ui-deliverables`,
+     `src/client/FileDiff.tsx` and `FileDiff.module.css`).
+     This package retains the Git staging wrapper and toolbar/panel icon glyphs adapted
+     from `@deepseek-ai/dsh-client-ui-primitives` (`compare-split-outline`, `wrap-fill`, `nowrap-fill`,
+     `settings-outline`, `plus-outline`, and `ellipsis-outline`)
    - Copyright (c) 2026 DeepSeek — MIT License (see `@miorin/repo-atelier (licenses/MIT-DeepSeek.txt)` below)
 2. **Commit graph layout**
    - File: `src/react/history/layout.ts`
@@ -46,6 +50,15 @@ The MIT license (see `@miorin/dsh-atelier (LICENSE)` below) retains the original
 3. **Engine route and Git output parser design**
    - Reference: [dsh-git-view](https://github.com/shinchen6/dsh-git-view) `1.1.3` (Apache-2.0).
      Path containment, argument allowlisting, and the read-only route set in this package differ from that reference.
+
+#### `@miorin/workbench-ui` (`0.1.0`) in `client.js`, `client.panel.js`
+
+1. **FileDiff component and stylesheet**
+   - Files: `src/diff/FileDiff.ts`, `src/diff/DiffText.ts`, `src/diff/DiffGaps.ts`, `src/diff/SplitDiffView.ts`,
+     `src/diff/UnifiedDiffView.ts`, `src/diff/rows.ts`, `src/diff/FileDiff.css`
+   - Source: DeepSeek Harness, `@deepseek-ai/dsh-client-ui-deliverables` (`src/client/FileDiff.tsx`
+     and `FileDiff.module.css`), adapted into a host-neutral diff viewer decoupled from Git staging
+   - Copyright (c) 2026 DeepSeek — MIT License (see `@miorin/workbench-ui (licenses/MIT-DeepSeek.txt)` below)
 
 ### License Texts
 
@@ -447,7 +460,7 @@ Apache License
    limitations under the License.
 ```
 
-#### `@miorin/repo-atelier (licenses/MIT-DeepSeek.txt)`
+#### `@miorin/repo-atelier (licenses/MIT-DeepSeek.txt)`, `@miorin/workbench-ui (licenses/MIT-DeepSeek.txt)`
 
 ```text
 MIT License

@@ -75,8 +75,8 @@ importers:
         specifier: 0.2.7
         version: 0.2.7(c5dc31a5fe254c0a4f442afea6811b87)
       '@miorin/repo-atelier':
-        specifier: 0.1.11
-        version: 0.1.11(react@19.3.1)
+        specifier: 0.1.12
+        version: 0.1.12(react@19.3.1)
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
@@ -1042,8 +1042,8 @@ packages:
     peerDependencies:
       react: '>=19 <20'
 
-  '@miorin/repo-atelier@0.1.11':
-    resolution: {integrity: sha512-Oi84UzzM0TJhueZD53M9QVaMlSKKs8Agj+SeHu7p7H0I3mgAK7zs7QNaCTNtCjRZ8zlzHEl5IZVA7LX8JjqFzQ==}
+  '@miorin/repo-atelier@0.1.12':
+    resolution: {integrity: sha512-zY9/dYfjmKncLr2hOrNissCObZYc69CVIcJ3/94u8w5UwLAsZBem4wGxBde+la7griqmoTQRFDEhn+zQsHmXAw==}
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       react: ^18.3.0 || ^19.0.0
@@ -1055,8 +1055,17 @@ packages:
     resolution: {integrity: sha512-DRm2NtggxWmy9OhUyF30p4dKk1dnL8W9BiEaCQP6Eye+JOZBESWrNQmeLJIAdIZJdxC1cAucgbZ7xJSBZ5A2Xw==}
     engines: {node: ^22.18.0 || >=24.11.0}
 
-  '@miorin/workspace-repositories@0.1.2':
-    resolution: {integrity: sha512-E8tlLWKpPJEDoxBqpNLm1382HGHpKL66HIWKz41Z68+XG0l8Z87auny5mxPFXLpwm8ucL3li8ij24SHzeBGVzA==}
+  '@miorin/workbench-ui@0.1.0':
+    resolution: {integrity: sha512-wqSP4g5PK5oKBXbVZJVAdVLD8iCsHnPaT4BJsGnuzzTHnHmu5XxYdpoXuyruCmxsjVV03ASlrmDQ0QEchd7QlA==}
+    engines: {node: ^22.18.0 || >=24.11.0}
+    peerDependencies:
+      react: ^18.3.0 || ^19.0.0
+    peerDependenciesMeta:
+      react:
+        optional: true
+
+  '@miorin/workspace-repositories@0.1.3':
+    resolution: {integrity: sha512-+ImrS6HG+cj5B4cNT7vIlZzCQA0iN4EOXbjx2QtTSYDIutskRSrscqP0g3ddwerA7CS0JBd9aQMRorOVUuJD6w==}
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       react: ^18.3.0 || ^19.0.0
@@ -2386,7 +2395,7 @@ snapshots:
       - '@deepseek-ai/dsh-working-directory'
       - '@deepseek-ai/dsh-workspace'
 
-  '@miorin/repo-atelier@0.1.11(react@19.3.1)':
+  '@miorin/repo-atelier@0.1.12(react@19.3.1)':
     dependencies:
       '@codemirror/commands': 6.11.2
       '@codemirror/language': 6.13.1
@@ -2394,13 +2403,20 @@ snapshots:
       '@codemirror/search': 6.7.3
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.44.5
-      '@miorin/workspace-repositories': 0.1.2(react@19.3.1)
+      '@miorin/workbench-ui': 0.1.0(react@19.3.1)
+      '@miorin/workspace-repositories': 0.1.3(react@19.3.1)
     optionalDependencies:
       react: 19.3.1
 
   '@miorin/vitrine-shots@0.1.0': {}
 
-  '@miorin/workspace-repositories@0.1.2(react@19.3.1)':
+  '@miorin/workbench-ui@0.1.0(react@19.3.1)':
+    optionalDependencies:
+      react: 19.3.1
+
+  '@miorin/workspace-repositories@0.1.3(react@19.3.1)':
+    dependencies:
+      '@miorin/workbench-ui': 0.1.0(react@19.3.1)
     optionalDependencies:
       react: 19.3.1
 

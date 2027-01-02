@@ -1,6 +1,14 @@
 # 变更日志
 
-## 未发布
+## 0.1.18 — 2027-01-02
+
+- 升级 `@miorin/repo-atelier` 至 `0.1.12`（接入 `@miorin/workbench-ui@0.1.0` 与
+  `@miorin/workspace-repositories@0.1.3`），首屏入口切换至 `@miorin/repo-atelier/react/shell`，
+  面板仅内嵌 `en`/`zh` 基线词条并按需加载 `client.editor.js` 与其余 6 语词条分块。
+- 共享仓库配置路径迁至 `.kanon/repositories.json`；补齐 `.vcs-root` 宿主 `--dsw-*` 变量桥接，
+  并排除只读 `str_replace_editor` `view` 调用触发改动刷新。
+
+## 0.1.17 — 2027-01-01
 
 - 随 Repo Atelier：点时间线的一行，它的改动与 diff 就在行下展开，不再另占一栏；窄右侧栏里读历史与读 diff 不必换栏。
   「文件」换掉整个历史栏，`Esc` 回到 diff 原来的那一行。 排版菜单改为「仓库与历史」「只看历史」「平铺仓库」三种。
