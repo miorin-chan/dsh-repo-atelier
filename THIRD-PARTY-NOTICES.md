@@ -28,7 +28,7 @@ The published artifacts bundle third-party code from these packages:
 The workspace tabs, picker, navigation and shortcut handling originated in `@miorin/dsh-repo-atelier`.
 The MIT license (see `@miorin/dsh-atelier (LICENSE)` below) retains the original contributors' copyright notice.
 
-#### `@miorin/repo-atelier` (`0.1.12`) in `client.editor.js`, `client.js`, `client.locale-de.js`, `client.locale-es.js`, `client.locale-fr.js`, `client.locale-ja.js`, `client.locale-pt.js`, `client.locale-ru.js`, `client.panel.js`, `lib/repo-atelier.js`
+#### `@miorin/repo-atelier` (`0.1.13`) in `client.editor.js`, `client.js`, `client.locale-de.js`, `client.locale-es.js`, `client.locale-fr.js`, `client.locale-ja.js`, `client.locale-pt.js`, `client.locale-ru.js`, `client.panel.js`, `lib/repo-atelier.js`
 
 1. **FileDiff staging wrapper and diff toolbar icons**
    - Files: `src/react/diff/FileDiff.ts`, `src/react/diff/useDiffLineSelection.ts`, `src/react/diff/staging.css`,
@@ -58,6 +58,20 @@ The MIT license (see `@miorin/dsh-atelier (LICENSE)` below) retains the original
      `src/diff/UnifiedDiffView.ts`, `src/diff/rows.ts`, `src/diff/FileDiff.css`
    - Source: DeepSeek Harness, `@deepseek-ai/dsh-client-ui-deliverables` (`src/client/FileDiff.tsx`
      and `FileDiff.module.css`), adapted into a host-neutral diff viewer decoupled from Git staging
+   - Copyright (c) 2026 DeepSeek — MIT License (see `@miorin/workbench-ui (licenses/MIT-DeepSeek.txt)` below)
+
+#### `@miorin/workbench-ui` (`0.1.1`) in `client.js`, `client.panel.js`
+
+1. **FileDiff component and stylesheet**
+   - Files: `src/diff/FileDiff.ts`, `src/diff/DiffText.ts`, `src/diff/DiffGaps.ts`, `src/diff/SplitDiffView.ts`,
+     `src/diff/UnifiedDiffView.ts`, `src/diff/rows.ts`, `src/diff/FileDiff.css`
+   - Source: DeepSeek Harness, `@deepseek-ai/dsh-client-ui-deliverables` (`src/client/FileDiff.tsx`
+     and `FileDiff.module.css`), adapted into a host-neutral diff viewer decoupled from Git staging
+   - Copyright (c) 2026 DeepSeek — MIT License (see `@miorin/workbench-ui (licenses/MIT-DeepSeek.txt)` below)
+
+2. **Title marquee hook**
+   - Files: `src/title-marquee.ts`
+   - Source: DeepSeek Harness, `@deepseek-ai/dsh-client-ui-workspace@0.2.2-rc.5` (`src/client/rows/Rows.tsx`)
    - Copyright (c) 2026 DeepSeek — MIT License (see `@miorin/workbench-ui (licenses/MIT-DeepSeek.txt)` below)
 
 ### License Texts

@@ -1,5 +1,10 @@
 # 变更日志
 
+## 0.1.19 — 2027-01-02
+
+- 升级 `@miorin/repo-atelier` 至 `0.1.13`（含 `Jujutsu` 有界读作业池、全景单次 DAG 计数、临时 Git 视图过滤器记忆化、
+  宿主文件系统边界收口与协议类型加固），客户端宿主无关原语切换至 `@miorin/workbench-ui@0.1.1`。
+
 ## 0.1.18 — 2027-01-02
 
 - 升级 `@miorin/repo-atelier` 至 `0.1.12`（接入 `@miorin/workbench-ui@0.1.0` 与
