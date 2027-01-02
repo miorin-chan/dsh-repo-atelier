@@ -119,25 +119,31 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   - DSH 升级后需复查：条目的 `component`、`inject`、`locale` 与 `module` 字段，`inject()` 的成员名，
     `deliverables` Turn 数据的 `changes.seq`，`changes.diff` 地址中的 `index` 参数，词条键 `changes.title`、
     `changes.singleTitle`、`changes.openReview` 与 `changes.viewDiff`，以及行按钮的首个 `span` 是路径。
-- **原语、主题与词条**：`apply` 先把宿主模块表里的 `@deepseek-ai/dsh-client-ui-primitives`
-  （`try/catch` 可选读取）交给 `provideAtelierPrimitives`（涵盖 `Button`、`Input`、
-  `SegmentedControl`、`Checkbox`、`StateDot`、`Tooltip`、搜索图标与代码高亮）。
+- **原语、主题与词条**：`apply` 读取宿主模块表里的 `@deepseek-ai/dsh-client-ui-primitives`（`try/catch` 可选读取），
+  通过 `<AtelierProvider tokenPrefix="--dsw-" primitives={primitives}>` 包裹页签标题、
+  轮末横幅与交给 `@miorin/dsh-atelier` 的 `Tooltip`，并将 `tokenPrefix`、`primitives` 与 `loadEditor` 传给
+  `<Panel>` 中的 `<RepoAtelier>`（不再写入全局 `provideAtelierPrimitives` 或 `provideAtelierTokenPrefix`）。
   标签栏复用同一模块提供的文件夹、加号、关闭与勾选图标。
-  页签标题、轮末横幅、工作区标签栏与视图跳转共用 `@miorin/repo-atelier/react` 的 `Tooltip`。
-  仅在缺少宿主 `Tooltip` 时使用原生 `title`。
-  `provideAtelierTokenPrefix('--dsw-')` 让内联颜色与委托气泡使用 DSH 主题。
-  未知 locale 跟随宿主回退到英文。
+  页签标题、轮末横幅、工作区标签栏与视图跳转共用 `@miorin/repo-atelier/react/shell` 的 `Tooltip`。
+  仅在缺少宿主 `Tooltip` 时使用原生 `title`。未知 locale 跟随宿主回退到英文。
   插件列表展示名与描述位于 `locale/*.json`。
-- **按需加载面板**。
-  `client.js` 包含入口及 Atelier 的工作台框架。构建注入的 `__DSH_LOAD_PANEL__` 交给 Atelier，
+- **按需加载面板、编辑器与额外词条**。
+  `client.js` 只包含入口、Atelier 工作台框架与 `@miorin/repo-atelier/react/shell` 轻量壳层。
+  构建注入的 `__DSH_LOAD_PANEL__` 交给 Atelier，
   由 `@miorin/dsh-client-micro-ui/lazy-panel` 预取分块并在任一入口首次显示面板时执行。
   失败时用宿主 `Button` 提供重试。
   - 启动时插入 [styles.css](src/client/styles.css) 并将[入口文案](src/client/entry-locales.ts)和
     [入口所需的面板词条](src/client/early-panel-locales.ts)注册到 `vcs`。
     `test/i18n.test.mts` 核对后者与包内一致。
   - 面板加载后插入 `atelierStyles('--dsw-')` 与 [panel.css](src/client/panel.css)，
-    并将 Repo Atelier 词条和[工作区空仓库提示](src/client/workbench-locales.ts)注册到 `vcs.panel`。
-    插件停用时撤除两份样式与词条。
+    并将 [基线词条](src/client/locales/base.ts)（仅 `en` 与 `zh`）注册到 `vcs.panel`。
+    其余六种语言（`ja`、`de`、`es`、`fr`、`pt`、`ru`）各成独立分块，
+    在 `install` 内检查当前语言并订阅 `ctx.locale.subscribe`，
+    命中时按需下载并通过三参 `ctx.locale.register('vcs.panel', lang, mod.PANEL_LOCALE_DICT)` 注册。
+    卸载时取消订阅并逐一撤除已注册的语言、基线词条与两份样式；异步加载完成前已卸载则跳过注册，
+    下载失败只记警告并允许后续切换重试。
+  - `<Panel>` 通过 `loadEditor` 把 `__DSH_LOAD_EDITOR__` 注入 `<RepoAtelier>`，
+    打开文本文件时才下载并执行 `client.editor.js`（CodeMirror 适配器）。
   - 面板加载前收到的命令与阅读状态由 `@miorin/repo-atelier` 保留，面板显示后执行。
 
 ### 构建与类型
@@ -149,16 +155,20 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 | --- | --- | --- |
 | `src/host/index.ts` | `index.js` | ESM，Node；`../lib/*.js` 说明符改写为 `./lib/*.js` 并保持 external |
 | `src/client/index.tsx` | `client.js`、`client.js.map` | 压缩后的单文件 CommonJS 和它的源码映射，外套 `window.__ModuleLoader__.load({ id, factory })` |
-| `src/client/panel-chunk.tsx` | `client.panel.js`、`client.panel.js.map` | 形态同上，内联 Repo Atelier 面板，登记为 `client.js` 的分块 |
+| `src/client/panel-chunk.tsx` | `client.panel.js`、`client.panel.js.map` | 形态同上，内联 Repo Atelier 面板与 `en`/`zh` 基线词条，登记为 `client.js` 的分块 |
+| `src/client/editor-chunk.ts` | `client.editor.js`、`client.editor.js.map` | 形态同上，通过 `dsh.build.extraLazyChunks` 按需加载 CodeMirror 适配器 |
+| `src/client/locales/<lang>-chunk.ts` | `client.locale-<lang>.js`、`client.locale-<lang>.js.map` | 形态同上，各自仅含对应语言（`ja`/`de`/`es`/`fr`/`pt`/`ru`）的面板与空仓库词条 |
 | `src/lib/repo-atelier.ts` | `lib/repo-atelier.js` | 打包 `@miorin/repo-atelier` 的 `core` 与 `node` |
 | 其余 `src/lib/**/*.ts` | `lib/**/*.js` | 每个模块单独产出，相对说明符保留 |
 | `src/client/**/*.ts` | `lib/client/**/*.js` | 客户端纯模块镜像，供 `node --test` 直接 import |
 
 构建删除源码里已不存在的 `lib/` 产物，`--check` 把它们与落后的产物一样报为过期。
-两个浏览器文件只把宿主模块表提供的 `react`、`react/jsx-runtime` 与 `@deepseek-ai/*` 设为 external，其余内联。
-两者都用到的模块只打包进 `client.js`，面板从那里读取它们的导出，因此共享的 store 只有一份。
-[构建配置](package.json) 用 `dsh.build.clientLoader` 把 CSS 作为文本读取，
+所有浏览器文件只把宿主模块表提供的 `react`、`react/jsx-runtime` 与 `@deepseek-ai/*` 设为 external，其余内联。
+主入口与任一分块共同用到的模块只打包进 `client.js`，各分块共用同一份导出表读取它们，因此共享的 store 只有一份。
+[构建配置](package.json) 用 `dsh.build.clientLoader` 把 CSS 作为文本读取，`extraLazyChunks` 声明编辑器与六个语言分块，
 `bundledLib` 指定宿主引擎入口，`clientMirror` 启用 Node 测试镜像。
+`test/bundle.test.mts` 守住 `client.js`（`< 155_000` B）与 `client.panel.js`（`< 960_000` B）的体积预算，
+并经源码映射确认轻壳与面板分块没有混入 CodeMirror 或额外语言。
 统一构建工具自动识别 `panel-chunk.tsx`。Git 忽略这些产物。
 安装依赖和 `npm test` 都会生成它们，打包时 `lib/client/` 随 `lib/` 一并收录。
 Atelier、Repo Atelier 和其他共享库均为构建依赖，本地链接路径见[安装说明](README.zh.md#安装)。
