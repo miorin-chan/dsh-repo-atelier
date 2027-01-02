@@ -65,7 +65,7 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   If you previously chose Git, review the listed paths and confirm migration in **Manage repositories**.
   Automatic recording stays paused for affected workspaces until you save.
   **Load limit** there caps how many repositories the panel reads (50 by default, up to 500 or no limit).
-  The panel stores shared discovery rules as relative paths in `.dsh/repositories.json` under the session directory
+  The panel stores shared discovery rules as relative paths in `.kanon/repositories.json` under the session directory
   or the active workspace root, and stores Repo Atelier's batch scope and concurrency in `.dsh/repo-atelier.json`,
   so both views share these settings across restarts when they use the same directory.
   Use **Scan for unlisted repositories** in **Manage repositories** to look for additional repositories there.
