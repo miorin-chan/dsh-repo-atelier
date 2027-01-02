@@ -11,6 +11,7 @@
   --dsw-code-font-delta: var(--dsh-code-font-delta, 0px);
   --dsw-font-family-code: var(--ds-font-family-code, var(--dsh-font-family-code, var(--dsw-font-markdown-code-font-family, ui-monospace, monospace)));
   --dsw-code-foreground: var(--shiki-foreground, var(--dsw-alias-label-primary));
+  --dsw-button-outline-color: var(--dsh-button-outline-color);
 }
 
 .vcs-ws-panel .vcs-root {
