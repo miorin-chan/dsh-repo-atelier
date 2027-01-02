@@ -53,7 +53,7 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   引导卡片用 `view.label` 作标题、`sidebar.guide` 作说明、轮末横幅的 `GitBranchIcon` 作图标，
   并显示快捷键；`order: 15` 让卡片紧跟在文件卡片（10）之后、终端（20）之前。
   `VcsTabTitle` 订阅 Repo Atelier 的页签标题快照表（插件卸载时清空），切走页签卸载正文时保留最后已知标题，
-  渲染 16px `GitBranchIcon`、本地化视角标签或由 `@miorin/dsh-client-micro-ui/script-runs` 按文字脚本分段的名称，
+  渲染 16px `GitBranchIcon`、本地化视角标签或由 `@miorin/workbench-ui/script-runs` 按文字脚本分段的名称，
   以及完整悬停提示。 正文内包 Repo Atelier 的 `ViewErrorBoundary`。
 - **Turn 改动判定与每轮摘要缓存**：`createTurnChangesDefinition` 注册 `vcs-changes` 事件定义，
   聚合每轮最新的 `workspace/changes` 事件序号（`seq`）与成功的文件写入工具结果；

@@ -56,9 +56,6 @@ importers:
       '@miorin/dsh-atelier':
         specifier: 0.1.2
         version: 0.1.2(c5dc31a5fe254c0a4f442afea6811b87)
-      '@miorin/dsh-client-micro-ui':
-        specifier: 0.1.0
-        version: 0.1.0(react@19.3.1)
       '@miorin/dsh-http-bridge':
         specifier: 0.1.0
         version: 0.1.0
@@ -77,6 +74,9 @@ importers:
       '@miorin/repo-atelier':
         specifier: 0.1.12
         version: 0.1.12(react@19.3.1)
+      '@miorin/workbench-ui':
+        specifier: 0.1.1
+        version: 0.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
@@ -988,15 +988,6 @@ packages:
     peerDependencies:
       react: '>=19 <20'
 
-  '@miorin/dsh-client-micro-ui@0.1.0':
-    resolution: {integrity: sha512-CJaNJCkMbZSM556983UWI33gPEiQO0ITUtCEfK+5BArUGhNINWritU3fTujvWcoTU40FxmO+UMGhYhdWbemCeQ==}
-    engines: {node: ^22.18.0 || >=24.11.0}
-    peerDependencies:
-      react: ^18.3.0 || ^19.0.0
-    peerDependenciesMeta:
-      react:
-        optional: true
-
   '@miorin/dsh-client-micro-ui@0.1.1':
     resolution: {integrity: sha512-QTQ+diCc4jdCDvvss5VgQOmVTHCIAqOoNCAFStqMCiou7gQCS1EabPEvRFSGKJHeRWilrJ+AKMJAFKwpvdGnqw==}
     engines: {node: ^22.18.0 || >=24.11.0}
@@ -1062,6 +1053,18 @@ packages:
       react: ^18.3.0 || ^19.0.0
     peerDependenciesMeta:
       react:
+        optional: true
+
+  '@miorin/workbench-ui@0.1.1':
+    resolution: {integrity: sha512-mZV4gzy9XYtUdIqiWm0A/FZShh5FtH/gtXNbFh9SqBLbqTgEXZUaqUZZpoUV0LMz4SYCsGecuZy3J+Hlzi+bFw==}
+    engines: {node: ^22.18.0 || >=24.11.0}
+    peerDependencies:
+      react: ^18.3.0 || ^19.0.0
+      react-dom: ^18.3.0 || ^19.0.0
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
         optional: true
 
   '@miorin/workspace-repositories@0.1.3':
@@ -2326,10 +2329,6 @@ snapshots:
       - '@deepseek-ai/dsh-working-directory'
       - '@deepseek-ai/dsh-workspace'
 
-  '@miorin/dsh-client-micro-ui@0.1.0(react@19.3.1)':
-    optionalDependencies:
-      react: 19.3.1
-
   '@miorin/dsh-client-micro-ui@0.1.1(react@19.3.1)':
     optionalDependencies:
       react: 19.3.1
@@ -2413,6 +2412,11 @@ snapshots:
   '@miorin/workbench-ui@0.1.0(react@19.3.1)':
     optionalDependencies:
       react: 19.3.1
+
+  '@miorin/workbench-ui@0.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    optionalDependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   '@miorin/workspace-repositories@0.1.3(react@19.3.1)':
     dependencies:
