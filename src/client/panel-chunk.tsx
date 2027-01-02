@@ -6,10 +6,19 @@ import { useCallback, useMemo } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import type { AtelierBodyProps } from '@miorin/dsh-atelier'
-import { atelierStyles, DICTIONARIES, RepoAtelier, ViewErrorBoundary } from '@miorin/repo-atelier/react'
-import type { PanelPresentation, TabTitleSnapshot, TabTitleStore, WorkspaceCache } from '@miorin/repo-atelier/react'
+import { atelierStyles, RepoAtelier, ViewErrorBoundary } from '@miorin/repo-atelier/react'
+import type {
+  AtelierPrimitives,
+  PanelPresentation,
+  RepoAtelierProps,
+  TabTitleSnapshot,
+  TabTitleStore,
+  WorkspaceCache,
+} from '@miorin/repo-atelier/react'
 import panelCss from './panel.css'
-import { WORKBENCH_DICTIONARIES } from './workbench-locales.js'
+import { PANEL_BASE_DICTIONARIES } from './locales/base.js'
+
+export { PANEL_BASE_DICTIONARIES }
 
 interface PanelProps {
   body: AtelierBodyProps
@@ -18,9 +27,14 @@ interface PanelProps {
   cache: WorkspaceCache
   tabTitles: TabTitleStore
   consumedNavigations: WeakMap<AbortSignal, number>
+  tokenPrefix: string
+  primitives: AtelierPrimitives | null
+  loadEditor: NonNullable<RepoAtelierProps['loadEditor']>
 }
 
-export function Panel({ body, t, sidebar, cache, tabTitles, consumedNavigations }: PanelProps) {
+export function Panel({
+  body, t, sidebar, cache, tabTitles, consumedNavigations, tokenPrefix, primitives, loadEditor,
+}: PanelProps) {
   const { scopeId, locale, visible, focusRequest, refresh, refreshShortcut, activityAt, viewJump } = body
   const workspaceKey = body.kind === 'workspace' ? body.workspace.path : body.cwd
   const info = body.kind === 'session' ? body.info : undefined
@@ -69,6 +83,9 @@ export function Panel({ body, t, sidebar, cache, tabTitles, consumedNavigations 
         workspaceKey={workspaceKey}
         activityAt={activityAt}
         viewJump={viewJump}
+        tokenPrefix={tokenPrefix}
+        primitives={primitives}
+        loadEditor={loadEditor}
         {...(body.kind === 'session'
           ? { t, presentation, turnGraph, onTitleChange: publishTitle }
           : { t: workspaceTranslate, headerLeading: false })}
@@ -77,20 +94,8 @@ export function Panel({ body, t, sidebar, cache, tabTitles, consumedNavigations 
   )
 }
 
-/** Repo Atelier's dictionaries and the workspace-specific empty state. */
-const PANEL_DICTIONARIES = Object.freeze({
-  en: { ...DICTIONARIES.en, ...WORKBENCH_DICTIONARIES.en },
-  zh: { ...DICTIONARIES.zh, ...WORKBENCH_DICTIONARIES.zh },
-  ja: { ...DICTIONARIES.ja, ...WORKBENCH_DICTIONARIES.ja },
-  es: { ...DICTIONARIES.es, ...WORKBENCH_DICTIONARIES.es },
-  fr: { ...DICTIONARIES.fr, ...WORKBENCH_DICTIONARIES.fr },
-  de: { ...DICTIONARIES.de, ...WORKBENCH_DICTIONARIES.de },
-  ru: { ...DICTIONARIES.ru, ...WORKBENCH_DICTIONARIES.ru },
-  pt: { ...DICTIONARIES.pt, ...WORKBENCH_DICTIONARIES.pt },
-})
-
 export function registerPanelLocale(ctx: Pick<Context, 'locale'>) {
-  return ctx.locale.register('vcs.panel', PANEL_DICTIONARIES)
+  return ctx.locale.register('vcs.panel', PANEL_BASE_DICTIONARIES)
 }
 
 /** Repo Atelier's stylesheet for the host's token prefix, followed by this plugin's rules for it. */

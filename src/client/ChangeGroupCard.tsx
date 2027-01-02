@@ -5,7 +5,7 @@
 import { Component, useMemo, useSyncExternalStore } from 'react'
 import type { ComponentType, ReactNode } from 'react'
 import type { TurnChangeGroup } from '@miorin/repo-atelier/core'
-import type { Translate } from '@miorin/repo-atelier/react'
+import type { Translate } from '@miorin/repo-atelier/react/shell'
 
 import { nativeChangesFace, groupChangesFace, changesTurn } from './native-changes.js'
 import type { NativeChangesEntry, NativeChangesFace, Source } from './native-changes.js'

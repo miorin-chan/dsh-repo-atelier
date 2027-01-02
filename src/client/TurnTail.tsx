@@ -12,10 +12,10 @@
 
 import type { ReactNode } from 'react'
 import type { TurnChangeGroup } from '@miorin/repo-atelier/core'
-import type { Translate, TurnHead, TurnSummary } from '@miorin/repo-atelier/react'
+import type { Translate, TurnHead, TurnSummary } from '@miorin/repo-atelier/react/shell'
 
 import { ARCHIVE_SAFE } from '@miorin/dsh-session-list/archive'
-import { formatCount, formatPlural, shortChangeId, Tooltip } from '@miorin/repo-atelier/react'
+import { formatCount, formatPlural, shortChangeId, Tooltip } from '@miorin/repo-atelier/react/shell'
 import { turnChangedFiles } from './turn.js'
 import type { TrackedTurn } from './turn.js'
 

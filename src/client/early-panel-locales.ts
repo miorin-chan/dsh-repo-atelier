@@ -4,7 +4,7 @@
  * them; `test/i18n.test.mts` keeps the two equal.
  */
 
-import type { LocaleDict } from '@miorin/repo-atelier/react'
+import type { LocaleDict } from '@miorin/repo-atelier/react/shell'
 
 /** English. */
 const en: LocaleDict = Object.freeze({

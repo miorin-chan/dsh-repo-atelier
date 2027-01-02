@@ -3,12 +3,29 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-import { DICTIONARIES, formatTabTitle } from '@miorin/repo-atelier/react'
+import { DICTIONARIES } from '@miorin/repo-atelier/react/locales'
+import { formatTabTitle } from '@miorin/repo-atelier/react/shell'
 import { withKnobsLabels } from '@miorin/dsh-plugin-knobs-ui'
 import { assertEightLocaleParity } from '@miorin/dsh-plugin-test-kit'
 import { EARLY_PANEL_DICTIONARIES } from '../lib/client/early-panel-locales.js'
 import { ENTRY_DICTIONARIES } from '../lib/client/entry-locales.js'
+import { PANEL_BASE_DICTIONARIES } from '../lib/client/locales/base.js'
+import { PANEL_LOCALE_DICT as DE_PANEL_DICT } from '../lib/client/locales/de-chunk.js'
+import { PANEL_LOCALE_DICT as ES_PANEL_DICT } from '../lib/client/locales/es-chunk.js'
+import { PANEL_LOCALE_DICT as FR_PANEL_DICT } from '../lib/client/locales/fr-chunk.js'
+import { PANEL_LOCALE_DICT as JA_PANEL_DICT } from '../lib/client/locales/ja-chunk.js'
+import { PANEL_LOCALE_DICT as PT_PANEL_DICT } from '../lib/client/locales/pt-chunk.js'
+import { PANEL_LOCALE_DICT as RU_PANEL_DICT } from '../lib/client/locales/ru-chunk.js'
 import { WORKBENCH_DICTIONARIES } from '../lib/client/workbench-locales.js'
+
+const EXTRA_PANEL_DICTS = {
+  ja: JA_PANEL_DICT,
+  de: DE_PANEL_DICT,
+  es: ES_PANEL_DICT,
+  fr: FR_PANEL_DICT,
+  pt: PT_PANEL_DICT,
+  ru: RU_PANEL_DICT,
+}
 
 const LOCALES = ['zh', 'en', 'ja', 'es', 'fr', 'de', 'ru', 'pt']
 /** Modules that every page loads; the others load with the panel. */
@@ -85,6 +102,26 @@ test('every dictionary language has plugin metadata', () => {
     assert.equal(parsed.meta.title, locale === 'zh' ? '版本工作台' : 'Repo Atelier', `${locale} title`)
     assert.equal(typeof parsed.meta?.description, 'string', `${locale} description`)
     assert.notEqual(parsed.meta.description.trim(), '', `${locale} description`)
+  }
+})
+
+test('baseline and extra panel locale chunks compose Repo Atelier and workbench dictionaries with full parity', () => {
+  assert.deepEqual(Object.keys(PANEL_BASE_DICTIONARIES).sort(), ['en', 'zh'])
+  for (const locale of ['en', 'zh']) {
+    assert.deepEqual(
+      PANEL_BASE_DICTIONARIES[locale],
+      { ...DICTIONARIES[locale], ...WORKBENCH_DICTIONARIES[locale] },
+      locale,
+    )
+  }
+  assert.deepEqual(Object.keys(EXTRA_PANEL_DICTS).sort(), ['de', 'es', 'fr', 'ja', 'pt', 'ru'])
+  for (const [locale, dict] of Object.entries(EXTRA_PANEL_DICTS)) {
+    assert.deepEqual(dict, { ...DICTIONARIES[locale], ...WORKBENCH_DICTIONARIES[locale] }, locale)
+  }
+  const combined = { ...PANEL_BASE_DICTIONARIES, ...EXTRA_PANEL_DICTS }
+  const enBases = new Set(Object.keys(combined.en).map(base))
+  for (const locale of LOCALES) {
+    assert.deepEqual(new Set(Object.keys(combined[locale]).map(base)), enBases, locale)
   }
 })
 

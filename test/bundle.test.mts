@@ -39,14 +39,14 @@ const TEST_GIT_CAPABILITIES = {
   edit: true,
 }
 
-function makeTestReposAnswer(names) {
+function makeTestReposAnswer(names, capabilities = TEST_GIT_CAPABILITIES) {
   return {
     repositories: names.map((name, index) => ({
       path: `/ws/${name}`,
       name,
       vcs: 'git',
       enclosing: index === 0,
-      capabilities: TEST_GIT_CAPABILITIES,
+      capabilities,
     })),
     cwd: '/ws',
     truncation: null,
@@ -69,7 +69,18 @@ function makeTestStatusAnswer(name, branchName = 'main') {
 }
 
 /** Run the packaged plugin, including the actual panel chunk and both registration layers. */
-function setup(t, { names = ['alpha', 'beta'], summaries = {}, sessionCwd = '/ws' } = {}) {
+function setup(t, {
+  names = ['alpha', 'beta'],
+  summaries = {},
+  sessionCwd = '/ws',
+  activeLocale = 'zh',
+  chunks,
+  capabilities,
+  statusOverrides,
+  editAnswer,
+  fileAnswer,
+  diffAnswer,
+} = {}) {
   const dom = installDomEnvironment({ fromUrl: import.meta.url })
   dom.window.HTMLElement.prototype.scrollIntoView ??= () => {}
   const previousSessionStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
@@ -82,14 +93,18 @@ function setup(t, { names = ['alpha', 'beta'], summaries = {}, sessionCwd = '/ws
     if (pathname === '/api/vcs.turn') return jsonResponse(summaries[searchParams.get('turn')])
     if (pathname === '/api/vcs.repositories') {
       const cwd = scope === 's1' ? sessionCwd : '/ws'
-      return jsonResponse({ ...makeTestReposAnswer(names), cwd })
+      return jsonResponse({ ...makeTestReposAnswer(names, capabilities), cwd })
     }
-    if (pathname === '/api/vcs.status') return jsonResponse(makeTestStatusAnswer('alpha'))
+    if (pathname === '/api/vcs.status') return jsonResponse({ ...makeTestStatusAnswer('alpha'), ...statusOverrides })
+    if (pathname === '/api/vcs.edit' && editAnswer !== undefined) return jsonResponse(editAnswer)
+    if (pathname === '/api/vcs.file' && fileAnswer !== undefined) return jsonResponse(fileAnswer)
+    if (pathname === '/api/vcs.diff' && diffAnswer !== undefined) return jsonResponse(diffAnswer)
     if (pathname === '/api/vcs.log') return jsonResponse({ commits: [], hasMore: false })
     if (pathname === '/api/vcs.activity') return jsonResponse({ entries: [], next: null, failures: [] })
     return jsonResponse({})
   })
   const loaded = loadRealBundle({
+    ...(chunks !== undefined ? { chunks } : {}),
     primitiveOverrides: {
       Tooltip: ({ children, label, side }) => React.createElement('span', { 'data-tooltip': label, 'data-side': side }, children),
     },
@@ -112,7 +127,7 @@ function setup(t, { names = ['alpha', 'beta'], summaries = {}, sessionCwd = '/ws
   const source = value => ({ getSnapshot: () => value, subscribe: () => () => {} })
   const layout = { activePanelId: null }
   const ctx = createTestContext({
-    activeLocale: 'zh',
+    activeLocale,
     services: {
       uiConversation: { events: { register(value) { definitions.push(value); return () => {} } } },
       sidebarRightTabs: { register(value) { tabTypes.push(value); return () => {} } },
@@ -192,7 +207,7 @@ test('VCS keeps its page, guide, shortcuts, local preference and lazy panel reso
   assert.equal(dom.localStorage.getItem('dsh-repo-atelier.workbench.enabled'), 'false')
   assert.equal(ctx.slots.has('main'), false)
   await click(settings, '[role="switch"]')
-  assert.ok(statSync(BUNDLE_URL).size < 256 * 1024, 'client.js must leave the panel in its chunk')
+  assert.ok(statSync(BUNDLE_URL).size < 155_000, 'client.js must stay within the shell budget')
   assert.deepEqual(loaded.loadedChunks, [])
   assert.equal(ctx.locale.hasNamespace('vcs.panel'), false)
   assert.deepEqual(requests, [])
@@ -201,7 +216,7 @@ test('VCS keeps its page, guide, shortcuts, local preference and lazy panel reso
   assert.equal(requests[0].scope, 'ws:w1')
   assert.match(global.container.textContent, /这个工作区里没有找到仓库。/u)
   assert.match(global.container.textContent, /点上方的「＋」选择包含仓库的工作区。/u)
-  assert.deepEqual(Object.keys(ctx.locale.getNamespace('vcs.panel')).sort(), [...DSH_LOCALES].sort())
+  assert.deepEqual(Object.keys(ctx.locale.getNamespace('vcs.panel')).sort(), ['en', 'zh'])
   const css = dom.document.head.querySelector('style[data-plugin="dsh-repo-atelier/panel"]').textContent
   assert.ok(css.includes('.vcs-diff-body') && css.lastIndexOf('--vcs-header-height: 38px;') > css.indexOf('.vcs-diff-body'))
   assert.doesNotMatch(css, /--atelier-/u)
@@ -468,6 +483,134 @@ test('the VCS title follows repository, all-repositories and tiled views with lo
   assert.ok(!label().querySelector('[data-script]'))
   await title.unmountAsync()
   await toggle()
+})
+
+test('split bundles stay within byte budgets and isolate heavy modules by source map', () => {
+  const clientSize = statSync(BUNDLE_URL).size
+  assert.ok(clientSize < 155_000, `client.js (${clientSize} B) must stay under 155_000 B`)
+  const clientMap = JSON.parse(readFileSync(new URL('../client.js.map', import.meta.url), 'utf8'))
+  const clientForbidden = clientMap.sources.filter(source => (
+    /api\.(?:ts|js)$|RepoAtelier|codemirror|locales\/|repo-atelier\/dist\/react\/(?:format|primitives|stash|worktrees)\.js/u.test(source)
+  ))
+  assert.deepEqual(clientForbidden, [], 'client.js must contain only the lightweight shell')
+
+  const panelUrl = new URL('../client.panel.js', import.meta.url)
+  const panelSize = statSync(panelUrl).size
+  assert.ok(panelSize < 960_000, `client.panel.js (${panelSize} B) must stay under 960_000 B`)
+  const panelMap = JSON.parse(readFileSync(new URL('../client.panel.js.map', import.meta.url), 'utf8'))
+  const panelForbidden = panelMap.sources.filter(source => (
+    /codemirror|locales\/(?:ja|de|es|fr|pt|ru)/u.test(source)
+  ))
+  assert.deepEqual(panelForbidden, [], 'client.panel.js must exclude CodeMirror and non-baseline locales')
+
+  const editorMap = JSON.parse(readFileSync(new URL('../client.editor.js.map', import.meta.url), 'utf8'))
+  assert.ok(
+    editorMap.sources.some(source => source.includes('editor/codemirror.js')),
+    'client.editor.js must contain the CodeMirror adapter',
+  )
+
+  for (const lang of ['ja', 'de', 'es', 'fr', 'pt', 'ru']) {
+    const map = JSON.parse(readFileSync(new URL(`../client.locale-${lang}.js.map`, import.meta.url), 'utf8'))
+    assert.ok(
+      map.sources.some(source => source.includes(`locales/own/${lang}.js`)),
+      `client.locale-${lang}.js must include its own dictionary`,
+    )
+    const otherLocales = DSH_LOCALES.filter(other => other !== lang)
+    const leaked = map.sources.filter(source => (
+      otherLocales.some(other => source.includes(`locales/own/${other}.js`) || source.includes(`workbench-locales/${other}.ts`))
+    ))
+    assert.deepEqual(leaked, [], `client.locale-${lang}.js must not include other locales`)
+  }
+})
+
+async function flushMicrotasks(turns = 12) {
+  for (let index = 0; index < turns; index += 1) await Promise.resolve()
+}
+
+test('extra panel locales load on demand, survive failed loads, and skip registration after disposal', async t => {
+  const warnings = []
+  t.mock.method(console, 'warn', (...args) => { warnings.push(args) })
+  const missingDe = new URL('../client.locale-de.missing.js', import.meta.url)
+  const { ctx, loaded, mount, roots } = setup(t, {
+    names: [],
+    chunks: { './client.locale-de.js': missingDe },
+  })
+  await mount('main')
+  assert.deepEqual(loaded.loadedChunks, ['client.panel.js'])
+  assert.deepEqual(Object.keys(ctx.locale.getNamespace('vcs.panel')).sort(), ['en', 'zh'])
+
+  // Normalized base tag (`ja-JP` -> `ja`) loads once and registers Japanese.
+  await roots.act(async () => {
+    ctx.locale.setLocale('ja-JP')
+    await flushMicrotasks()
+  })
+  assert.deepEqual(loaded.loadedChunks, ['client.panel.js', 'client.locale-ja.js'])
+  assert.deepEqual(Object.keys(ctx.locale.getNamespace('vcs.panel')).sort(), ['en', 'ja', 'zh'])
+  await roots.act(async () => {
+    ctx.locale.setLocale('zh')
+    ctx.locale.setLocale('ja')
+    await flushMicrotasks()
+  })
+  assert.deepEqual(loaded.loadedChunks, ['client.panel.js', 'client.locale-ja.js'])
+
+  // A failing locale chunk logs a warning without crashing and can retry later.
+  await roots.act(async () => {
+    ctx.locale.setLocale('de')
+    await flushMicrotasks()
+  })
+  assert.equal(warnings.length, 1)
+  assert.deepEqual(Object.keys(ctx.locale.getNamespace('vcs.panel')).sort(), ['en', 'ja', 'zh'])
+  await roots.act(async () => {
+    ctx.locale.setLocale('zh')
+    ctx.locale.setLocale('de')
+    await flushMicrotasks()
+  })
+  assert.equal(warnings.length, 2)
+
+  // Switching immediately before disposal skips registration after the async load resolves.
+  await roots.act(async () => {
+    ctx.locale.setLocale('fr')
+  })
+  await roots.unmountAllAsync()
+  ctx.disposeSync()
+  await flushMicrotasks()
+  assert.equal(ctx.locale.hasNamespace('vcs.panel'), false)
+})
+
+test('opening a file loads client.editor.js on demand through the Panel loadEditor prop', async t => {
+  const capabilities = { ...TEST_GIT_CAPABILITIES, browse: true, contentRead: true }
+  const { loaded, sidebar, click, roots } = setup(t, {
+    names: ['alpha'],
+    capabilities,
+    statusOverrides: {
+      capabilities,
+      groups: { unstaged: [{ path: 'notes.txt', status: 'M', added: 1, deleted: 0 }] },
+      total: 1,
+    },
+    editAnswer: {
+      path: 'notes.txt',
+      text: 'hello world\n',
+      lineEnding: 'lf',
+      version: 'v1',
+    },
+    diffAnswer: {
+      hunks: [],
+      binary: false,
+      truncated: false,
+      empty: false,
+    },
+  })
+  const view = await sidebar()
+  assert.deepEqual(loaded.loadedChunks, ['client.panel.js'])
+  await click(view, '.vcs-tree-file-head')
+  await click(view, '.vcs-card-open')
+  await roots.act(async () => {
+    await flushMicrotasks(30)
+  })
+  assert.ok(
+    loaded.loadedChunks.includes('client.editor.js'),
+    `Expected client.editor.js in ${JSON.stringify(loaded.loadedChunks)}`,
+  )
 })
 
 test('client.js injects the renderer and loads with or without DSH primitives', () => {

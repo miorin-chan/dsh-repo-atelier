@@ -34,6 +34,8 @@
     "index.js",
     "client.js",
     "client.panel.js",
+    "client.editor.js",
+    "client.locale-*.js",
     "lib",
     "cordis.patch.yml",
     "atlas/settings.json",
@@ -71,7 +73,44 @@
       "bundledLib": [
         "repo-atelier.ts"
       ],
-      "clientMirror": {}
+      "clientMirror": {},
+      "extraLazyChunks": [
+        {
+          "entry": "src/client/editor-chunk.ts",
+          "file": "client.editor.js",
+          "global": "__DSH_LOAD_EDITOR__"
+        },
+        {
+          "entry": "src/client/locales/ja-chunk.ts",
+          "file": "client.locale-ja.js",
+          "global": "__DSH_LOAD_LOCALE_JA__"
+        },
+        {
+          "entry": "src/client/locales/de-chunk.ts",
+          "file": "client.locale-de.js",
+          "global": "__DSH_LOAD_LOCALE_DE__"
+        },
+        {
+          "entry": "src/client/locales/es-chunk.ts",
+          "file": "client.locale-es.js",
+          "global": "__DSH_LOAD_LOCALE_ES__"
+        },
+        {
+          "entry": "src/client/locales/fr-chunk.ts",
+          "file": "client.locale-fr.js",
+          "global": "__DSH_LOAD_LOCALE_FR__"
+        },
+        {
+          "entry": "src/client/locales/pt-chunk.ts",
+          "file": "client.locale-pt.js",
+          "global": "__DSH_LOAD_LOCALE_PT__"
+        },
+        {
+          "entry": "src/client/locales/ru-chunk.ts",
+          "file": "client.locale-ru.js",
+          "global": "__DSH_LOAD_LOCALE_RU__"
+        }
+      ]
     },
     "bundle": {
       "patch": "./cordis.patch.yml"

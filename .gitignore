@@ -49,8 +49,8 @@ scratch/
 /index.js
 /client.js
 /client.js.map
-/client.panel.js
-/client.panel.js.map
+/client.*.js
+/client.*.js.map
 /lib/
 /scripts/*.mjs
 *.tgz

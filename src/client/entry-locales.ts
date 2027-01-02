@@ -5,7 +5,7 @@
  * `vcs` namespace. Repo Atelier adds the panel copy under `vcs.panel`.
  */
 
-import type { LocaleDict } from '@miorin/repo-atelier/react'
+import type { LocaleDict } from '@miorin/repo-atelier/react/shell'
 
 /** English. */
 const en: LocaleDict = Object.freeze({

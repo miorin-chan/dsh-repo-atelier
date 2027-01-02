@@ -14,7 +14,7 @@
  * caller keeps the whole turn in this plugin's banner.
  */
 
-import { isRecord } from '@miorin/repo-atelier/react'
+import { isRecord } from '@miorin/repo-atelier/react/shell'
 import type { TurnChangeGroup } from '@miorin/repo-atelier/core'
 
 /** The slot DSH's changed-files card and this plugin's banner both contribute to. */

@@ -8,7 +8,7 @@ import { registerAtelier, workspaceScopeId } from '@miorin/dsh-atelier'
 import type { WorkspaceIcons } from '@miorin/dsh-atelier'
 import { createWorkspaceStore } from '@miorin/dsh-atelier/cache'
 import {
-  ATELIER_TOKEN_PREFIX,
+  AtelierProvider,
   clearPanelState,
   clearPendingPanelRequests,
   createTabTitleStore,
@@ -17,15 +17,14 @@ import {
   fallbackTabTitleSnapshot,
   formatTabTitle,
   handoffReadingState,
-  provideAtelierPrimitives,
-  provideAtelierTokenPrefix,
   sendPanelCommand,
   Tooltip,
-} from '@miorin/repo-atelier/react'
+} from '@miorin/repo-atelier/react/shell'
 import type {
   AtelierPrimitives,
+  PrimitiveTooltipProps,
   TurnGraphTarget,
-} from '@miorin/repo-atelier/react'
+} from '@miorin/repo-atelier/react/shell'
 import { withKnobsLabels } from '@miorin/dsh-plugin-knobs-ui'
 import { EARLY_PANEL_DICTIONARIES } from './early-panel-locales.js'
 import { ENTRY_DICTIONARIES } from './entry-locales.js'
@@ -40,6 +39,33 @@ import type { HostSwitchProps } from './WorkbenchEntry.jsx'
 import entryStyles from './styles.css'
 
 declare const __DSH_LOAD_PANEL__: () => Promise<typeof import('./panel-chunk.jsx')>
+declare const __DSH_LOAD_EDITOR__: () => Promise<typeof import('./editor-chunk.js')>
+declare const __DSH_LOAD_LOCALE_JA__: () => Promise<typeof import('./locales/ja-chunk.js')>
+declare const __DSH_LOAD_LOCALE_DE__: () => Promise<typeof import('./locales/de-chunk.js')>
+declare const __DSH_LOAD_LOCALE_ES__: () => Promise<typeof import('./locales/es-chunk.js')>
+declare const __DSH_LOAD_LOCALE_FR__: () => Promise<typeof import('./locales/fr-chunk.js')>
+declare const __DSH_LOAD_LOCALE_PT__: () => Promise<typeof import('./locales/pt-chunk.js')>
+declare const __DSH_LOAD_LOCALE_RU__: () => Promise<typeof import('./locales/ru-chunk.js')>
+
+/** Lazy loaders for non-baseline panel dictionaries, downloaded only when selected. */
+const EXTRA_PANEL_LOCALES = Object.freeze({
+  ja: () => __DSH_LOAD_LOCALE_JA__(),
+  de: () => __DSH_LOAD_LOCALE_DE__(),
+  es: () => __DSH_LOAD_LOCALE_ES__(),
+  fr: () => __DSH_LOAD_LOCALE_FR__(),
+  pt: () => __DSH_LOAD_LOCALE_PT__(),
+  ru: () => __DSH_LOAD_LOCALE_RU__(),
+})
+
+type ExtraPanelLocale = keyof typeof EXTRA_PANEL_LOCALES
+
+function normalizeExtraPanelLocale(active: string): ExtraPanelLocale | null {
+  const base = active.trim().toLowerCase().split(/[-_]/, 1)[0] ?? ''
+  return Object.hasOwn(EXTRA_PANEL_LOCALES, base) ? base as ExtraPanelLocale : null
+}
+
+/** Lazy loader for CodeMirror, passed into `<RepoAtelier>` so the panel chunk omits it. */
+const loadEditor = () => __DSH_LOAD_EDITOR__().then(mod => mod.createEditor)
 
 /**
  * The locale namespaces of the entry points and of the panel.
@@ -185,14 +211,6 @@ export function apply(owner: Context): void {
   const slots = ctx.slots as SlotRegistryFace
   const primitives = dshPrimitives()
   const hostSwitch = hostComponent<HostSwitchProps>(primitives, 'Switch')
-  ctx.effect(() => {
-    provideAtelierPrimitives(primitives)
-    provideAtelierTokenPrefix(DSH_TOKEN_PREFIX)
-    return () => {
-      provideAtelierPrimitives(null)
-      provideAtelierTokenPrefix(ATELIER_TOKEN_PREFIX)
-    }
-  }, 'dsh-repo-atelier: primitives and tokens')
   ctx.effect(() => ctx.locale.register(NS, LOCALE_DICTIONARIES), 'dsh-repo-atelier: locale')
   ctx.effect(() => addStyles('dsh-repo-atelier', entryStyles), 'dsh-repo-atelier: styles')
 
@@ -247,18 +265,29 @@ export function apply(owner: Context): void {
     const view = formatTabTitle(snapshot, props?.t ?? t, locale)
 
     return (
-      <Tooltip label={view.tooltip} side="bottom" delayMs={300} maxWidth={360}>
-        <span className="vcs-tab-title">
-          <GitBranchIcon size={16} className="vcs-tab-icon" />
-          <span className="vcs-tab-label">
-            {view.userNamed
-              ? scriptRuns(view.label).map((run, index) => (
-                <span key={index} data-script={run.script}>{run.text}</span>
-              ))
-              : view.label}
+      <AtelierProvider tokenPrefix={DSH_TOKEN_PREFIX} primitives={primitives}>
+        <Tooltip label={view.tooltip} side="bottom" delayMs={300} maxWidth={360}>
+          <span className="vcs-tab-title">
+            <GitBranchIcon size={16} className="vcs-tab-icon" />
+            <span className="vcs-tab-label">
+              {view.userNamed
+                ? scriptRuns(view.label).map((run, index) => (
+                  <span key={index} data-script={run.script}>{run.text}</span>
+                ))
+                : view.label}
+            </span>
           </span>
-        </span>
-      </Tooltip>
+        </Tooltip>
+      </AtelierProvider>
+    )
+  }
+
+  /** Tooltip bound to this plugin's host primitives and token prefix for `@miorin/dsh-atelier`. */
+  function BoundTooltip(props: PrimitiveTooltipProps) {
+    return (
+      <AtelierProvider tokenPrefix={DSH_TOKEN_PREFIX} primitives={primitives}>
+        <Tooltip {...props} />
+      </AtelierProvider>
     )
   }
 
@@ -270,7 +299,7 @@ export function apply(owner: Context): void {
     navLabel: () => t('workbench.navLabel'),
     Icon: GitBranchIcon,
     icons: primitives ?? undefined,
-    Tooltip,
+    Tooltip: BoundTooltip,
     Button: hostComponent(primitives, 'Button'),
     sidebar: {
       id: 'dsh-vcs-panel', kind: TAB_KIND, guideId: TAB_KIND, order: 15,
@@ -296,13 +325,48 @@ export function apply(owner: Context): void {
     },
     load: __DSH_LOAD_PANEL__,
     install(part) {
-      const unregister = part.registerPanelLocale(ctx)
-      const remove = addStyles('dsh-repo-atelier/panel', part.panelStyles(DSH_TOKEN_PREFIX))
-      return () => { unregister(); remove() }
+      const unregisterBase = part.registerPanelLocale(ctx)
+      const removeStyles = addStyles('dsh-repo-atelier/panel', part.panelStyles(DSH_TOKEN_PREFIX))
+      const loaded = new Set<ExtraPanelLocale>()
+      const inFlight = new Set<ExtraPanelLocale>()
+      const cleanups: Array<() => void> = []
+      let disposed = false
+
+      const ensureLocale = (active: string): void => {
+        const lang = normalizeExtraPanelLocale(active)
+        if (lang === null || disposed || loaded.has(lang) || inFlight.has(lang)) return
+        inFlight.add(lang)
+        EXTRA_PANEL_LOCALES[lang]().then(
+          mod => {
+            inFlight.delete(lang)
+            if (disposed || loaded.has(lang)) return
+            loaded.add(lang)
+            cleanups.push(ctx.locale.register(PANEL_NS, lang, mod.PANEL_LOCALE_DICT))
+          },
+          (error: unknown) => {
+            inFlight.delete(lang)
+            console.warn(`dsh-repo-atelier: failed to load panel locale "${lang}"`, error)
+          },
+        )
+      }
+
+      ensureLocale(ctx.locale.getLocale().active)
+      const unsubscribe = ctx.locale.subscribe(() => {
+        ensureLocale(ctx.locale.getLocale().active)
+      })
+      return () => {
+        disposed = true
+        unsubscribe()
+        for (const dispose of cleanups.reverse()) dispose()
+        cleanups.length = 0
+        unregisterBase()
+        removeStyles()
+      }
     },
     renderBody: ({ Panel }, body) => (
       <Panel body={body} t={panelTranslate} cache={workspaceCache}
-        sidebar={ctx.sidebarRight} tabTitles={tabTitles} consumedNavigations={consumedNavigations} />
+        sidebar={ctx.sidebarRight} tabTitles={tabTitles} consumedNavigations={consumedNavigations}
+        tokenPrefix={DSH_TOKEN_PREFIX} primitives={primitives} loadEditor={loadEditor} />
     ),
     handoff: handoffReadingState,
     onInvalidate(reason) {
@@ -367,9 +431,21 @@ export function apply(owner: Context): void {
           })
         },
       }
-      if (seq === null || (!summary?.ignored && !summary?.outside)) return <TurnTailChanges {...entry} />
+      if (seq === null || (!summary?.ignored && !summary?.outside)) {
+        return (
+          <AtelierProvider tokenPrefix={DSH_TOKEN_PREFIX} primitives={primitives}>
+            <TurnTailChanges {...entry} />
+          </AtelierProvider>
+        )
+      }
       const nativeCard = nativeChangesEntry(slots)
-      if (nativeCard === null) return <TurnTailChanges {...entry} />
+      if (nativeCard === null) {
+        return (
+          <AtelierProvider tokenPrefix={DSH_TOKEN_PREFIX} primitives={primitives}>
+            <TurnTailChanges {...entry} />
+          </AtelierProvider>
+        )
+      }
       const groups = (['ignored', 'outside'] as const).flatMap(kind => {
         const group = summary[kind]
         if (group === undefined) return []
@@ -380,9 +456,11 @@ export function apply(owner: Context): void {
         return [{ group, card }]
       })
       return (
-        <ChangeGroupsBoundary fallback={<TurnTailChanges {...entry} />}>
-          <TurnTailChanges {...entry} groups={groups} />
-        </ChangeGroupsBoundary>
+        <AtelierProvider tokenPrefix={DSH_TOKEN_PREFIX} primitives={primitives}>
+          <ChangeGroupsBoundary fallback={<TurnTailChanges {...entry} />}>
+            <TurnTailChanges {...entry} groups={groups} />
+          </ChangeGroupsBoundary>
+        </AtelierProvider>
       )
     }
 
