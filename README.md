@@ -62,8 +62,6 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   and add a folder of repositories or register a specific nested repository.
   Repositories with both `.git` and `.jj` use Jujutsu.
   **View Git** opens a read-only view.
-  If you previously chose Git, review the listed paths and confirm migration in **Manage repositories**.
-  Automatic recording stays paused for affected workspaces until you save.
   **Load limit** there caps how many repositories the panel reads (50 by default, up to 500 or no limit).
   The panel stores shared discovery rules as relative paths in `.kanon/repositories.json` under the session directory
   or the active workspace root, and stores Repo Atelier's batch scope and concurrency in `.dsh/repo-atelier.json`,
@@ -121,8 +119,7 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
 - **Git & Jujutsu native.** Shows staged and unstaged groups (untracked items marked `U`,
   new additions `A`) and ahead/behind in Git.
   The visible panel follows local Git changes and updates status and history independently.
-  Jujutsu shows change IDs and bookmarks.
-  When only the session's own colocated workspace is selected and no Git migration is pending for it,
+  Jujutsu shows change IDs and bookmarks. When only the session's own colocated workspace is selected,
   opening the sidebar checks it and records disk changes in `@` when safe.
   If the check fails or the panel receives a working tree change notification,
   choose **View recorded @** to keep reading.
