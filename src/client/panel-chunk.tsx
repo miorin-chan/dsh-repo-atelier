@@ -11,12 +11,16 @@ import type {
   AtelierPrimitives,
   PanelPresentation,
   RepoAtelierProps,
+  RepositoryActionTarget,
   TabTitleSnapshot,
   TabTitleStore,
   WorkspaceCache,
 } from '@miorin/repo-atelier/react'
 import panelCss from './panel.css'
 import { PANEL_BASE_DICTIONARIES } from './locales/base.js'
+import { RepositoryActions } from './RepositoryActions.jsx'
+import type { RepoActionPrimitives } from './RepositoryActions.jsx'
+import type { OpenInAppController } from './repo-actions.js'
 
 export { PANEL_BASE_DICTIONARIES }
 
@@ -30,10 +34,15 @@ interface PanelProps {
   tokenPrefix: string
   primitives: AtelierPrimitives | null
   loadEditor: NonNullable<RepoAtelierProps['loadEditor']>
+  openInApp: OpenInAppController
+  getOpenInAppTranslate: () => Translate | null
+  canOpenTerminal: boolean
+  onOpenTerminal: (sessionId: string, paneId: string | undefined, targetPath: string) => void
 }
 
 export function Panel({
   body, t, sidebar, cache, tabTitles, consumedNavigations, tokenPrefix, primitives, loadEditor,
+  openInApp, getOpenInAppTranslate, canOpenTerminal, onOpenTerminal,
 }: PanelProps) {
   const { scopeId, locale, visible, focusRequest, refresh, refreshShortcut, activityAt, viewJump } = body
   const workspaceKey = body.kind === 'workspace' ? body.workspace.path : body.cwd
@@ -68,6 +77,22 @@ export function Panel({
     if (key === 'empty.repositoryHint') return t('workbench.noReposHint')
     return t(key, values)
   }, [t])
+  const sessionId = body.kind === 'session' ? body.sessionId : undefined
+  const paneId = info?.panel && !info.panel.isFloating && typeof info.panel.id === 'string'
+    ? info.panel.id
+    : undefined
+  const renderRepositoryActions = useCallback((repository: RepositoryActionTarget) => (
+    <RepositoryActions
+      repository={repository}
+      t={t}
+      openInApp={openInApp}
+      getOpenInAppTranslate={getOpenInAppTranslate}
+      primitives={primitives as RepoActionPrimitives | null}
+      onOpenTerminal={sessionId !== undefined && canOpenTerminal
+        ? () => { onOpenTerminal(sessionId, paneId, repository.path) }
+        : undefined}
+    />
+  ), [canOpenTerminal, getOpenInAppTranslate, onOpenTerminal, openInApp, paneId, primitives, sessionId, t])
 
   return (
     <ViewErrorBoundary key={JSON.stringify([scopeId, workspaceKey])} t={t}>
@@ -83,6 +108,7 @@ export function Panel({
         workspaceKey={workspaceKey}
         activityAt={activityAt}
         viewJump={viewJump}
+        repositoryActions={renderRepositoryActions}
         tokenPrefix={tokenPrefix}
         primitives={primitives}
         loadEditor={loadEditor}

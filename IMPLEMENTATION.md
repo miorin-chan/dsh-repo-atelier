@@ -98,6 +98,20 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
   窗口失焦、页面隐藏或连接重置时标记缓存待查，重置另通知回合摘要表。
   工作区移除时释放对应目录与成员会话的缓存、待处理命令、阅读状态和标题。
   停用插件时释放整个缓存与待处理命令。
+- **单仓库标题行动作**。
+  [RepositoryActions.tsx](src/client/RepositoryActions.tsx) 与 [repo-actions.ts](src/client/repo-actions.ts)
+  随 `client.panel.js` 加载，通过 `<RepoAtelier repositoryActions={...}>` 挂入历史栏第 1 行右端、排版按钮左侧。
+  - `createOpenInAppController` 在面板首次挂载时经 `createLazyTransportFetch()` 懒加载 `open-in-app/apps`（不在启
+    动阶段请求），渲染 `open-in-app/icon/<id>`，点击后向 `open-in-app/open` 提交 `{ app, path: repository.path }`。
+    与宿主文件页共享 `localStorage` 中 JSON 序列化的 `dsh.open-in-app.choice`（仅经下拉菜单选择且启动成功后写入）。
+    宿主注册了 `open-in-app` 命名空间时直接复用其应用名与控件文案，缺失时回退到 `vcs.panel` 的八语词条；
+    下拉菜单与提示条复用宿主 `Menu` 与 `Toast` 原语（桌面端成功静默，失败与移动端成功提示）。
+  - `openRepositoryTerminal` 仅在会话右侧栏且 `sidebarRightTabs` 注册了 `terminal` 时传给面板，
+    调用 `sidebarRight.openTabIn(sessionId, 'terminal', { paneId })` 打开内置终端页签。
+    若可选服务 `webTerminals` 报告的新终端初始 `info.cwd` 与 `repository.path` 不同，
+    `waitAndChangeTerminalDirectory` 仅在首次达到 `phase === 'connected' && writable` 时写入一次对应
+    Shell 的切换目录命令（POSIX / fish：`cd -- '...'`；`cmd`：`cd /d "..."`；PowerShell：
+    `Set-Location -LiteralPath '...'`），等待上限 15 秒并在插件停用时清理监听。
 - **隐藏宿主改动卡片**：`workspace-changes` 拒绝 `maxFiles: 0`，因此 `cordis.patch.yml` 不改动宿主配置，
   改由样式规则隐藏 `[data-turn-tail] [data-changed-files]`，仅作用于文件卡片，
   并放行 `.vcs-turn-group` 内由本插件渲染的卡片，保留改动记录器与 `present` 交付卡片。
@@ -167,7 +181,7 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 主入口与任一分块共同用到的模块只打包进 `client.js`，各分块共用同一份导出表读取它们，因此共享的 store 只有一份。
 [构建配置](package.json) 用 `dsh.build.clientLoader` 把 CSS 作为文本读取，`extraLazyChunks` 声明编辑器与六个语言分块，
 `bundledLib` 指定宿主引擎入口，`clientMirror` 启用 Node 测试镜像。
-`test/bundle.test.mts` 守住 `client.js`（`< 155_000` B）与 `client.panel.js`（`< 960_000` B）的体积预算，
+`test/bundle.test.mts` 守住 `client.js`（`< 155_000` B）与 `client.panel.js`（`< 970_000` B）的体积预算，
 并经源码映射确认轻壳与面板分块没有混入 CodeMirror 或额外语言。
 统一构建工具自动识别 `panel-chunk.tsx`。Git 忽略这些产物。
 安装依赖和 `pnpm test` 都会生成它们，打包时 `lib/client/` 随 `lib/` 一并收录。

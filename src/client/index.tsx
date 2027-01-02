@@ -34,6 +34,8 @@ import { GitBranchIcon, TurnTailChanges } from './TurnTail.jsx'
 import { nativeChangesEntry, TURN_TAIL_SLOT } from './native-changes.js'
 import { ChangeGroupCard, ChangeGroupsBoundary } from './ChangeGroupCard.jsx'
 import { scriptRuns } from '@miorin/workbench-ui/script-runs'
+import { createOpenInAppController, waitAndChangeTerminalDirectory } from './repo-actions.js'
+import type { TerminalViewLike } from './repo-actions.js'
 import { PACKAGE_NAME, WorkbenchDetailSettings } from './WorkbenchEntry.jsx'
 import type { HostSwitchProps } from './WorkbenchEntry.jsx'
 import entryStyles from './styles.css'
@@ -205,6 +207,33 @@ function addStyles(part: string, css: string): () => void {
   return () => { style.remove() }
 }
 
+/** Optional Host-provided client services used to hand off to a newly opened terminal tab. */
+interface OptionalTerminalService {
+  readonly webTerminals?: {
+    view(sessionId: string, key: string, contentId: string): TerminalViewLike
+  }
+}
+
+interface SidebarTabRecordLike {
+  readonly id: string
+  readonly kind: string
+  readonly contentId: string
+}
+
+interface SidebarRightRuntimeLike {
+  tabsIn?(sessionId: string): readonly SidebarTabRecordLike[]
+  openTabIn?(sessionId: string, kind: string, options?: { readonly paneId?: string }): string | undefined
+  openTab(kind: string, options?: { readonly paneId?: string }): void
+}
+
+function webTerminalsService(
+  ctx: Pick<Context, 'get'> & OptionalTerminalService,
+): OptionalTerminalService['webTerminals'] {
+  return typeof ctx.get === 'function'
+    ? ctx.get('webTerminals') as OptionalTerminalService['webTerminals']
+    : ctx.webTerminals
+}
+
 export function apply(owner: Context): void {
   const ctx: PluginContext = owner
   // The chat and plugin settings packages declare these two extension slots.
@@ -219,9 +248,14 @@ export function apply(owner: Context): void {
 
   const turnSummaries = createTurnSummaryStore()
   const workspaceCache = createWorkspaceCache({ createStore: createWorkspaceStore })
+  const openInApp = createOpenInAppController()
+  const terminalHandoffs = new Set<() => void>()
   ctx.effect(() => () => {
     turnSummaries.dispose()
     workspaceCache.dispose()
+    openInApp.dispose()
+    for (const stop of [...terminalHandoffs]) stop()
+    terminalHandoffs.clear()
     clearPendingPanelRequests()
   }, 'dsh-repo-atelier: turn summaries and workspace cache')
 
@@ -289,6 +323,54 @@ export function apply(owner: Context): void {
         <Tooltip {...props} />
       </AtelierProvider>
     )
+  }
+
+  // DSH's own dictionaries are bound by namespace name, outside this plugin's typed namespaces.
+  const nativeTranslators = new Map<string, Translate>()
+  const bindNative = (namespace: string): Translate => {
+    const bound = nativeTranslators.get(namespace) ?? (ctx.locale.bind as (name: string) => Translate)(namespace)
+    nativeTranslators.set(namespace, bound)
+    return bound
+  }
+  const getOpenInAppTranslate = (): Translate | null => {
+    const locale = ctx.locale as { hasNamespace?(name: string): boolean }
+    return typeof locale.hasNamespace === 'function' && locale.hasNamespace('open-in-app')
+      ? bindNative('open-in-app')
+      : null
+  }
+  const canOpenTerminal = (): boolean => (
+    typeof (ctx.sidebarRightTabs as { get?(kind: string): unknown }).get === 'function'
+      ? (ctx.sidebarRightTabs as { get(kind: string): unknown }).get('terminal') !== undefined
+      : true
+  )
+  const openRepositoryTerminal = (sessionId: string, paneId: string | undefined, targetPath: string): void => {
+    const sidebar = ctx.sidebarRight as unknown as SidebarRightRuntimeLike
+    const placement = paneId === undefined ? undefined : { paneId }
+    const before = new Set((sidebar.tabsIn?.(sessionId) ?? []).map(tab => tab.id))
+    const openedId = typeof sidebar.openTabIn === 'function'
+      ? sidebar.openTabIn(sessionId, 'terminal', placement)
+      : (sidebar.openTab('terminal', placement), undefined)
+    const openedTab = (sidebar.tabsIn?.(sessionId) ?? []).find(tab => (
+      openedId !== undefined ? tab.id === openedId : tab.kind === 'terminal' && !before.has(tab.id)
+    ))
+    const webTerminals = webTerminalsService(owner as unknown as Pick<Context, 'get'> & OptionalTerminalService)
+    if (webTerminals === undefined || openedTab === undefined) return
+    const view = webTerminals.view(sessionId, openedTab.id, openedTab.contentId)
+    let stop: (() => void) | undefined
+    const cleanup = (): void => {
+      terminalHandoffs.delete(cleanup)
+      stop?.()
+    }
+    terminalHandoffs.add(cleanup)
+    stop = waitAndChangeTerminalDirectory({
+      state: {
+        getSnapshot: () => view.state.getSnapshot(),
+        subscribe: listener => view.state.subscribe(listener),
+      },
+      write: (data, typed) => { view.write(data, typed) },
+    }, targetPath, {
+      onSettled: () => { terminalHandoffs.delete(cleanup) },
+    })
   }
 
   const atelier = registerAtelier(owner, {
@@ -366,7 +448,9 @@ export function apply(owner: Context): void {
     renderBody: ({ Panel }, body) => (
       <Panel body={body} t={panelTranslate} cache={workspaceCache}
         sidebar={ctx.sidebarRight} tabTitles={tabTitles} consumedNavigations={consumedNavigations}
-        tokenPrefix={DSH_TOKEN_PREFIX} primitives={primitives} loadEditor={loadEditor} />
+        tokenPrefix={DSH_TOKEN_PREFIX} primitives={primitives} loadEditor={loadEditor}
+        openInApp={openInApp} getOpenInAppTranslate={getOpenInAppTranslate}
+        canOpenTerminal={canOpenTerminal()} onOpenTerminal={openRepositoryTerminal} />
     ),
     handoff: handoffReadingState,
     onInvalidate(reason) {
@@ -383,14 +467,6 @@ export function apply(owner: Context): void {
       }
     },
   })
-
-  // DSH's own dictionaries are bound by namespace name, outside this plugin's typed namespaces.
-  const nativeTranslators = new Map<string, Translate>()
-  const bindNative = (namespace: string): Translate => {
-    const bound = nativeTranslators.get(namespace) ?? (ctx.locale.bind as (name: string) => Translate)(namespace)
-    nativeTranslators.set(namespace, bound)
-    return bound
-  }
 
   ctx.effect(() => slots.inject(TURN_TAIL_SLOT, () => {
     /**

@@ -496,7 +496,7 @@ test('split bundles stay within byte budgets and isolate heavy modules by source
 
   const panelUrl = new URL('../client.panel.js', import.meta.url)
   const panelSize = statSync(panelUrl).size
-  assert.ok(panelSize < 960_000, `client.panel.js (${panelSize} B) must stay under 960_000 B`)
+  assert.ok(panelSize < 970_000, `client.panel.js (${panelSize} B) must stay under 970_000 B`)
   const panelMap = JSON.parse(readFileSync(new URL('../client.panel.js.map', import.meta.url), 'utf8'))
   const panelForbidden = panelMap.sources.filter(source => (
     /codemirror|locales\/(?:ja|de|es|fr|pt|ru)/u.test(source)

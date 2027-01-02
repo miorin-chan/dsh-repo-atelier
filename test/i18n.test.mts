@@ -42,7 +42,7 @@ function base(key) {
 
 for (const [name, dictionaries, sources] of [
   ['entry', ENTRY_DICTIONARIES, STARTUP],
-  ['workbench', WORKBENCH_DICTIONARIES, ['panel-chunk.tsx']],
+  ['workbench', WORKBENCH_DICTIONARIES, ['panel-chunk.tsx', 'RepositoryActions.tsx']],
 ]) {
   test(`${name} copy covers every locale with the same keys and placeholders, apart from Repo Atelier's dictionaries`, () => {
     assertEightLocaleParity(dictionaries)

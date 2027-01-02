@@ -158,7 +158,7 @@
     "@miorin/dsh-plugin-shots": "0.1.7",
     "@miorin/dsh-plugin-test-kit": "0.1.1",
     "@miorin/dsh-session-list": "0.2.7",
-    "@miorin/repo-atelier": "0.1.13",
+    "@miorin/repo-atelier": "link:../../packages/repo-atelier",
     "@miorin/workbench-ui": "0.1.1",
     "@types/node": "^22.20.5",
     "@types/react": "19.3.3",

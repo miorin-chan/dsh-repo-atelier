@@ -27,6 +27,24 @@ DSH 集成见本仓库的 `DESIGN.md` 与 `IMPLEMENTATION.md`，变更记录见 
 
 ## 当前状态
 
+- 2027-01-02：在单仓库主时间线页的历史栏第 1 行右端、`排版` 按钮左侧接入 DSH 原生「在…
+  中打开」拆分按钮与下拉菜单和「在此处打开命令行」内置终端按钮：`@miorin/repo-atelier` 新增宿主无关
+  的 `RepositoryActionTarget` 与 `repositoryActions` 插槽（`packages/repo-atelier` 提交 `d12b63f`）；
+  `@miorin/dsh-repo-atelier` 在 `client.panel.js` 内实现 `RepositoryActions.tsx` 与 `repo-actions.ts`，
+  两者统一只传 `repository.path`（不随工作树复选变化）。
+  「在…中打开」经 `createLazyTransportFetch()` 懒加载 `open-in-app/apps`、
+  复用 `dsh.open-in-app.choice` 与宿主 `Menu`/`Toast`/`open-in-app` 文案（八语回退齐全，
+  在会话右侧栏与全局工作台均显示）；「在此处打开命令行」仅在会话右侧栏且注册了 `terminal` 页签类型时显示，
+  新建内置终端并在初始 `cwd` 不同时于首次可写连接后发送一次对应 Shell 的 `cd` 命令。
+  自动化检查通过（`plugins/dsh-repo-atelier` 54/54、strict `tsc`、产物 freshness、`sync-template`、`check-inject`、
+  `dsh-notices` 全绿，`client.js` 148,176 B `< 155_000` B、`client.panel.js` 967,862 B `< 970_000` B）；
+  一次性 `DSH_HOME` 的 DSH Web 实机验证（浅色与深色主题、`1440×900` 桌面 647px 与窄右侧栏 363px）确认：
+  控件按 `[>_]` `[在…中打开 ▾]` `[排版]` 顺序居中对齐且无横向溢出与裸 `title`，
+  portaled 下拉菜单列出 7 个已安装应用及图标，拦截的 `POST open-in-app/open` 指向子仓 `sub-alpha`，
+  内置终端经实机 `pwd` 确认进入 `sub-alpha`，「全部仓库」隐藏两控件，
+  全局版本工作台隐藏内置命令行按钮，控制台与未捕获异常均为 0。
+  记录见工作区归档 `archive/tasks/2027/2027-01-02-repo-atelier-open-and-terminal/`。
+
 - 2026-12-20：版本工作台的批量范围（全部 / 活跃 / 干净）改存于工作区 `.dsh/vcs-panel.json` 的可选 `batchScope`，
   由 `@miorin/repo-atelier` 的 `POST /api/vcs.batch-scope` 按配置 `revision` 只更新该字段，
   保存发现规则保留已存批量范围，默认 `all` 不写入文件；`vcs.repositories` 同时给出 `batchScope` 与 `configRevision`。

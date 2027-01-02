@@ -35,6 +35,11 @@ width="318" alt="Version control entry on the sidebar guide" src="docs/assets/sc
   The panel reads left to right in two columns, **Repositories** and **History**,
   each headed by its name over a row of its actions; one layout button at the top right chooses the columns.
   A narrow Sidebar shows one column at a time, and **History only** gives history and its diffs the full width.
+- **Open the repository in an app or built-in terminal.** On a single-repository timeline,
+  the History title row beside the layout menu offers **Open in…** (a split button and menu
+  that opens the repository root in Finder/file manager, an editor, a Git client, or an external terminal,
+  sharing DSH's default app choice in both the Sidebar and the workbench) and, in the session Sidebar,
+  **Open terminal here** (opening a built-in DSH terminal tab at that repository root).
 - **Workspace tabs.** Open **VCS workbench** in the left sidebar for a full-width view outside a conversation.
   Use `+` to choose a workspace or `Esc` to cancel.
   See [Atelier](../../packages/dsh-atelier/DESIGN.md) for navigation.
