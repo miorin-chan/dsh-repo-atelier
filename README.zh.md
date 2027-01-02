@@ -245,16 +245,16 @@ width="800" alt="Git 提交图与所选提交的内联差异" src="docs/assets/s
 
 ```sh
 pnpm install --frozen-lockfile # 安装依赖并构建
-npm test                     # 重建后运行测试
-npm run check                # 测试、类型、产物新鲜度与类型包版本
-npm pack --dry-run            # 预览打包内容
+pnpm test                     # 重建后运行测试
+pnpm run check                # 测试、类型、产物新鲜度与类型包版本
+pnpm pack --dry-run            # 预览打包内容
 ```
 
 插件源码位于 `src/host/`、`src/lib/` 和 `src/client/`，负责把 DSH 接到 Repo Atelier。
 构建工具源码位于 `scripts/*.mts`。
 Git 忽略生成的 `index.js`、`client.js`、`client.panel.js`、两者的源码映射、`lib/` 和 `scripts/*.mjs`。
 npm 包收录两个入口、`client.panel.js` 及整个 `lib/`，其中 `lib/client/` 下的模块供 Node 测试使用。
-全新检出时先安装依赖，再运行 `npm run check`。修改源码后可运行 `npm run build` 更新产物。
+全新检出时先安装依赖，再运行 `pnpm run check`。修改源码后可运行 `pnpm run build` 更新产物。
 构建把负责工作区标签和右侧栏导航的 [Atelier](../../packages/dsh-atelier/README.zh.md) 打进 `client.js`。
 两端共用 `client.panel.js` 中的 Repo Atelier 面板。
 页面启动后在后台下载这份代码，任一入口首次显示面板时才执行。

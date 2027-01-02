@@ -21,12 +21,12 @@ changing a product goal needs user authorization.
   [IMPLEMENTATION.md](IMPLEMENTATION.md) covers the host port, registration, client seams, and build.
 - [TODO.md](TODO.md) and task records hold status, plans, and debugging notes;
   give each task a scope and completion criteria.
-- Screenshots are defined in `scripts/shots.mts`; refresh them with `npx @miorin/dsh-plugin-shots --write`.
+- Screenshots are defined in `scripts/shots.mts`; refresh them with `pnpm exec dsh-plugin-shots --write`.
 
 ## Structure and boundaries
 
 - The build bundles the package into `lib/repo-atelier.js` through [src/lib/repo-atelier.ts](src/lib/repo-atelier.ts).
-  After changing Repo Atelier, run `npm run build` in that package and then rebuild this plugin.
+  After changing Repo Atelier, run `pnpm run build` in that package and then rebuild this plugin.
 - Import DSH packages as types only, with service declarations collected in [src/dsh.d.ts](src/dsh.d.ts).
   The one runtime exception is the client entry’s optional `try/catch` read of `@deepseek-ai/dsh-client-ui-primitives`
   from the host module table; without it, the panel uses its own primitives.

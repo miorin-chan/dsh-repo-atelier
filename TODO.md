@@ -21,7 +21,7 @@ DSH 集成见本仓库的 `DESIGN.md` 与 `IMPLEMENTATION.md`，变更记录见 
 任何写操作之前，先确认历史栏头部的仓库名是 `fixture`。
 需要远程时在 `$TMPDIR` 建裸仓库（`git init --bare`）作远程，不连真实远程。
 沙箱、签名与浏览器操作的经验见工作区 `research/dsh-live-testing/README.md`。
-4. 完成后按[开发步骤](README.zh.md#开发)准备目录并运行 `npm run check`。
+4. 完成后按[开发步骤](README.zh.md#开发)准备目录并运行 `pnpm run check`。
    删除本文件里已完成的任务，把结论按日期写进「当前状态」，新发现的问题写成新任务。
    过程与截图证据放在工作区 `tasks/` 的任务记录里，不进本仓库。
 

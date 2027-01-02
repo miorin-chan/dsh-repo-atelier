@@ -170,13 +170,13 @@ Client 顶层注入 `['slots', 'locale', 'uiConversation', 'sidebarRight', 'side
 `test/bundle.test.mts` 守住 `client.js`（`< 155_000` B）与 `client.panel.js`（`< 960_000` B）的体积预算，
 并经源码映射确认轻壳与面板分块没有混入 CodeMirror 或额外语言。
 统一构建工具自动识别 `panel-chunk.tsx`。Git 忽略这些产物。
-安装依赖和 `npm test` 都会生成它们，打包时 `lib/client/` 随 `lib/` 一并收录。
+安装依赖和 `pnpm test` 都会生成它们，打包时 `lib/client/` 随 `lib/` 一并收录。
 Atelier、Repo Atelier 和其他共享库均为构建依赖，本地链接路径见[安装说明](README.zh.md#安装)。
 轮末横幅还使用 `@miorin/dsh-session-list/archive` 的 `ARCHIVE_SAFE` 标记。
 用户安装插件时无需另装这些库。
 
-`npm run build:tools` 按 [tsconfig.tools.json](tsconfig.tools.json) 严格检查 `scripts/*.mts` 并在同目录生成 `.mjs`。
-`npm run build` 和 `npm run check` 都先编译工具。
+`pnpm run build:tools` 按 [tsconfig.tools.json](tsconfig.tools.json) 严格检查 `scripts/*.mts` 并在同目录生成 `.mjs`。
+`pnpm run build` 和 `pnpm run check` 都先编译工具。
 npm 包收录工具的 `.mjs` 入口、`.mts` 源码及编译配置，供源码重建。
 `tsc -p tsconfig.json` 以 `strict` 检查 `src/`。
 DSH 类型包只以 `import type` 使用：服务声明集中在 `src/dsh.d.ts`，`Context` 来自 `@deepseek-ai/cordis`。

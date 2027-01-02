@@ -332,9 +332,9 @@ Use Node.js 22.18 or a later release with native TypeScript stripping to run `te
 
 ```sh
 pnpm install --frozen-lockfile # install dependencies and build the artifacts
-npm test                     # rebuild and run tests
-npm run check                # tests, typecheck, artifact freshness, pinned type packages
-npm pack --dry-run            # preview package contents
+pnpm test                     # rebuild and run tests
+pnpm run check                # tests, typecheck, artifact freshness, pinned type packages
+pnpm pack --dry-run            # preview package contents
 ```
 
 The plugin sources in `src/host/`, `src/lib/`, and `src/client/` adapt DSH to Repo Atelier.
@@ -342,8 +342,8 @@ Build tools live in `scripts/*.mts`.
 Git ignores the generated `index.js`, `client.js`, `client.panel.js`, their source maps, `lib/`, and `scripts/*.mjs`.
 The npm package includes both entries, `client.panel.js`, and `lib/`,
 including the `lib/client/` modules used by Node tests.
-Install dependencies before running `npm run check` on a fresh checkout.
-Use `npm run build` to refresh the artifacts after editing the sources.
+Install dependencies before running `pnpm run check` on a fresh checkout.
+Use `pnpm run build` to refresh the artifacts after editing the sources.
 The build bundles [Atelier](../../packages/dsh-atelier/README.md) into `client.js`
 for workspace tabs and sidebar navigation.
 Both views use the same Repo Atelier panel in `client.panel.js`.
